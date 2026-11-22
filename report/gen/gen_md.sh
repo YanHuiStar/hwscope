@@ -152,8 +152,23 @@ gen_md() {
     # ── ① 网卡卡级明细（每张卡一行；按 BDF 去掉 function 后聚合端口级 NIC_DETAILS）
     #      口数 = 同 BDF 前缀的端口行数（物理口实测，非型号名推断）；叫法用行业术语
     NIC_CARD_MD=""
+    # v1.61.5：SN 列是否显示 —— 只有存在"像真 SN"的值才显示（排除空/N/A、MAC 派生、纯 13 位占位值，
+    #   后者是部分 Mellanox 固件回的是 PSID 派生数字，同型多卡全一样，摆出来会被当成真 SN）
+    _nic_sn_ok=0
     if [ -n "$NIC_DETAILS" ]; then
-        NIC_CARD_MD=$(printf '%s\n' "$NIC_DETAILS" | awk -F'|' '
+        _nic_sn_ok=$(printf '%s\n' "$NIC_DETAILS" | awk -F'|' '
+            {
+                s = $4
+                gsub(/^[ \t]+|[ \t]+$/, "", s)
+                if (s == "" || s == "N/A" || s == "na") next
+                if (s ~ /^([0-9a-fA-F]{2}-){5,}[0-9a-fA-F]{2}( \(MAC\))?$/) next   # MAC 派生
+                if (s ~ /^[0-9]{13}$/) next                                          # 13 位占位值
+                ok = 1
+            }
+            END { print ok ? 1 : 0 }')
+    fi
+    if [ -n "$NIC_DETAILS" ]; then
+        NIC_CARD_MD=$(printf '%s\n' "$NIC_DETAILS" | awk -F'|' -v withsn="${_nic_sn_ok:-0}" '
             function ptxt(n) {
                 if (n == 1) return "单口"
                 if (n == 2) return "双口"
@@ -181,6 +196,8 @@ gen_md() {
                     if (_j > 0) f = substr(f, 1, _j - 1)
                     fw[bdf] = f
                     psid[bdf] = $8; loc[bdf] = $13; bdf0[bdf] = $2
+                    # v1.61.5：网卡 SN（取该卡首口的序列号，端口级表里逐口可见）
+                    sn[bdf] = $4
                 }
                 cnt[bdf]++
             }
@@ -195,7 +212,11 @@ gen_md() {
                     l = loc[b];  if (l == "") l = "—"
                     f = fw[b];   if (f == "") f = "—"
                     p = psid[b]; if (p == "") p = "—"
-                    printf "| %d | %s | %s | %s | %s | %s | %s | %s |\n", i, model[b], ptxt(cnt[b]), bdf0[b], c, f, p, l
+                    sv = sn[b];  if (sv == "" || sv == "N/A" || sv == "na") sv = "—"
+                    if (withsn == 1)
+                        printf "| %d | %s | %s | %s | %s | %s | %s | %s | %s |\n", i, model[b], ptxt(cnt[b]), sv, bdf0[b], c, f, p, l
+                    else
+                        printf "| %d | %s | %s | %s | %s | %s | %s | %s |\n", i, model[b], ptxt(cnt[b]), bdf0[b], c, f, p, l
                 }
             }')
     fi
@@ -701,10 +722,29 @@ $(net_extra_md)
 $(if [ "${ACC_NIC_IB_INFERRED:-0}" = "1" ]; then echo "> 计算网卡按 GPU 直连归类；本次采集未包含 GPU↔网卡拓扑信息，数量按设备配置推定。"; echo ""; fi)
 ### 网络适配器明细（卡级）
 $(if [ -n "$NIC_CARD_MD" ]; then
-    echo "| # | 型号 | 口数 | BDF | 芯片 | 固件 | PSID | 物理位置 |"
-    echo "|---|------|------|-----|------|------|------|-----------|"
+    # v1.61.5：卡 SN 若退化为 Node GUID，说明 mstflint 读真 SN 失败——把失败卡数一并写出来
+    _mst_fail_n=0
+    _mstf="${NET_DIR}/mstflint_failed.log"
+    if [ -f "$_mstf" ]; then
+        _mst_fail_n=$(grep -oE '[0-9]+ 张 Mellanox 卡的 mstflint 查询失败' "$_mstf" 2>/dev/null | grep -oE '^[0-9]+' | head -1)
+        [ -z "$_mst_fail_n" ] && _mst_fail_n=$(grep -c '^--- BDF' "$_mstf" 2>/dev/null || echo 0)
+    fi
+    if [ "${_nic_sn_ok:-0}" = "1" ]; then
+        echo "| # | 型号 | 口数 | SN | BDF | 芯片 | 固件 | PSID | 物理位置 |"
+        echo "|---|------|------|----|-----|------|------|------|-----------|"
+    else
+        echo "| # | 型号 | 口数 | BDF | 芯片 | 固件 | PSID | 物理位置 |"
+        echo "|---|------|------|-----|------|------|------|-----------|"
+        # 隐藏时说明原因（动态列惯例：整列无有效值时隐藏并附注）
+        echo ""
+        echo "> SN 列未显示：本次采集的网卡序列号为 MAC 派生或 13 位占位值（部分 Mellanox 固件如此），非真实 SN"
+    fi
     printf '%s' "$NIC_CARD_MD"
     echo ""
+    if [ "${_nic_sn_ok:-0}" = "1" ] && printf '%s' "$NIC_CARD_MD" | grep -q 'GUID:'; then
+        echo "> SN 标注为 \`GUID:0x…\` 的为**卡内 Node GUID**（每卡唯一）：该卡 \`mstflint\` 读取出厂 SN 失败${_mst_fail_n:+（本次 ${_mst_fail_n} 张卡失败）}，驱动 sysfs 只回占位值；如需出厂 SN，请确认 MFT 已安装并 \`mst start\` 后重采。"
+        echo ""
+    fi
     # v1.53.3：仅当端口级表**真的带 GPU直连 列**时（TOPO 可用 且 存在 GPU 直连网卡）才提它。
     #   三种形态对照（见下方 NIC 段）：TOPO=1&COUNT=0 → 列被隐藏且已单独说明；
     #   TOPO=0（无 GPU 拓扑信息，如 AMD 平台 / HGX 机头）→ 表头本就无此列。

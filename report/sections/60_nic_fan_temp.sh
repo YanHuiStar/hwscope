@@ -392,7 +392,16 @@ fi
         if [[ "$nnic" == ibp* || "$nnic" == ibs* ]]; then
             NIC_MLX=1
             # SN 为占位值/空时，用 ibstat Node GUID 兜底（每卡唯一，可区分多卡）
-            if [ -z "$nsn" ] || [ "$nsn" = "N/A" ] || [ "$nsn" = "1951526575073" ]; then
+            # v1.61.5：占位值不止一个固定串——实测 CX-8/CX-7 固件常回 **13 位纯数字**，
+            #   且同型多卡返回**同一个数**，摆进报告会被当成真 SN。凡 13 位纯数字一律视为占位。
+            case "$nsn" in
+                ''|N\/A|na) _sn_ph=1 ;;
+                *) case "$nsn" in
+                       [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) _sn_ph=1 ;;
+                       *) _sn_ph=0 ;;
+                   esac ;;
+            esac
+            if [ "$_sn_ph" = "1" ]; then
                 ng_ca="${NETDEV_CA[$nnic]:-}"
                 ng_guid=""
                 [ -n "$ng_ca" ] && ng_guid=$(awk "/CA '$ng_ca'/{found=1; next} found && /Node GUID/{print \$3; exit}" "${ibstat}" 2>/dev/null)

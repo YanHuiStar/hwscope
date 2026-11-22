@@ -31,7 +31,7 @@
 [html]
   html_table_open=29
   html_table_close=29
-  html_bytes=71574
+  html_bytes=71718
 [acceptance]
         4 N/A
        16 PASS
