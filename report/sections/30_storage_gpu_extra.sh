@@ -224,6 +224,24 @@ if [ -f "${disk_inventory}" ]; then
                 ;;
         esac
         # 寿命归一化：N/A%（未采集到 SMART 数据）→ 显示 "—"（避免客户误读为盘异常）
+        # v1.62.1：**从 smartctl 日志回捞寿命**——采集端 spare 只从 `nvme smart-log` 取，
+        #   走 smartctl 路径的盘（部分 NVMe / 全 SATA）因此恒为 N/A：实测一台机器
+        #   `storage/smart_nvme0.log` 里明写 `Percentage Used: 0%`，报告却判「无 SMART 剩余寿命数据」。
+        #   回捞顺序：Available Spare（NVMe 剩余备用块）→ 100 - Percentage Used（磨损度换算）。
+        case "$dspare" in
+            ""|N/A|N/A%|na|NA)
+                _dc=$(echo "$dname" | sed 's/n[0-9]*$//')
+                for _slog in "smart_${dname}.log" "smart_${_dc}.log"; do
+                    [ -f "${STO_DIR}/$_slog" ] || continue
+                    _sv=$(grep -m1 -iE "^[[:space:]]*Available Spare:" "${STO_DIR}/$_slog" 2>/dev/null | grep -oE "[0-9]+" | head -1)
+                    if [ -z "$_sv" ]; then
+                        _pu=$(grep -m1 -iE "Percentage Used:" "${STO_DIR}/$_slog" 2>/dev/null | grep -oE "[0-9]+" | head -1)
+                        [ -n "$_pu" ] && [ "$_pu" -le 100 ] 2>/dev/null && _sv=$((100 - _pu))
+                    fi
+                    if [ -n "$_sv" ]; then dspare="${_sv}%"; break; fi
+                done
+                ;;
+        esac
         case "$dspare" in
             ""|N/A|N/A%|na|NA) dspare="—" ;;
         esac

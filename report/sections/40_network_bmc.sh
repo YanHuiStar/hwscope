@@ -255,6 +255,13 @@ load_manifest "${BMC_DIR}" ipmi_sel_elist "ipmi_sel_elist.log"
 load_manifest "${BMC_DIR}" redfish_system "redfish_system.log"
 BMC_FRU=$(extract "Product Name|Product Part Number" "${ipmi_fru_summary}" | head -c 80 \
     | sed 's/[[:space:]]*-/-/g; s/^[[:space:]]*//; s/[[:space:]]*$//')
+# v1.62.1：主板 P/N —— 取自 IPMI FRU 的 `Board Part Number`。
+#   为什么必须从 FRU 取：dmidecode 的 baseboard Serial Number 在 Dell 板上是复合串
+#   `.系统SN.主板SN.`（实测 `.3KD8B74.CNIVC005310535.`），其中第三段是**主板 SN**、
+#   不是 P/N；真实 P/N（同批 12 台均为 0HVHKXA07）只在 FRU 里。旧报告只显示复合串，
+#   读者既拿不到主板 P/N，也分不清哪段是 SN。
+BMC_BOARD_PN=$(grep -v "^#" "${ipmi_fru_summary}" 2>/dev/null | grep -m1 "Board Part Number" | cut -d: -f2- | xargs 2>/dev/null)
+BMC_BOARD_SN=$(grep -v "^#" "${ipmi_fru_summary}" 2>/dev/null | grep -m1 "Board Serial" | cut -d: -f2- | xargs 2>/dev/null)
 # v1.54.50：与主板型号同样规范化——FRU Product Name 亦可能带多余空格
 #   （实测 Supermicro 写成 "AS -4124GO-NART"），BMC 段因此与主板段显示不一致
 BMC_FW=$(extract "Firmware Revision" "${ipmi_mc}")
@@ -460,8 +467,25 @@ FRU_DATA_OK=0
 FRU_POP_N=0
 FRU_BAD_N=0
 FRU_BAD_LIST=""
+FRU_FAIL_REASON=""
 _fru_log="${BMC_DIR}/ipmi_fru.log"
 [ -s "$_fru_log" ] || _fru_log="${BMC_DIR}/ipmi_fru_all.log"
+# v1.62.1：FRU 取不到时**给出原因**——旧实现只写「未取到 FRU 数据」，运维无法判断是
+#   超时（BMC 慢）、权限、还是 ipmitool 缺失。实测一台机器 ipmi_fru.log 里
+#   `# --- exit code: 124, [ 30.01s ] ---`（超时），报告却是干巴巴一句「未取到」。
+if [ ! -s "$_fru_log" ]; then
+    FRU_FAIL_REASON="无 FRU 日志（ipmitool 未安装 / BMC 模块未启用）"
+else
+    _fru_rc=$(grep -oE 'exit code: [0-9]+' "$_fru_log" 2>/dev/null | tail -1 | grep -oE '[0-9]+')
+    case "${_fru_rc:-}" in
+        124) FRU_FAIL_REASON="采集超时（ipmitool fru print 超时未返回，BMC 响应慢；可调大 IPMI_TIMEOUT 后复采）" ;;
+        0|"") ;;
+        *)   FRU_FAIL_REASON="ipmitool 退出码 ${_fru_rc}（权限不足或 BMC 拒绝）" ;;
+    esac
+    if [ -z "$FRU_FAIL_REASON" ] && ! grep -q 'FRU Device Description' "$_fru_log" 2>/dev/null; then
+        FRU_FAIL_REASON="BMC 返回内容为空（FRU 未填充或读取被拒）"
+    fi
+fi
 if [ -s "$_fru_log" ] && grep -q 'FRU Device Description' "$_fru_log" 2>/dev/null; then
     FRU_DATA_OK=1
     _fru_stat=$(awk '

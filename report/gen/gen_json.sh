@@ -72,10 +72,19 @@ gen_json() {
     local nic_details_json=""
     if [ -n "$NIC_DETAILS" ]; then
         # awk 一次生成（避免 while read 在本函数上下文的空读异常；与其他管道生成模式一致）
-        nic_details_json=$(printf '%s' "$NIC_DETAILS" | awk -F'|' '
+        nic_details_json=$(printf '%s' "$NIC_DETAILS" | awk -F'|' -v vpdmap="${PCIE_VPD_MAP:-}" '
+            BEGIN {
+                nv = split(vpdmap, _V, "\n")
+                for (_i = 1; _i <= nv; _i++) {
+                    if (_V[_i] == "") continue
+                    split(_V[_i], _f, "|")
+                    if (_f[1] != "") { vpn[_f[1]] = _f[2]; vsn[_f[1]] = _f[3]; vec[_f[1]] = _f[4] }
+                }
+            }
             $1 != "" {
                 for (i = 1; i <= NF; i++) { gsub(/\\/, "\\\\", $i); gsub(/"/, "\\\"", $i); gsub(/\t/, "\\t", $i); gsub(/\r/, "", $i) }
-                printf "      {\"dev\": \"%s\", \"bdf\": \"%s\", \"mac\": \"%s\", \"serial\": \"%s\", \"pn\": \"%s\", \"chip\": \"%s\", \"firmware\": \"%s\", \"pcie\": \"%s\", \"psid\": \"%s\", \"gpu_direct\": \"%s\", \"ports\": \"%s\", \"link_state\": \"%s\", \"location\": \"%s\"},\n", $1, $2, $3, $4, $5, $10, $6, $7, $8, $9, ($11 != "" ? $11 : "N/A"), ($12 != "" ? $12 : "N/A"), ($13 != "" ? $13 : "N/A")
+                # v1.62.1：VPD（[PN]/[SN]/[EC]）按完整 BDF 回查，作为「能对上采购单」的部件号来源
+                printf "      {\"dev\": \"%s\", \"bdf\": \"%s\", \"mac\": \"%s\", \"serial\": \"%s\", \"pn\": \"%s\", \"chip\": \"%s\", \"firmware\": \"%s\", \"pcie\": \"%s\", \"psid\": \"%s\", \"gpu_direct\": \"%s\", \"ports\": \"%s\", \"link_state\": \"%s\", \"location\": \"%s\", \"pn_vpd\": \"%s\", \"sn_vpd\": \"%s\", \"ec_vpd\": \"%s\"},\n", $1, $2, $3, $4, $5, $10, $6, $7, $8, $9, ($11 != "" ? $11 : "N/A"), ($12 != "" ? $12 : "N/A"), ($13 != "" ? $13 : "N/A"), (vpn[$2] != "" ? vpn[$2] : ""), (vsn[$2] != "" ? vsn[$2] : ""), (vec[$2] != "" ? vec[$2] : "")
             }' | sed '$ s/,$//')
     elif [ -n "$NIC_FALLBACK_DETAILS" ]; then
         # 回退（旧采集无 nic_inventory）：ca|type|guid|state
@@ -188,6 +197,8 @@ gen_json() {
     "product": "$(jesc "${MB_PRODUCT:-N/A}")",
     "serial": "$(jesc "${MB_SN:-N/A}")",
     "board_serial": "$(jesc "${MB_BOARD_SN:-N/A}")",
+    "board_pn": "$(jesc "${BMC_BOARD_PN:-N/A}")",
+    "board_sn_fru": "$(jesc "${BMC_BOARD_SN:-N/A}")",
     "bios": "$(jesc "${BIOS_VERSION:-N/A}")",
     "chassis_sn": "$(jesc "${CHASSIS_SN:-N/A}")",
     "fabric_switch": "$(jesc "${FABRIC_SW:-}")"

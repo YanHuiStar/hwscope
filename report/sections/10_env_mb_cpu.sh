@@ -72,6 +72,28 @@ if [ -n "${PCIE_SLOT_BUSES:-}" ]; then
     fi
 fi
 if [ -f "${pcie_full}" ]; then
+    # ─── v1.62.1：VPD（lspci -vv 的 Vital Product Data）逐设备提取 ───────────────
+    # 为什么：网卡「部件号」原先只能显示型号串——Mellanox 恰好型号即 P/N，Broadcom 等
+    #   板载控制器只有芯片名（BCM95720），对不上采购单；而 VPD 里 IEEE 标准字段
+    #   `[PN] Part number` / `[SN] Serial number` / `[EC] Engineering changes` 才是
+    #   厂商声明的部件号与序列号（实测 CX-7 HHHL：PN=MCX75310AAS-NEAT、SN=MT2503J02GMZ、EC=AB）。
+    # 输出：每行 "bdf|PN|SN|EC"（无 VPD 的设备不出现）
+    PCIE_VPD_MAP=$(awk '
+        BEGIN { inb = 0 }
+        /^([0-9a-f]+:)?[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]/ { bdf = $1; inb = 0; pn = ""; sn = ""; ec = "" }
+        /Vital Product Data/ { inb = 1; next }
+        inb && /\[PN\] Part number:/ { pn = $0; sub(/.*Part number:[ \t]*/, "", pn); next }
+        inb && /\[SN\] Serial number:/ { sn = $0; sub(/.*Serial number:[ \t]*/, "", sn); next }
+        inb && /\[EC\] Engineering changes:/ { ec = $0; sub(/.*changes:[ \t]*/, "", ec); next }
+        inb && /^[ \t]*End[ \t]*$/ {
+            gsub(/[ \t]+$/, "", pn); gsub(/[ \t]+$/, "", sn); gsub(/[ \t]+$/, "", ec)
+            if (bdf != "" && (pn != "" || sn != "")) printf "%s|%s|%s|%s\n", bdf, pn, sn, ec
+            inb = 0
+        }
+    ' "${pcie_full}" 2>/dev/null)
+fi
+
+if [ -f "${pcie_full}" ]; then
     PCIE_UP_CAP=$(awk '
         /^([0-9a-f]+:)?[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]/ {
             if (sec != "" && cap != "") { s2=sec; sub(/^0+/,"",s2); if (s2=="") s2="0"; print s2"|"cap }

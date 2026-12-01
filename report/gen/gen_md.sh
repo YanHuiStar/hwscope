@@ -168,7 +168,15 @@ gen_md() {
             END { print ok ? 1 : 0 }')
     fi
     if [ -n "$NIC_DETAILS" ]; then
-        NIC_CARD_MD=$(printf '%s\n' "$NIC_DETAILS" | awk -F'|' -v withsn="${_nic_sn_ok:-0}" '
+        NIC_CARD_MD=$(printf '%s\n' "$NIC_DETAILS" | awk -F'|' -v withsn="${_nic_sn_ok:-0}" -v vpdmap="${PCIE_VPD_MAP:-}" '
+            BEGIN {
+                nv = split(vpdmap, _V, "\n")
+                for (_i = 1; _i <= nv; _i++) {
+                    if (_V[_i] == "") continue
+                    split(_V[_i], _f, "|")
+                    if (_f[1] != "") { vpn[_f[1]] = _f[2]; vsn[_f[1]] = _f[3]; vec[_f[1]] = _f[4] }
+                }
+            }
             function ptxt(n) {
                 if (n == 1) return "单口"
                 if (n == 2) return "双口"
@@ -206,17 +214,38 @@ gen_md() {
                 for (i = 1; i <= n; i++)
                     for (j = i + 1; j <= n; j++)
                         if (order[j] < order[i]) { t = order[i]; order[i] = order[j]; order[j] = t }
+                # v1.62.1：先统计 VPD SN 在同机内是否被多张卡共用——
+                #   OEM 集成卡（B300 NVL8 的 CX-8 / CX-7 mezz）VPD 写的是模组级 SN，
+                #   同机多卡同值；显示时必须标注，否则会被当成"每张卡的真 SN"去做对账。
+                # 注意：VPD 表的键是**完整 BDF（含 function）**，而本表按去 function 的 kart 聚合，
+                #   故必须用 bdf0[] 回查（首口 BDF）。
+                for (i = 1; i <= n; i++) {
+                    v = vsn[bdf0[order[i]]]
+                    if (v != "") dup[v]++
+                }
                 for (i = 1; i <= n; i++) {
                     b = order[i]
+                    fb = bdf0[b]
                     c = chip[b]; if (c == "") c = "—"
                     l = loc[b];  if (l == "") l = "—"
                     f = fw[b];   if (f == "") f = "—"
                     p = psid[b]; if (p == "") p = "—"
-                    sv = sn[b];  if (sv == "" || sv == "N/A" || sv == "na") sv = "—"
+                    vp = vpn[fb]; if (vp == "") vp = "—"
+                    ve = vec[fb]; if (ve == "") ve = "—"
+                    # SN：优先网卡采集的 SN；无效（空/N/A/MAC/13 位占位）时回退 VPD SN
+                    sv = sn[b]
+                    bad = (sv == "" || sv == "N/A" || sv == "na" || sv ~ /^([0-9a-fA-F]{2}-){5,}[0-9a-fA-F]{2}( \(MAC\))?$/ || sv ~ /^[0-9]{13}$/)
+                    if (bad) {
+                        if (vsn[fb] != "") {
+                            sv = vsn[fb]
+                            if (dup[vsn[fb]] > 1) sv = sv "（VPD，同机 " dup[vsn[fb]] " 卡同值）"
+                            else sv = sv "（VPD）"
+                        } else sv = "—"
+                    }
                     if (withsn == 1)
-                        printf "| %d | %s | %s | %s | %s | %s | %s | %s | %s |\n", i, model[b], ptxt(cnt[b]), sv, bdf0[b], c, f, p, l
+                        printf "| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", i, model[b], ptxt(cnt[b]), sv, bdf0[b], c, f, p, vp, ve, l
                     else
-                        printf "| %d | %s | %s | %s | %s | %s | %s | %s |\n", i, model[b], ptxt(cnt[b]), bdf0[b], c, f, p, l
+                        printf "| %d | %s | %s | %s | %s | %s | %s | %s | %s |\n", i, model[b], ptxt(cnt[b]), bdf0[b], c, f, p, vp, ve
                 }
             }')
     fi
@@ -337,7 +366,8 @@ gen_md() {
 | 型号 | ${MB_PRODUCT:-N/A} |
 | BIOS | ${BIOS_VERSION:-N/A} |
 | SN | ${MB_SN:-N/A} |
-| 主板 SN | ${MB_BOARD_SN:-N/A} |
+| 主板 SN | ${MB_BOARD_SN:-N/A}$(if [ -n "${BMC_BOARD_SN:-}" ] && [ "${MB_BOARD_SN:-}" != "${BMC_BOARD_SN}" ]; then printf '（BMC FRU: %s）' "${BMC_BOARD_SN}"; fi) |
+| 主板 P/N | ${BMC_BOARD_PN:-N/A} |
 | 机箱 SN | ${CHASSIS_SN:-N/A} |
 $(if [ -n "$FABRIC_SW" ] && [ "$GPU_COUNT" -eq 0 ]; then echo "| PCIe Fabric Switch | ${FABRIC_SW}（模组互联通道，NVIDIA HGX 或 AMD OAM 通用） |"; fi)
 ## PCIe 拓扑与链路
@@ -600,6 +630,13 @@ fi)$(if [ -n "${NVSWITCH_FABRIC:-}" ]; then
     echo ""
     echo "## NVSwitch 域（Fabric）"
     echo "${NVSWITCH_FABRIC}"
+elif [ -z "${NVS_DETAILS:-}" ] && [ "${GPU_PLATFORM:-}" = "nvidia" ] && [ "${GPU_COUNT:-0}" -ge 4 ] 2>/dev/null; then
+    # v1.62.1：**无数据也要有这一段**——旧实现整段消失，读者分不清「该机型没有 NVSwitch」
+    #   还是「采集没取到」。实测 8×B200 的机头/整机上 nvswitch 与 fabric 均为空，
+    #   报告里 NVSwitch 段直接不见。这里显式写「未采到 + 可能原因」，并指路 NVLink 行。
+    echo ""
+    echo "## NVSwitch 域（Fabric）"
+    echo "本次未采集到 NVSwitch 信息（无 nvswitch 查询数据、也无可达性矩阵）——常见原因：驱动/工具不支持该子命令（如部分 B300/B200 驱动无 \`nvidia-smi nvswitch\`）、未运行 fabricmanager，或该机型为纯 PCIe 互联（无 NVSwitch）。GPU 间互联状态见「GPU」段的 NVLink 行。"
 fi)
 
 
@@ -713,7 +750,7 @@ fi)
 | 项 | 值 |
 |----|----|
 | 端口总览 | $(if [ "${NIC_PORT_TOTAL:-0}" -gt 0 ]; then printf '%s 口｜Up %s / Down %s' "${NIC_PORT_TOTAL}" "${NIC_PORT_UP:-0}" "${NIC_PORT_DOWN:-0}"; _unp=${IB_UNPLUGGED:-0}; _oth=$(( ${NIC_PORT_DOWN:-0} - _unp )); if [ "$_unp" -gt 0 ] 2>/dev/null && [ "$_oth" -gt 0 ] 2>/dev/null; then printf '（未插线缆 %s，其余 %s 口未连通：以太口未接或 IB 未起）' "$_unp" "$_oth"; elif [ "$_unp" -gt 0 ] 2>/dev/null; then printf '（未插线缆 %s）' "$_unp"; elif [ "$_oth" -gt 0 ] 2>/dev/null; then printf '（%s 口未连通：以太口未接或 IB 未起）' "$_oth"; fi; else printf '%s' "${IB_COUNT:-0} 个 CA（无端口级数据）"; fi) |
-| 协议分布 | $(if [ -n "${NIC_LINKTYPE_SUMMARY:-}" ]; then printf '%s（按网卡固件 mlxconfig 统计，与上面接口数不同源）' "${NIC_LINKTYPE_SUMMARY}"; else printf '未识别（无 mlxconfig 数据）'; fi) |
+| 协议分布 | $(if [ -n "${NIC_LINKTYPE_SUMMARY:-}" ]; then printf '%s（按网卡固件 mlxconfig 统计，与上面接口数不同源）' "${NIC_LINKTYPE_SUMMARY}"; elif [ "${IB_COUNT:-0}" -gt 0 ] 2>/dev/null; then printf '未识别（无 mlxconfig 数据）——本机有 %s 个 Mellanox CA，需安装 MFT（DOCA/ofed 自带）并执行 `mst start` 后复采；失败原因见 network/mst_notice.log' "${IB_COUNT}"; else printf '未识别（无 mlxconfig 数据）'; fi) |
 | 速率 | ${IB_NOMINAL_BREAKDOWN:-额定 ${IB_NOMINAL:-N/A}}${IB_ACTIVE_SPEED:+ · 协商 ${IB_ACTIVE_SPEED}} |$(if [ -n "${IB_FW_INCONSISTENT}" ]; then printf '\n| IB 固件一致性 | ⚠️ 同型号卡固件版本不一致（仅供核对，非故障判定）：%s |' "${IB_FW_INCONSISTENT}"; fi)
 $(if [ "${ACC_NIC_IB_NONE:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | 无（本机网卡均为通用 PCIe 网卡） |"; elif [ "${ACC_NIC_IB_UNKNOWN:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | 待确认（$(if [ "${GPU_TOPO_STATE:-none}" = "none" ]; then echo '本次未采集到 GPU 拓扑输出'; else echo 'GPU 拓扑输出未含网卡列'; fi)，无法判定直连关系） |"; elif [ "${ACC_NIC_IB_INFERRED:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | ${ACC_NIC_IB_COUNT} 张 / ${ACC_NIC_IB_PORT} 口（按设备配置推定） |"; elif [ "${ACC_NIC_IB_COUNT:-0}" -gt 0 ]; then echo "| 计算网卡（GPU 直连） | ${ACC_NIC_IB_COUNT} 张 / ${ACC_NIC_IB_PORT} 口（与硬件概览同源口径） |"; fi)
 $(if [ -n "${NIC_SRIOV_SUMMARY:-}" ]; then echo "| SR-IOV | ${NIC_SRIOV_SUMMARY} |"; fi)
@@ -730,15 +767,18 @@ $(if [ -n "$NIC_CARD_MD" ]; then
         [ -z "$_mst_fail_n" ] && _mst_fail_n=$(grep -c '^--- BDF' "$_mstf" 2>/dev/null || echo 0)
     fi
     if [ "${_nic_sn_ok:-0}" = "1" ]; then
-        echo "| # | 型号 | 口数 | SN | BDF | 芯片 | 固件 | PSID | 物理位置 |"
-        echo "|---|------|------|----|-----|------|------|------|-----------|"
+        echo "| # | 型号 | 口数 | SN | BDF | 芯片 | 固件 | PSID | 部件号(VPD) | EC | 物理位置 |"
+        echo "|---|------|------|----|-----|------|------|------|-----------|----|-----------|"
     else
-        echo "| # | 型号 | 口数 | BDF | 芯片 | 固件 | PSID | 物理位置 |"
-        echo "|---|------|------|-----|------|------|------|-----------|"
+        echo "| # | 型号 | 口数 | BDF | 芯片 | 固件 | PSID | 部件号(VPD) | EC | 物理位置 |"
+        echo "|---|------|------|-----|------|------|------|-----------|----|-----------|"
         # 隐藏时说明原因（动态列惯例：整列无有效值时隐藏并附注）
         echo ""
         echo "> SN 列未显示：本次采集的网卡序列号为 MAC 派生或 13 位占位值（部分 Mellanox 固件如此），非真实 SN"
     fi
+    # v1.62.1：说明「型号」与「部件号(VPD)」的区别——前者是驱动/型号串，后者是 lspci VPD 里
+    #   厂商声明的 IEEE P/N，可直接对采购单；无 VPD 的设备（部分板载控制器）该列为 —
+    echo "> 部件号(VPD) 取自 \`lspci -vv\` 的 Vital Product Data（\`[PN] Part number\`），EC = \`[EC] Engineering changes\`；无 VPD 的设备该列为 —"
     printf '%s' "$NIC_CARD_MD"
     echo ""
     if [ "${_nic_sn_ok:-0}" = "1" ] && printf '%s' "$NIC_CARD_MD" | grep -q 'GUID:'; then
@@ -829,7 +869,7 @@ if [ -n "$rf_line" ]; then echo "| Redfish 固件明细 | $(echo "$rf_line" | se
 | IP | $(if [ "${BMC_IP:-}" = "0.0.0.0" ]; then echo "0.0.0.0（未配置）"; else printf '%s' "${BMC_IP:-N/A}$([ -n "${BMC_IP_SRC:-}" ] && printf '（%s）' "${BMC_IP_SRC}")"; fi) |
 | MAC | ${BMC_MAC:-N/A} |
 | SEL 事件 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then echo "${SEL_TOTAL:-0} 条（未解除告警 ${SEL_CRIT_UNRESOLVED:-0}${SEL_CRIT_RECOVERED:+$([ "${SEL_CRIT_RECOVERED}" -gt 0 ] 2>/dev/null && printf "；已解除历史记录 %s" "$SEL_CRIT_RECOVERED")}${SEL_NONCRIT_NOTES:+；$SEL_NONCRIT_NOTES}）"; else echo "⚠️ 数据不可用"; fi) |
-| FRU 完整性 | $(if [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then echo "N/A（未取到 FRU 数据）"; elif [ "${FRU_BAD_N:-0}" -gt 0 ] 2>/dev/null; then if [ "${SEL_FRU_FAIL:-0}" -gt 0 ] 2>/dev/null; then echo "⚠️ ${FRU_BAD_N} 个读不出（${FRU_BAD_LIST}）——BMC 报 FRU failure，前面板故障灯可能点亮"; else echo "ℹ️ ${FRU_BAD_N} 个内容为空（${FRU_BAD_LIST}）——BMC 未报 FRU failure"; fi; elif [ "${FRU_POP_N:-0}" -gt 0 ] 2>/dev/null; then echo "${FRU_POP_N} 个在位部件全部可读"; else echo "N/A（未枚举到在位部件）"; fi) |
+| FRU 完整性 | $(if [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then echo "N/A（未取到 FRU 数据${FRU_FAIL_REASON:+——}${FRU_FAIL_REASON:-}）"; elif [ "${FRU_BAD_N:-0}" -gt 0 ] 2>/dev/null; then if [ "${SEL_FRU_FAIL:-0}" -gt 0 ] 2>/dev/null; then echo "⚠️ ${FRU_BAD_N} 个读不出（${FRU_BAD_LIST}）——BMC 报 FRU failure，前面板故障灯可能点亮"; else echo "ℹ️ ${FRU_BAD_N} 个内容为空（${FRU_BAD_LIST}）——BMC 未报 FRU failure"; fi; elif [ "${FRU_POP_N:-0}" -gt 0 ] 2>/dev/null; then echo "${FRU_POP_N} 个在位部件全部可读"; else echo "N/A（未枚举到在位部件）"; fi) |
 | 掉电/重启统计 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then _t=""; [ "${SEL_AC_LOST:-0}" -gt 0 ] 2>/dev/null && _t="${_t}AC 断电 ${SEL_AC_LOST} 次 ｜ "; [ "${SEL_PWR_OFF:-0}" -gt 0 ] 2>/dev/null && _t="${_t}关机 ${SEL_PWR_OFF} 次 ｜ "; [ "${SEL_WARM_RESET:-0}" -gt 0 ] 2>/dev/null && _t="${_t}重启 ${SEL_WARM_RESET} 次 ｜ "; [ "${SEL_HW_CHANGE:-0}" -gt 0 ] 2>/dev/null && _t="${_t}硬件变更记录 ${SEL_HW_CHANGE} 次 ｜ "; _t="${_t% ｜ }"; if [ -z "$_t" ]; then echo "无掉电/重启记录"; elif [ "${SEL_AC_LOST:-0}" -ge 3 ] 2>/dev/null; then echo "${_t}（AC 断电次数偏多，多为验收过程反复上下电，非硬件故障；建议交付记录中写明）"; else echo "$_t"; fi; else echo "N/A（SEL 不可用）"; fi) |
 $(if [ "${SEL_DATA_VALID:-0}" -eq 0 ] 2>/dev/null; then
     echo "> ⚠️ SEL 数据不可用（ipmitool 采集失败或无权限），事件列表不完整"
