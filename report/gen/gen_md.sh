@@ -1098,7 +1098,22 @@ $(
                     if grep -qE 'Counter' "$_pqf" 2>/dev/null; then
                         echo "| IB 链路误码 | ✓ 性能计数器全部为 0 |"
                     else
-                        echo "| IB 链路误码 | N/A（IB 口未加入子网（LID=65535），链路未起，性能计数器不可读） |"
+                        # v1.62.0：**按原因分流**文案——原实现一律写「IB 口未加入子网（LID=65535），链路未起」，
+                        #   但实测 12 台 Dell XE9680 的 Mellanox 口全部工作在**以太模式**（mlxconfig 12 口 ETH / 0 口 IB），
+                        #   压根没有 IB 链路，写「未加入子网」既非事实也会让客户去查子网管理器。
+                        #   三态：① 固件显示无 IB 口（全 ETH）② perfquery 读取失败（超时/无 SM）③ IB 口无活动链路。
+                        _ib_why=""
+                        if [ -n "${NIC_LT_IB:-}" ] && [ "${NIC_LT_IB:-0}" -eq 0 ] 2>/dev/null; then
+                            _ib_why="Mellanox 网卡工作在以太模式（固件 mlxconfig：${NIC_LINKTYPE_SUMMARY:-N/A}），无 IB 链路性能计数器"
+                        elif grep -qiE 'timed out|failed|iberror|ibwarn' "$_pqf" 2>/dev/null; then
+                            _ib_err=$(grep -viE '^#' "$_pqf" 2>/dev/null | grep -oiE 'Connection timed out|iberror: failed[^,]*|mad_rpc[^;]*' | head -1)
+                            _ib_why="perfquery 读计数器失败（${_ib_err:-超时}）——链路未起或无子网管理器（SM）"
+                        elif [ "${IB_ACTIVE:-0}" -eq 0 ] 2>/dev/null; then
+                            _ib_why="IB 口无活动链路（${IB_COUNT:-?} 个 CA，Active 0），性能计数器不可读"
+                        else
+                            _ib_why="未取到端口计数器（perfquery 无有效输出）"
+                        fi
+                        echo "| IB 链路误码 | N/A（${_ib_why}） |"
                     fi
                 fi
                 ;;

@@ -298,15 +298,21 @@ if [ -f "$GPU_ECC_CSV" ]; then
           mode=$3
           cv+=$4+0; uv+=$5+0; ca+=$6+0; ua+=$7+0
           if (($7+0)>0 || ($5+0)>0) bad[++nb]=$1
+          # v1.62.0：累计可纠正错误（aggregate CE）**按卡**取最大值——原判决完全不看这一列，
+          #   一台 volatile 全 0、退役行全 0、但某张卡累计 CE 上亿的机器会被判 PASS（漏报）。
+          if (($6+0) > cemax) { cemax=$6+0; cecard=$1 }
         }
-        END{ printf "%s|%d|%d|%d|%d|%d|%s", (mode==""?"N/A":mode), cv, uv, ca, ua, nb, ""; 
-             for(i=1;i<=nb;i++) printf "%s%s", bad[i], (i<nb?",":""); }')
+        END{ printf "%s|%d|%d|%d|%d|%d|%s", (mode==""?"N/A":mode), cv, uv, ca, ua, nb, "";
+             for(i=1;i<=nb;i++) printf "%s%s", bad[i], (i<nb?",":"");
+             printf "|%d|%s", cemax, cecard; }')
     GPU_ECC_MODE="${_ecc_stat%%|*}";      _r="${_ecc_stat#*|}"
     GPU_ECC_CORR_VOL="${_r%%|*}";         _r="${_r#*|}"
     GPU_ECC_UNCORR_VOL="${_r%%|*}";       _r="${_r#*|}"
     GPU_ECC_CORR_AGG="${_r%%|*}";         _r="${_r#*|}"
     GPU_ECC_UNCORR_AGG="${_r%%|*}";       _r="${_r#*|}"
-    _ecc_nbad="${_r%%|*}";                GPU_ECC_BADCARDS="${_r#*|}"
+    _ecc_nbad="${_r%%|*}";                _r="${_r#*|}"
+    GPU_ECC_BADCARDS="${_r%%|*}";         _r="${_r#*|}"
+    GPU_ECC_CE_MAX="${_r%%|*}";           GPU_ECC_CE_CARD="${_r#*|}"
     GPU_ECC_BADCARDS=${GPU_ECC_BADCARDS%|}
     # 汇总串（兼容旧字段 GPU_ECC，供 JSON/其他消费点使用；语义已变为分类口径）
     # v1.54.29：去掉 volatile/aggregate 英文与重复的「可纠正/不可纠正」，改用 CE/UE 短标签
@@ -319,10 +325,24 @@ if [ -f "$GPU_ECC_CSV" ]; then
             GPU_ECC="${GPU_ECC_MODE} · 本次 CE ${GPU_ECC_CORR_VOL}/UE ${GPU_ECC_UNCORR_VOL} · 累计 CE ${GPU_ECC_CORR_AGG}/UE ${GPU_ECC_UNCORR_AGG}" ;;
     esac
     [ "${_ecc_nbad:-0}" -gt 0 ] 2>/dev/null && GPU_ECC="${GPU_ECC} · ⚠️ UE 集中在 GPU${GPU_ECC_BADCARDS//,/,GPU}"
+    # v1.62.0：累计可纠正错误（aggregate CE）**单独分档**——旧判据只看 volatile 与 aggregate UE，
+    #   CE 累计再大也不参与判定：实测 8×H200 的 XE9680 上 GPU2 aggregate CE = 190,649,472（1.9 亿），
+    #   而 volatile CE/UE 与退役行均为 0 → 旧实现判 PASS（漏报方向，最危险）。
+    #   阈值依据（可调）：正常机单卡 aggregate CE 为 0~数百（同批样本 122）；
+    #     ≥ 100000（10 万）→ WARN 并点名卡；1000~99999 → 仅在说明里标注（不改变结论）。
+    GPU_ECC_CE_LEVEL="ok"; GPU_ECC_CE_DRIVEN=0
+    if [ "${GPU_ECC_CE_MAX:-0}" -ge 100000 ] 2>/dev/null; then
+        GPU_ECC_CE_LEVEL="high"
+    elif [ "${GPU_ECC_CE_MAX:-0}" -ge 1000 ] 2>/dev/null; then
+        GPU_ECC_CE_LEVEL="mid"
+    fi
+    [ "$GPU_ECC_CE_LEVEL" != "ok" ] && \
+        GPU_ECC="${GPU_ECC} · 累计 CE 最高 GPU${GPU_ECC_CE_CARD:-?} ${GPU_ECC_CE_MAX}"
     # 判定（供验收清单消费）
     if   [ "${GPU_ECC_UNCORR_VOL:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="FAIL"
     elif [ "${GPU_ECC_CORR_VOL:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="WARN"
     elif [ "${GPU_ECC_UNCORR_AGG:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="WARN"
+    elif [ "$GPU_ECC_CE_LEVEL" = "high" ]; then GPU_ECC_VERDICT="WARN"; GPU_ECC_CE_DRIVEN=1
     else GPU_ECC_VERDICT="PASS"; fi
 fi
 # GPU 序列号列表（资产追踪；消费卡 serial=0 时忽略）

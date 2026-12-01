@@ -256,7 +256,7 @@ bash report/report.sh <采集目录> --acceptance     # 生成 hwscope_acceptanc
 | CPU 配置一致 | 默认 | 多颗 CPU 型号/Stepping/核数不一致判 FAIL；单颗判 N/A |
 | 内存容量一致 | 默认 | 容量混插判 WARN（空槽不参与统计） |
 | 内存 ECC | 默认 | 有 ECC 纠错 PASS；无 ECC / 类型未知判 WARN |
-| GPU ECC | 默认 | 分性质+时机判定：本次(volatile)不可纠正>0 → FAIL；可纠正>0 或 累计(aggregate)>0 → WARN；**退役行（remapped rows，永久记录、重启不清零）并入判定**：`Remapping Failure Occurred=Yes` → FAIL（厂商 RMA 条件）、`pending=Yes` → WARN（重启后复查）、UE>0 或 CE≥8 → WARN（曾发生并已遮蔽，记录并观察）；全 0 → PASS；ECC 被关闭(Mode=Disabled) → WARN（计数恒 0，无法反映显存健康）|
+| GPU ECC | 默认 | 分性质+时机判定：本次(volatile)不可纠正>0 → FAIL；可纠正>0 或 累计(aggregate)不可纠正>0 → WARN；**单卡累计可纠正 ≥ 100000 → WARN**（v1.62.0：数量级异常，逐卡点名；1000~99999 仅标注不判）；**退役行（remapped rows，永久记录、重启不清零）并入判定**：`Remapping Failure Occurred=Yes` → FAIL（厂商 RMA 条件）、`pending=Yes` → WARN（重启后复查）、UE>0 或 CE≥8 → WARN（曾发生并已遮蔽，记录并观察）；全 0 → PASS；ECC 被关闭(Mode=Disabled) → WARN（计数恒 0，无法反映显存健康）|
 | GPU 功耗上限 | 条件 | Current ≠ Default 时 WARN（见 §8.7） |
 | PCIe AER 错误 | 条件 | 可纠正 WARN，不可纠正 FAIL |
 | GPU XID 错误历史 | 条件 | 按码分档：硬件类（48/62/63/74/79/13/31）判 WARN；Fabric 与已纠正类（149/119/120/94/95/38）判「提示」，列出但不计入结论（见 §8.12） |
@@ -491,6 +491,7 @@ SMBIOS 中存在地址未填充的槽位记录时，BIOS 写 `0000:00:00.0`，�
 | `volatile 不可纠正 > 0` | FAIL（需报修） |
 | `volatile 可纠正 > 0` | WARN |
 | `aggregate 不可纠正 > 0` 且 `volatile 不可纠正 = 0` | WARN（历史记录，建议跑一轮显存压力后复测 volatile 是否增长） |
+| **`aggregate 可纠正 ≥ 100000`（单卡）** | **WARN（v1.62.0 新增）**——累计可纠正错误数量级异常，报告逐卡点名（如「GPU2 累计约 1.9 亿条」）。**可纠正错误虽已被 ECC 纠正、不直接损坏数据，但数量级远超正常机（0~数百），说明该卡 HBM 长期在纠错**；1000~99999 仅在说明里标注、不改变结论（避免正常老化被当故障） |
 | **退役行 `Remapping Failure Occurred = Yes`** | **FAIL**——显存行无法被遮蔽，属 NVIDIA 厂商 RMA 条件 |
 | **退役行 `pending = Yes`** | **WARN**——待处理的页/行重映射，重启后复查是否已处理；持续 pending 需报修 |
 | **退役行 `UE > 0` 或 `CE ≥ 8`** | **WARN**——当前计数虽已归零，但历史上有行因不可纠正/大量可纠正错误被永久重映射（记录并观察，不卡交付） |

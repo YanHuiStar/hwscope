@@ -107,6 +107,21 @@ if [ "${ACC_NIC_IB_UNKNOWN:-0}" = "1" ] && [ "${GPU_COUNT:-0}" -gt 0 ] 2>/dev/nu
 fi
 
 if [ -n "$NIC_DETAILS" ]; then
+    # v1.62.0：计算网卡/DPU 型号**多型号拼接**——原实现只取第一张卡的型号
+    #   （`[ "$ACC_NIC_IB" = "N/A" ] && ACC_NIC_IB="$_nm"`），混装机器会丢掉后续型号：
+    #   实测 12 台 Dell XE9680 里 10 台是「CX-7 单口 ×8 + CX-7 双口 ×1 + CX-6 Dx 双口 ×1」，
+    #   配置单只写 MCX75310AAS-NEAT，双口 CX-7（MCX755106AS-HEAT）与 CX-6 Dx（MCX623106AN-CDAT）
+    #   在型号列完全看不到，而数量列又写「10（单口×8 + 双口×2）」——型号与数量自相矛盾。
+    #   去重口径同「其它网卡」（v1.49.17）：按基础型号比对，避免「A（双口） A（双口）」重复。
+    _model_add() {   # $1=当前拼接串 $2=新型号
+        local _cur="$1" _new="$2" _nb
+        [ -z "$_new" ] && { printf '%s' "$_cur"; return; }
+        [ "$_cur" = "N/A" ] || [ -z "$_cur" ] && { printf '%s' "$_new"; return; }
+        _nb="${_new%%（*}"
+        if printf '%s' "$_cur" | grep -qF "$_nb"; then printf '%s' "$_cur"; else printf '%s + %s' "$_cur" "$_new"; fi
+    }
+    _ib_add_model()  { ACC_NIC_IB=$(_model_add "${ACC_NIC_IB:-N/A}" "$1"); }
+    _dpu_add_model() { ACC_NIC_DPU=$(_model_add "${ACC_NIC_DPU:-N/A}" "$1"); }
     while IFS='|' read -r nnic nnbdf nmac nsn npn nfw npcie npsid ngd nchip nport nlink nloc; do
         [ -z "$nnic" ] && continue
         # v1.48.85：归类判据改为「物理直连」而非「接口名」——
@@ -138,7 +153,7 @@ if [ -n "$NIC_DETAILS" ]; then
             if _nic_is_card_head "$nport"; then
                 ACC_NIC_DPU_COUNT=$((ACC_NIC_DPU_COUNT+1))
                 _cp=$(_card_ports "$nport"); _dist_add dpu "$_cp"
-                [ "$ACC_NIC_DPU" = "N/A" ] && ACC_NIC_DPU="$_nm"
+                _dpu_add_model "$_nm"
             fi
         elif { [ "${ngd:-}" = "GPU直连" ] || [ "${INFER_NIC[$nnic]:-0}" = "1" ]; } && echo "${npn:-}" | grep -qE "ConnectX-[678]|BlueField|MLX|MCX"; then
             # v1.48.86：GPU直连 之外再加「卡型」过滤——PXB 级距离会把同 PCIe 域的
@@ -148,7 +163,7 @@ if [ -n "$NIC_DETAILS" ]; then
             if _nic_is_card_head "$nport"; then
                 ACC_NIC_IB_COUNT=$((ACC_NIC_IB_COUNT+1))
                 _cp=$(_card_ports "$nport"); _dist_add ib "$_cp"
-                [ "$ACC_NIC_IB" = "N/A" ] && ACC_NIC_IB="$_nm"
+                _ib_add_model "$_nm"
             fi
         elif [ "${GPU_TOPO_STATE:-none}" = "none" ] && [ "${GPU_PLATFORM:-none}" != "nvidia" ] && echo "$nnic" | grep -qE "^ib"; then
             # v1.48.86 回退分支：**无 topo 数据时**按接口名判（IB 模式口 = 计算网卡，同旧实现）。
@@ -160,7 +175,7 @@ if [ -n "$NIC_DETAILS" ]; then
             if _nic_is_card_head "$nport"; then
                 ACC_NIC_IB_COUNT=$((ACC_NIC_IB_COUNT+1))
                 _cp=$(_card_ports "$nport"); _dist_add ib "$_cp"
-                [ "$ACC_NIC_IB" = "N/A" ] && ACC_NIC_IB="$_nm"
+                _ib_add_model "$_nm"
             fi
         else
             ACC_NIC_ETH_PORT=$((ACC_NIC_ETH_PORT+1))
