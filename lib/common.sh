@@ -418,6 +418,15 @@ _rc_content_known_benign() {
     if grep -qE "^[[:space:]]*Device Type:" "$_lf" 2>/dev/null && grep -qE "^[[:space:]]*Versions:" "$_lf" 2>/dev/null; then
         return 0
     fi
+    # ── 用例⑩（v1.62.17 审查）：`mlxlink` 对部分 Mellanox 设备读不到访问寄存器 ──
+    #   实测 B300 的 CX-7 mezz（mlx5_10/11，BDF a2:00.x）上 `mlxlink -d <ca>`（含 -m / --show_counters）
+    #   一律报 `-E- Checking valid firmware raised the following exception: Failed to send access
+    #   register: ICMD error 0x4: ICMD bad parameter given`；同机其余 18 个 CA 全正常。
+    #   这是工具↔固件的访问方式限制（与 mlxconfig 的 NV access 同类），不是链路/模块故障。
+    #   判据收窄：必须同时出现 `access register` 与 `ICMD bad parameter given`。
+    if grep -qi "access register" "$_lf" 2>/dev/null && grep -qi "ICMD bad parameter given" "$_lf" 2>/dev/null; then
+        return 0
+    fi
     # ── 用例③（v1.53.37）：`ipmitool lan print <N>` 的通道不存在 ──
     #   实测该平台只有 1 个 LAN 通道，`lan print 2` 报 `Get Channel Info command failed: Destination unavailable`
     #   + `Invalid channel: 2` —— 平台形态，不是故障。

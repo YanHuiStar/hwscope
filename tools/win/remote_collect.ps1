@@ -39,7 +39,11 @@ param(
     # v1.54.23：BMC 密码预校验改为**可选**（默认关闭）。原因：ipmitool 对「密码错」和
     #   「这条校验连接本身失败 / BMC 暂时没空会话」报同一句，默认开着会连报三次假告警，
     #   反而让人以为密码错了。需要前置校验时加 -VerifyBmc。
-    [switch]$VerifyBmc = $false
+    [switch]$VerifyBmc = $false,
+    # v1.62.17（审查）：捕获**无法识别**的参数并报错 —— 实测用户把 `-BmcPassword` 拼成
+    #   `-BmcPasswd`，PowerShell 不报错、该参数被忽略，于是「未提供 BMC 密码」静默跳过带外，
+    #   用户以为密码已传。宁可报错也不静默丢参数。
+    [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -105,6 +109,11 @@ HwScope 远程采集（Windows / PowerShell）
     Write-Host $usage
 }
 
+if ($Rest -and $Rest.Count -gt 0) {
+    Write-Host ("[ERROR] 无法识别的参数: {0}" -f ($Rest -join ' ')) -ForegroundColor Red
+    Write-Host "        常见拼写：-BmcPassword / -BmcUser / -BmcIp / -HgxBmcPassword（用 --help 看全部）" -ForegroundColor Yellow
+    exit 1
+}
 if ($Help) { Show-Usage; exit 0 }        # 显式要帮助 → 0
 if (-not $H) { Show-Usage; exit 1 }      # 没给目标机 → 打用法并返回 1
 
@@ -117,6 +126,14 @@ if (($H -notmatch '^[^@\s]+@[^@\s]+$') -and ($H -notmatch '^[A-Za-z0-9._-]+$')) 
     Write-Host ("[ERROR] 目标格式不对: {0}（应为 user@host 或 host）" -f $H) -ForegroundColor Red
     Show-Usage
     exit 1
+}
+# v1.62.17：回显「密码从哪来、多长」——参数拼错/环境变量没生效时能立刻看出来
+if ($BmcPassword -or $env:HWSCOPE_BMC_PASSWORD) {
+    $pwSrc = if ($BmcPassword) { "参数 -BmcPassword" } else { "环境变量 HWSCOPE_BMC_PASSWORD" }
+    $pwLen = if ($BmcPassword) { $BmcPassword.Length } else { $env:HWSCOPE_BMC_PASSWORD.Length }
+    Write-Host ("[INFO] BMC 密码已接收（来源: {0}，长度 {1}）" -f $pwSrc, $pwLen) -ForegroundColor Gray
+} else {
+    Write-Host "[INFO] 未收到 BMC 密码（参数与环境变量都为空）→ 本次只采带内（KCS）" -ForegroundColor Yellow
 }
 $ErrorActionPreference = "Stop"
 
@@ -389,6 +406,7 @@ try {
     if ($BmcIp)    { $hwArgs += " --bmc-ip $BmcIp --bmc-user $BmcUser" }
     if ($BmcPassword)     { $hwArgs += " --bmc-pass " + (ConvertTo-ShQuoted $BmcPassword) }
     if ($HgxBmcPassword)  { $hwArgs += " --hgx-bmc-pass " + (ConvertTo-ShQuoted $HgxBmcPassword) }
+
     if ($HgxBmcIp) { $hwArgs += " --hgx-bmc-ip $HgxBmcIp --hgx-bmc-user $HgxBmcUser" }
     # 需要本地喂 BMC 密码的条件：给了 BMC IP 且远端不需要 tty（root / -NoSudo）。
     #   单次认证模式把项目 tar 灌进 stdin，无法再用 stdin 送密码 → 此时改走三步模式。
