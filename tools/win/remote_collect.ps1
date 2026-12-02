@@ -15,7 +15,12 @@
 #   powershell -ExecutionPolicy Bypass -File remote_collect.ps1 -H root@10.0.0.1 -BmcIp 10.0.0.9 -HgxBmcIp 10.0.0.10   # 主机 BMC + HGX 基板 BMC
 # =============================================================================
 param(
-    [Parameter(Mandatory = $true)][string]$H,          # SSH 目标 user@host
+    # v1.62.10：$H 不再 Mandatory —— 否则 `-h` 会先被"必须提供 -H"拦住，看不到帮助。
+    #   缺 -H 时在下面统一打用法并退出 1。
+    [string]$H = "",                                   # SSH 目标 user@host
+    # 注意：不能用 [Alias("h")] —— PowerShell 参数名大小写不敏感，"h" 与 $H 冲突
+    #   （ParameterNameConflictsWithAlias）。`-h` 由 remote_collect.bat 拦下并转成 -Help。
+    [switch]$Help = $false,                            # -Help：只打印用法，不执行采集
     [string]$Modules = "",                             # 可选: gpu,cpu 只采部分
     [string]$OutDir = "",                              # 本地回拉目录（默认脚本同级的 output\）
     [switch]$NoSudo = $false,                          # 远端以当前用户执行（默认 sudo）
@@ -38,6 +43,67 @@ param(
 )
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+# ─── v1.62.10：内置用法（-h / -Help）────────────────────────────────────────────
+#   此前 ps1 没有任何帮助：`remote_collect.bat -h` 会被 PowerShell 当成未知参数报错，
+#   而 bat 里只有 rem 注释、cmd 下根本看不到。这里统一给一份用法，顺便说明
+#   「地址/账户会自动探测、密码可用参数或环境变量」这三件现场最常问的事。
+function Show-Usage {
+    $usage = @'
+HwScope 远程采集（Windows / PowerShell）
+
+用法:
+  remote_collect.bat -H <user@host> [选项]
+  powershell -ExecutionPolicy Bypass -File tools\win\remote_collect.ps1 -H <user@host> [选项]
+
+必填:
+  -H <user@host>            SSH 目标，如 root@10.0.0.1
+                            （省略时只打印本帮助并退出 1）
+
+带外 BMC（均可省略）:
+  -BmcIp <IP>               主机 BMC 地址。省略＝远端从带内 lan print 自动探测（通道 1 优先）
+  -BmcUser <name>           BMC 账户。省略＝远端从带内 user list 自动挑
+                            「IPMI Msg 开 + ADMINISTRATOR」的账户，优先 admin/ID2
+  -BmcPassword <pass>       BMC 密码（明文参数）。也可用环境变量（推荐，不进命令行/ps）:
+                              $env:HWSCOPE_BMC_PASSWORD='***'
+  -HgxBmcIp <IP>            HGX 基板 BMC 地址
+  -HgxBmcUser <name>        HGX 基板 BMC 账户（默认 admin）
+  -HgxBmcPassword <pass>    HGX 基板 BMC 密码（或 $env:HWSCOPE_HGX_BMC_PASSWORD）
+  -VerifyBmc                采集前预校验 BMC 凭据（默认关；失败可能只是会话占用，会误报）
+
+采集选项:
+  -Modules <list>           只采指定模块，如 gpu,cpu,bmc
+  -InstallItems <list>      推送后先远端非交互装依赖（install_tool -c <list> -y），如 1,2,3
+  -NoSudo                   远端以当前用户执行（默认 sudo）
+  -OutDir <dir>             本地回拉目录（默认脚本同级的 output\）
+
+帮助:
+  -h, -Help                 显示本帮助
+
+示例:
+  # 全自动：BMC 地址/账户自动探测，密码走环境变量
+  $env:HWSCOPE_BMC_PASSWORD='***'
+  .\tools\win\remote_collect.bat -H root@10.0.0.1
+
+  # 指定第二个通道的 BMC + 明文密码
+  .\tools\win\remote_collect.bat -H root@10.0.0.1 -BmcIp 10.0.0.9 -BmcUser admin -BmcPassword '***'
+
+  # 只采 GPU 与 BMC，先装依赖
+  .\tools\win\remote_collect.bat -H root@10.0.0.1 -Modules gpu,bmc -InstallItems 1,2
+
+产物:
+  output\remote_output\<SN>\hwscope_report.{md,html,json,txt} + hwscope_acceptance.{md,html}
+  logs\remote_logs\<SN>-<时间戳>.tar.gz
+
+说明:
+  - 不带外采集＝不给密码；日志会出现「本次未提供密码——带外未采（仅带内 KCS）」
+  - 密码允许明文参数（与官方 ipmitool -P 一致），但不得进入任何日志/报告/归档
+'@
+    Write-Host $usage
+}
+
+if ($Help) { Show-Usage; exit 0 }        # 显式要帮助 → 0
+if (-not $H) { Show-Usage; exit 1 }      # 没给目标机 → 打用法并返回 1
 $ErrorActionPreference = "Stop"
 
 # ─── 依赖检查（Windows 自带） ───
