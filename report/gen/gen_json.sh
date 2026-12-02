@@ -199,6 +199,7 @@ gen_json() {
     "board_serial": "$(jesc "${MB_BOARD_SN:-N/A}")",
     "board_pn": "$(jesc "${BMC_BOARD_PN:-N/A}")",
     "board_sn_fru": "$(jesc "${BMC_BOARD_SN:-N/A}")",
+    "product_pn": "$(jesc "${BMC_PRODUCT_PN:-N/A}")",
     "bios": "$(jesc "${BIOS_VERSION:-N/A}")",
     "chassis_sn": "$(jesc "${CHASSIS_SN:-N/A}")",
     "fabric_switch": "$(jesc "${FABRIC_SW:-}")"

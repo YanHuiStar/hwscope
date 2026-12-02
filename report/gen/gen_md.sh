@@ -368,6 +368,7 @@ gen_md() {
 | SN | ${MB_SN:-N/A} |
 | 主板 SN | ${MB_BOARD_SN:-N/A}$(if [ -n "${BMC_BOARD_SN:-}" ] && [ "${MB_BOARD_SN:-}" != "${BMC_BOARD_SN}" ]; then printf '（BMC FRU: %s）' "${BMC_BOARD_SN}"; fi) |
 | 主板 P/N | ${BMC_BOARD_PN:-N/A} |
+| 整机 P/N | ${BMC_PRODUCT_PN:-N/A}（BMC FRU Product Part Number；Dell 平台不填此字段）|
 | 机箱 SN | ${CHASSIS_SN:-N/A} |
 $(if [ -n "$FABRIC_SW" ] && [ "$GPU_COUNT" -eq 0 ]; then echo "| PCIe Fabric Switch | ${FABRIC_SW}（模组互联通道，NVIDIA HGX 或 AMD OAM 通用） |"; fi)
 ## PCIe 拓扑与链路

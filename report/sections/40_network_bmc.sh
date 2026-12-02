@@ -262,6 +262,9 @@ BMC_FRU=$(extract "Product Name|Product Part Number" "${ipmi_fru_summary}" | hea
 #   读者既拿不到主板 P/N，也分不清哪段是 SN。
 BMC_BOARD_PN=$(grep -v "^#" "${ipmi_fru_summary}" 2>/dev/null | grep -m1 "Board Part Number" | cut -d: -f2- | xargs 2>/dev/null)
 BMC_BOARD_SN=$(grep -v "^#" "${ipmi_fru_summary}" 2>/dev/null | grep -m1 "Board Serial" | cut -d: -f2- | xargs 2>/dev/null)
+# v1.62.3：**整机 P/N（Product Part Number）**——采购单/配置单对账最直接的字段。
+#   实测：华硕 B300 有（Product Part Number 90SF04C1-M00NX0 / 1730T0737901），Dell 不填该字段 → 显示 N/A。
+BMC_PRODUCT_PN=$(grep -v "^#" "${ipmi_fru_summary}" 2>/dev/null | grep -m1 "Product Part Number" | cut -d: -f2- | xargs 2>/dev/null)
 # v1.54.50：与主板型号同样规范化——FRU Product Name 亦可能带多余空格
 #   （实测 Supermicro 写成 "AS -4124GO-NART"），BMC 段因此与主板段显示不一致
 BMC_FW=$(extract "Firmware Revision" "${ipmi_mc}")
