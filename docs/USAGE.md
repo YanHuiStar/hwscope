@@ -22,6 +22,7 @@
 | `--sim [N]` | 模拟模式：每模块等待 N 秒（默认 5），用于流程演练 |
 | `--bmc-ip <BMC-IP>` / `--bmc-user <用户名>` | BMC 地址与用户名（用户名默认 `admin`）|
 | `--bmc-pass <密码>` | BMC 密码（**明文参数**；不给则运行时交互输入）|
+| `HWSCOPE_BMC_PASSWORD`（环境变量）| BMC 密码的第二来源，**不进 argv/ps**；配合自动探测 IP 可完全免参数：`HWSCOPE_BMC_PASSWORD='***' sudo -E bash hwscope.sh`（HGX 基板对应 `HWSCOPE_HGX_BMC_PASSWORD`）|
 | `--hgx-bmc-ip <BMC-IP>` / `--hgx-bmc-user <用户名>` | HGX 基板 BMC 地址与用户名 |
 | `--bmc-auto` / `--no-bmc-auto` | 带内自动探测 BMC 地址的开关（默认开启）。探测顺序为通道 1–11，通道 1 有地址即用；**无 BMC 硬件的平台自动跳过且不提示输入**（平台固有形态，BMC 相关项按 N/A 处理，不计入数据不足）。若探测到地址但未提供密码，本次只采带内，并在 BMC / 电源模块的跳过说明中写明该地址，便于后续补采 |
 | `-h [en\|zh]` / `--help [en\|zh]` | 显示帮助，可直接指定语言（默认 `en`；`-h zh` 看中文） |

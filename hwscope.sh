@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.62.7 (2026-10)
+# Version : 1.62.8 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -85,7 +85,7 @@ MODULE_SWITCH[nvsm]="${MODULE_NVSM:-1}"; MODULE_SWITCH[dcgm]="${MODULE_DCGM:-1}"
 MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_POWER:-1}"
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.62.7"
+HWSCOPE_VERSION="v1.62.8"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -267,6 +267,16 @@ while [[ $# -gt 0 ]]; do
         *) echo -e "${RED}错误: 未知参数 $1${NC}"; usage; exit 1 ;;
     esac
 done
+
+# ─── v1.62.8：BMC 密码的第二来源——环境变量（无人值守首选）────────────────────────
+# 优先级：`--bmc-pass <pw>`（命令行，已在上方解析时赋值） > 环境变量 HWSCOPE_BMC_PASSWORD
+#         > conf/hwscope.conf 的 BMC_PASS > 运行时交互输入。
+# 为什么加：BMC IP 本身默认自动探测（BMC_AUTO=1），现场最常见的诉求是"**一个参数都不给，也能
+#   把带外采完**"。把密码放环境变量比放命令行更安全（不进 argv / ps），配合自动探测即可完全无人值守：
+#     HWSCOPE_BMC_PASSWORD='***' sudo -E bash hwscope.sh
+#     （注意 sudo 需 -E 才传递环境变量）
+[ -z "${BMC_PASS:-}" ] && [ -n "${HWSCOPE_BMC_PASSWORD:-}" ] && { BMC_PASS="$HWSCOPE_BMC_PASSWORD"; export BMC_PASS; }
+[ -z "${HGX_BMC_PASS:-}" ] && [ -n "${HWSCOPE_HGX_BMC_PASSWORD:-}" ] && { HGX_BMC_PASS="$HWSCOPE_HGX_BMC_PASSWORD"; export HGX_BMC_PASS; }
 
 # ─── 校验 --modules/--skip 模块名是否有效 ───
 validate_module_names() {
