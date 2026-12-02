@@ -12,6 +12,37 @@
 # 前提： 项目完整副本；脚本会在 $(mktemp -d) 下生成临时输出，不碰真实采集目录
 # 退出码： 0 全部通过 / 1 有失败项
 
+#EN: bmc_pass_smoke.sh — smoke test for the BMC password channels
+#EN:
+#EN: Reading and forwarding the BMC password is environment sensitive (tty present or not,
+#EN: stdin a pipe or a terminal, whether sudo strips the environment). A code path verified in
+#EN: one environment has failed in another, so this script simulates each branch in plain bash
+#EN: and asserts the final variable values.
+#EN:
+#EN: Usage:
+#EN:   bash tools/agent/bmc_pass_smoke.sh          # run every case (no arguments)
+#EN:   bash tools/agent/bmc_pass_smoke.sh -h [zh]  # print this help only, run nothing
+#EN:
+#EN: Exit code:
+#EN:   0  all cases passed
+#EN:   1  at least one case failed
+#EN:
+#EN: Notes:
+#EN:   - Linux/WSL only: git-bash has different /dev/tty and pipe semantics, results there are
+#EN:     not conclusive.
+#EN:   - Runs entirely under $(mktemp -d); real collection directories are never touched.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
+
+
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+HELP_LIB="$(cd "$(dirname "$0")/.." && pwd)/lib/help.sh"
+[ -f "$HELP_LIB" ] || HELP_LIB="$(cd "$(dirname "$0")/../.." && pwd)/lib/help.sh"
+if [ -f "$HELP_LIB" ]; then
+    . "$HELP_LIB"
+    parse_help "$@"
+fi
 set -uo pipefail
 
 # -h/--help 只打印头部说明就退出——本脚本没有参数语义，若不拦，`-h` 会被无声忽略、

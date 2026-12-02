@@ -1,5 +1,32 @@
 #!/bin/bash
 # =============================================================================
+#EN: report_regression.sh — regression test for the report parsers
+#EN:
+#EN: Regenerates reports from fixed samples, extracts structural metrics and compares them with
+#EN: a baseline, so parser/render changes cannot silently break a section. (Past breakages that
+#EN: only real samples exposed: all AMD GPUs shown as card0, channel count mistaken for slot
+#EN: count, table columns shifted, 1T9 capacity misjudged.)
+#EN:
+#EN: Usage:
+#EN:   bash tools/agent/report_regression.sh <collection-dir> [--keep]
+#EN:   bash tools/agent/report_regression.sh --all [--update]
+#EN:   bash tools/agent/report_regression.sh --samples SN1,SN2
+#EN:   bash tools/agent/report_regression.sh -h [zh]
+#EN:
+#EN: Options:
+#EN:   --all              run every sample under the sample root
+#EN:   --samples <SN,...> run only these samples
+#EN:   --update           accept the current output as the new baseline
+#EN:   --keep             keep the temporary regeneration directory
+#EN:   -h, --help [en|zh] this help (default English)
+#EN:
+#EN: Notes:
+#EN:   - Needs a Linux environment (bash/awk heavy); git-bash fork limits make it unreliable.
+#EN:   - Baselines are per machine class; samples from a different class are reported as SKIP,
+#EN:     not as a regression.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # 报告解析回归测试 — tools/agent/report_regression.sh（agent 开发验证工具）
 # 用法: bash tools/agent/report_regression.sh <采集目录> [--update] [--keep] [--samples SN1,SN2]
 #       bash tools/agent/report_regression.sh --all [--update]
@@ -16,6 +43,14 @@
 # 退出码: 0=一致（或已更新） 1=存在差异 2=无基线/无样本
 # =============================================================================
 
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+HELP_LIB="$(cd "$(dirname "$0")/.." && pwd)/lib/help.sh"
+[ -f "$HELP_LIB" ] || HELP_LIB="$(cd "$(dirname "$0")/../.." && pwd)/lib/help.sh"
+if [ -f "$HELP_LIB" ]; then
+    . "$HELP_LIB"
+    parse_help "$@"
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BASELINE_DIR="${SCRIPT_DIR}/baseline"
@@ -27,7 +62,7 @@ while [ $# -gt 0 ]; do
         --all)    ALL=1; shift ;;
         --samples) [ $# -ge 2 ] || { echo "[ERROR] --samples 需要 SN 列表（如 --samples SN1,SN2）" >&2; exit 1; }; SAMPLES="$2"; shift 2 ;;
         --keep)   KEEP=1; shift ;;
-        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help|--help=*|-help) parse_help "$@" ;;
         *) [ -z "$SAMPLE" ] && SAMPLE="$1"; shift ;;
     esac
 done

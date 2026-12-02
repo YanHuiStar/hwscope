@@ -66,9 +66,8 @@ show_script_help() {
         /^# ====+$/ { if (started) { printed = 1; exit } started = 1; next }
         started && /^#/ { sub(/^# ?/, ""); print; n++; next }
         started { exit }
-        !started { next }        # 头部之前可能已有可执行代码（help shim），跳过而非退出
-        /^#/ { blk[++m] = $0; next }
-        { exit }
+        /^#/ { blk[++m] = $0; next }          # 尚无 ==== 分隔线时先收集「开头连续注释」作兜底
+        { if (!started) next; exit }          # 头部之前可能已有可执行代码（help shim）→ 跳过而非退出
         END {
             if (!printed && n == 0 && m > 0) {
                 for (i = 1; i <= m; i++) { l = blk[i]; sub(/^# ?/, "", l); print l }

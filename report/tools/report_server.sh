@@ -9,6 +9,40 @@
 # 依赖: python3（http.server，系统自带）— 零新依赖
 # =============================================================================
 
+#EN: report_server.sh — serve generated reports over HTTP for on-line preview
+#EN:
+#EN: Unpacks report archives into a web root, writes an index page and starts a lightweight
+#EN: python3 http.server so a colleague can open a report in a browser instead of receiving a
+#EN: tarball.
+#EN:
+#EN: Usage:
+#EN:   bash report/tools/report_server.sh               # unpack + serve, print the URL
+#EN:   bash report/tools/report_server.sh --port 8081
+#EN:   bash report/tools/report_server.sh --stop        # stop the running server
+#EN:   bash report/tools/report_server.sh -h [zh]
+#EN:
+#EN: Options:
+#EN:   --port <N>          listening port (default 8000)
+#EN:   --token <str>       require ?token=<str> in the URL (simple access control)
+#EN:   --open              open the browser after starting
+#EN:   --stop              stop the server started earlier
+#EN:   -h, --help [en|zh]  this help (default English)
+#EN:
+#EN: Security:
+#EN:   - Binds 127.0.0.1 by design: reports carry real SN/MAC/BMC IPs and must not be exposed
+#EN:     to the LAN without authentication. Do not change the bind address.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
+
+
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+HELP_LIB="$(cd "$(dirname "$0")/.." && pwd)/lib/help.sh"
+[ -f "$HELP_LIB" ] || HELP_LIB="$(cd "$(dirname "$0")/../.." && pwd)/lib/help.sh"
+if [ -f "$HELP_LIB" ]; then
+    . "$HELP_LIB"
+    parse_help "$@"
+fi
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 ARCHIVE_DIR="${SCRIPT_DIR}/logs/report"
@@ -27,7 +61,7 @@ while [ $# -gt 0 ]; do
         --token) TOKEN="$2"; shift 2 ;;
         --open) OPEN=1; shift ;;
         --stop) ACTION=stop; shift ;;
-        -h|--help) ACTION=help; shift ;;   # v1.35.0: 补 shift 修复 --help 死循环（原版无 shift 致 $# 不减无限循环）
+        -h|--help|--help=*|-help) parse_help "$@" ;;
         *) ACTION="${1:-start}"; shift ;;
     esac
 done

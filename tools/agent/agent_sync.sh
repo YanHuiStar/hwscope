@@ -1,5 +1,27 @@
 #!/bin/bash
 # =============================================================================
+#EN: agent_sync.sh — cross-machine / cross-agent state check (run this FIRST)
+#EN:
+#EN: The repository may be edited by several machines and several agent sessions. This script
+#EN: makes the truth explicit instead of relying on memory: it fetches origin and prints the
+#EN: remote vs local HEAD, version, number of unpushed commits and any version mismatch.
+#EN:
+#EN: Usage:
+#EN:   bash tools/agent/agent_sync.sh            # before starting work: fetch + show state
+#EN:   bash tools/agent/agent_sync.sh --mark     # after committing: mark "unpushed" locally
+#EN:   bash tools/agent/agent_sync.sh --clear    # after a successful push: clear the mark
+#EN:   bash tools/agent/agent_sync.sh -h [zh]    # this help
+#EN:
+#EN: Notes:
+#EN:   - If the fetch itself fails, the remote values are marked as a local cache and cannot
+#EN:     be used to claim "already in sync" (a silent fetch failure once caused two commits to
+#EN:     be mistaken for "all three sides equal").
+#EN:   - Local marks live in AGENT_STATE.md (gitignored) and only coordinate sessions on the
+#EN:     same machine; across machines, origin is the truth.
+#EN:   - Versions only go up: a local version lower than the remote one is reported loudly.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # agent_sync.sh — 多机器/多 Agent 协作同步检查（v1.37.2）
 #
 # 背景: 同一仓库可能被多个机器/多个 Agent 会话（DeepSeek Harness / Hermes 等）
@@ -17,6 +39,14 @@
 #   - 本地 AGENT_STATE.md（gitignore）仅协调单机多会话"进行中/未推送"，不承担跨机器
 #   - 版本号只升不降：本地 < 远程时明确告警（git_push.sh 另有硬拦截）
 # =============================================================================
+
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+HELP_LIB="$(cd "$(dirname "$0")/.." && pwd)/lib/help.sh"
+[ -f "$HELP_LIB" ] || HELP_LIB="$(cd "$(dirname "$0")/../.." && pwd)/lib/help.sh"
+if [ -f "$HELP_LIB" ]; then
+    . "$HELP_LIB"
+    parse_help "$@"
+fi
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"          # tools/agent/
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"       # 项目根（tools/agent/ 上溯两级）
@@ -81,9 +111,7 @@ update_state() {   # $1=行前缀 $2=新值
 }
 
 case "$ACTION" in
-    -h|--help)
-        sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
-        exit 0 ;;
+    -h|--help|--help=*|-help) parse_help "$@" ;;
 esac
 
 # ─── 提交后标记：取 HEAD hash/版本，写状态文件 ───

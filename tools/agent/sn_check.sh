@@ -1,5 +1,35 @@
 #!/bin/bash
 # =============================================================================
+#EN: sn_check.sh — block real serial numbers / MACs / internal IPs from reaching GitHub
+#EN:
+#EN: Scans staged changes, commit messages or the whole history for patterns that look like
+#EN: real machine identifiers (SN/MAC/internal IP). Real vendor serials are as sensitive as
+#EN: customer data, so they must be replaced by semantic names (B300-sample-a).
+#EN:
+#EN: Usage:
+#EN:   bash tools/agent/sn_check.sh                    # scan the staged diff (pre-commit)
+#EN:   bash tools/agent/sn_check.sh --commit-msg <file>  # scan a commit message
+#EN:   bash tools/agent/sn_check.sh --all-history        # audit the whole history
+#EN:   bash tools/agent/sn_check.sh --install-hook       # install pre-commit + commit-msg hooks
+#EN:   bash tools/agent/sn_check.sh -h [zh]
+#EN:
+#EN: Options:
+#EN:   --staged            scan the staged changes (default when no mode is given)
+#EN:   --commit-msg <file> scan the given commit message file
+#EN:   --all-history       scan all commits (slow; for audits)
+#EN:   --include-remotes   with --all-history, include remote branches
+#EN:   --install-hook      install the local git hooks so this runs automatically
+#EN:   -h, --help [en|zh]  this help (default English)
+#EN:
+#EN: Notes:
+#EN:   - Hooks live in .git/hooks and are NOT part of the repo, so a fresh clone has none;
+#EN:     git_push.sh therefore runs this scan as a second line of defence.
+#EN:   - Known-benign values (PSID, part numbers, chip models, placeholders, version and
+#EN:     error codes) are whitelisted; the check also applies a length threshold so short
+#EN:     product names do not trigger false positives.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # 提交前敏感标识自检 — tools/agent/sn_check.sh
 #
 # 背景: 隐私红线要求"真实采集数据（机器 SN 等）不进 git"。实践反复证明只靠文字规矩
@@ -27,6 +57,14 @@
 #   113-M3000100-102          VBIOS 版本号片段
 # =============================================================================
 
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+HELP_LIB="$(cd "$(dirname "$0")/.." && pwd)/lib/help.sh"
+[ -f "$HELP_LIB" ] || HELP_LIB="$(cd "$(dirname "$0")/../.." && pwd)/lib/help.sh"
+if [ -f "$HELP_LIB" ]; then
+    . "$HELP_LIB"
+    parse_help "$@"
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$PROJECT_DIR" || exit 1
@@ -39,7 +77,7 @@ for a in "$@"; do
         --all-history) MODE="history" ;;
         --include-remotes) WITH_REMOTES=1 ;;
         --install-hook) MODE="install" ;;
-        -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help|--help=*|-help) parse_help "$@" ;;
     esac
     shift 2>/dev/null || true
 done

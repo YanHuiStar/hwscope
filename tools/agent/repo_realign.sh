@@ -1,5 +1,28 @@
 #!/bin/bash
 # =============================================================================
+#EN: repo_realign.sh — recover after the remote history was rewritten
+#EN:
+#EN: When history is rewritten upstream (e.g. filter-repo to purge real SNs), every other
+#EN: clone diverges and pull/push/rebase all fail. This script fixes that path with an
+#EN: explicit, stepwise procedure instead of improvising:
+#EN:   check -> safe align -> replay local commits (scanning each one for real identifiers).
+#EN:
+#EN: Usage:
+#EN:   bash tools/agent/repo_realign.sh              # health check only (default)
+#EN:   bash tools/agent/repo_realign.sh --sync       # pure sync: reset to origin/main
+#EN:   bash tools/agent/repo_realign.sh --protect    # back up local commits, scan, replay
+#EN:   bash tools/agent/repo_realign.sh --protect --auto
+#EN:   bash tools/agent/repo_realign.sh -h [zh]
+#EN:
+#EN: Options:
+#EN:   --sync            discard local history and align to origin/main (no local commits)
+#EN:   --protect         back up local work, then replay commits one by one
+#EN:   --auto            with --protect, do not wait for confirmation
+#EN:   --no-fetch        use the already fetched remote state
+#EN:   -h, --help [en|zh] this help (default English)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # 仓库对齐工具 — tools/agent/repo_realign.sh
 #
 # 用途: git 历史被重写（filter-repo 清 SN / 压提交等）后，其他机器的 clone 会与
@@ -21,6 +44,14 @@
 # 说明: 网络预检与 git_push.sh 同源（直连优先，4s 快速判定，代理兜底），不自动重试
 # =============================================================================
 
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+HELP_LIB="$(cd "$(dirname "$0")/.." && pwd)/lib/help.sh"
+[ -f "$HELP_LIB" ] || HELP_LIB="$(cd "$(dirname "$0")/../.." && pwd)/lib/help.sh"
+if [ -f "$HELP_LIB" ]; then
+    . "$HELP_LIB"
+    parse_help "$@"
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$PROJECT_DIR" || { echo "[ERROR] 无法进入项目目录: $PROJECT_DIR"; exit 1; }
@@ -32,7 +63,7 @@ for a in "$@"; do
         --protect) MODE="protect" ;;
         --auto)    AUTO=1 ;;
         --no-fetch) NO_FETCH=1 ;;
-        -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help|--help=*|-help) parse_help "$@" ;;
         *) echo "[WARN] 未知参数: $a（忽略）" ;;
     esac
 done

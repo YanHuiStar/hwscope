@@ -11,6 +11,37 @@
 # 依赖: 仅 bash/awk/grep/sed（零新依赖）；各目录需已生成 hwscope_report.json
 # =============================================================================
 
+#EN: batch_compare.sh — side-by-side comparison across machines
+#EN:
+#EN: Reads each machine's hwscope_report.json (stable machine-readable format) and prints one
+#EN: comparison table for the same fields, flagging differences so batch inconsistency
+#EN: (firmware / memory speed / disk model / GPU model) is visible at a glance.
+#EN:
+#EN: Usage:
+#EN:   bash report/tools/batch_compare.sh <dir1> <dir2> [<dir3> ...]
+#EN:   bash report/tools/batch_compare.sh --dirs "output/SN1 output/SN2" [-o <prefix>]
+#EN:   bash report/tools/batch_compare.sh -h [zh]
+#EN:
+#EN: Options:
+#EN:   --dirs "<dirs>"     directory list as one quoted string
+#EN:   -o <prefix>         output prefix/path (default under logs/batch_compare/)
+#EN:   -h, --help [en|zh]  this help (default English)
+#EN:
+#EN: Notes:
+#EN:   - Every directory must already contain hwscope_report.json (run report.sh first).
+#EN:   - Dependencies: bash/awk/grep/sed only.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
+
+
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+HELP_LIB="$(cd "$(dirname "$0")/.." && pwd)/lib/help.sh"
+[ -f "$HELP_LIB" ] || HELP_LIB="$(cd "$(dirname "$0")/../.." && pwd)/lib/help.sh"
+if [ -f "$HELP_LIB" ]; then
+    . "$HELP_LIB"
+    parse_help "$@"
+fi
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 
@@ -26,7 +57,7 @@ usage() {
 DIRS=(); OUT_PREFIX="batch_compare"; OUT_CUSTOM=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        -h|--help) usage ;;
+        -h|--help|--help=*|-help) parse_help "$@" ;;
         --dirs)
             # 空格分隔的目录列表（单参数）
             [ $# -ge 2 ] || { echo -e "\033[0;31m[ERROR] --dirs 缺少目录列表\033[0m"; usage; exit 1; }   # v1.33.3

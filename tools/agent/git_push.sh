@@ -1,5 +1,33 @@
 #!/bin/bash
 # =============================================================================
+#EN: git_push.sh — the only sanctioned push path (direct -> proxy fallback -> stop)
+#EN:
+#EN: GitHub connectivity is intermittent on site; proxy ports also change每 restart. This
+#EN: script wraps the whole push chain so neither humans nor agents have to improvise:
+#EN: fetch, fast-forward, version monotonicity check, SN/MAC safety scan, direct attempt,
+#EN: proxy fallback, and a circuit breaker after repeated failures.
+#EN:
+#EN: Usage:
+#EN:   bash tools/agent/git_push.sh              # interactive (asks before pushing)
+#EN:   bash tools/agent/git_push.sh -y           # unattended
+#EN:   bash tools/agent/git_push.sh --dry-run    # checks only, push nothing
+#EN:   bash tools/agent/git_push.sh -h [zh]      # this help
+#EN:
+#EN: Options:
+#EN:   -y, --yes         skip the confirmation prompt
+#EN:   --dry-run         run every pre-check but do not push
+#EN:   --no-fetch        skip the initial fetch
+#EN:   -q, --quiet       reduce output
+#EN:   -h, --help [en|zh] this help (default English)
+#EN:
+#EN: Behaviour:
+#EN:   - Refuses to push when the local version is lower than the remote one.
+#EN:   - Runs sn_check before pushing (real SN / MAC / internal IP must never reach GitHub).
+#EN:   - Prints [AI-ACTION] lines telling the caller what to do next on every failure branch,
+#EN:     including [PAUSE] after the circuit breaker opens (do not retry blindly).
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # git_push.sh — HwScope 一键推送更新（审查 → 直连重试 → 代理兜底 → AI/用户提示）
 #
 # 背景: GitHub 直连偶发失败（Connection reset / Could not connect），本机代理
@@ -21,6 +49,14 @@
 # 环境自适应: git-bash(MSYS)/WSL/原生 Linux 自动识别；Windows 用 tasklist+netstat，
 #             Linux 用 pgrep+ss/netstat 探测代理进程与监听端口。
 # =============================================================================
+
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+HELP_LIB="$(cd "$(dirname "$0")/.." && pwd)/lib/help.sh"
+[ -f "$HELP_LIB" ] || HELP_LIB="$(cd "$(dirname "$0")/../.." && pwd)/lib/help.sh"
+if [ -f "$HELP_LIB" ]; then
+    . "$HELP_LIB"
+    parse_help "$@"
+fi
 set -uo pipefail
 
 # ─── 常量与参数 ───
@@ -39,9 +75,7 @@ for arg in "$@"; do
         -y|--yes) SKIP_CONFIRM=1 ;;
         --dry-run) DRY_RUN=1 ;;
         -q|--quiet) QUIET=1 ;;
-        -h|--help)
-            sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
-            exit 0 ;;
+        -h|--help|--help=*|-help) parse_help "$@" ;;
         *) echo -e "\033[0;33m[WARN] 忽略未知参数: $arg\033[0m" ;;
     esac
 done

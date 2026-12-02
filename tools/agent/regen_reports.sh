@@ -1,5 +1,30 @@
 #!/bin/bash
 # =============================================================================
+#EN: regen_reports.sh — regenerate reports in batch (report generator only, no re-collection)
+#EN:
+#EN: Runs report.sh (and --acceptance) over the given collection directories, in parallel by
+#EN: default, printing one verdict line per sample plus a summary an agent can consume.
+#EN:
+#EN: Usage:
+#EN:   bash tools/agent/regen_reports.sh                      # default desktop samples
+#EN:   bash tools/agent/regen_reports.sh <dir> [<dir> ...]     # explicit directories
+#EN:   bash tools/agent/regen_reports.sh --samples SN1,SN2     # pick by SN under the desktop root
+#EN:   bash tools/agent/regen_reports.sh -h [zh]
+#EN:
+#EN: Options:
+#EN:   --samples <SN,...>  select samples by machine SN from the desktop output root
+#EN:   -j <N>, --jobs <N>  parallelism (default nproc/2, clamped to 2..6)
+#EN:   --regression        also run report_regression.sh against the baseline
+#EN:   --update            update the regression baseline (implies --regression, forces -j1)
+#EN:   -h, --help [en|zh]  this help (default English)
+#EN:
+#EN: Notes:
+#EN:   - --acceptance is generated for every sample automatically (two calls of report.sh).
+#EN:   - The desktop root is auto-detected (DESKTOP_OVERRIDE > USERPROFILE > /mnt/c/Users/*/Desktop);
+#EN:     no username is hard-coded.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # HwScope - 批量重新生成报告（agent 专用，v1.48.18）
 # tools/agent/regen_reports.sh
 # 用法:
@@ -14,6 +39,14 @@
 #                  --regression/--update 会共用基线文件，自动降为 -j1 串行
 # 输出: 每样本判定一行 + 汇总（agent 直接消费）
 # =============================================================================
+
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+HELP_LIB="$(cd "$(dirname "$0")/.." && pwd)/lib/help.sh"
+[ -f "$HELP_LIB" ] || HELP_LIB="$(cd "$(dirname "$0")/../.." && pwd)/lib/help.sh"
+if [ -f "$HELP_LIB" ]; then
+    . "$HELP_LIB"
+    parse_help "$@"
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}" )" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -76,7 +109,7 @@ while [ $# -gt 0 ]; do
         # v1.56.7（自审）：-jabc 这类写法原来会被当作**目录名**继续执行（多算一份样本、报 basename 错）
         -j*|--jobs=*) echo "[ERROR] 并行度需为正整数（如 -j4，范围 1..)" >&2; exit 1 ;;
         --samples)    [ $# -ge 2 ] || { echo "[ERROR] --samples 需要 SN 列表（如 --samples SN1,SN2）" >&2; exit 1; }; SAMPLES="$2"; shift 2 ;;
-        -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help|--help=*|-help) parse_help "$@" ;;
         *) dirs+=("$1"); shift ;;
     esac
 done
