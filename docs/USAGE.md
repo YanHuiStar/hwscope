@@ -20,7 +20,7 @@
 | `--force` | 兼容保留参数：v1.45.6 起默认即覆盖 |
 | `--test-dir <目录>` | 关联压测目录（`logs/test/<SN>/`），报告生成「压测归档」章节 |
 | `--sim [N]` | 模拟模式：每模块等待 N 秒（默认 5），用于流程演练 |
-| `--bmc-ip <BMC-IP>` / `--bmc-user <用户名>` | BMC 地址与用户名（用户名默认 `admin`）|
+| `--bmc-ip <BMC-IP>` / `--bmc-user <用户名>` | BMC 地址与用户名（**均可省略**：地址从带内 `lan print` 探测，用户名从带内 `user list` 挑「IPMI Msg 开 + ADMINISTRATOR」的账户，优先 `admin`）|
 | `--bmc-pass <密码>` | BMC 密码（**明文参数**；不给则运行时交互输入）|
 | `HWSCOPE_BMC_PASSWORD`（环境变量）| BMC 密码的第二来源，**不进 argv/ps**；配合自动探测 IP 可完全免参数：`HWSCOPE_BMC_PASSWORD='***' sudo -E bash hwscope.sh`（HGX 基板对应 `HWSCOPE_HGX_BMC_PASSWORD`）|
 | `--hgx-bmc-ip <BMC-IP>` / `--hgx-bmc-user <用户名>` | HGX 基板 BMC 地址与用户名 |

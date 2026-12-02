@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.62.8 (2026-10)
+# Version : 1.62.9 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -85,7 +85,7 @@ MODULE_SWITCH[nvsm]="${MODULE_NVSM:-1}"; MODULE_SWITCH[dcgm]="${MODULE_DCGM:-1}"
 MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_POWER:-1}"
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.62.8"
+HWSCOPE_VERSION="v1.62.9"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -116,7 +116,7 @@ usage() {
         echo "  --stamp                         输出目录加时间戳后缀（保留多版本）"
         echo "  --bmc-ip <IP>                   BMC 地址（不给则从带内自动探测；密码交互输入，不落盘）"
         echo "  --bmc-auto / --no-bmc-auto      自动探测开关（默认开：带内读通道 1–11，通道 1 优先）"
-        echo "  --bmc-user <user>               BMC 用户名（默认 admin）"
+        echo "  --bmc-user <user>               BMC 用户名（不给则从带内 user list 自动探测可用管理账户）"
         echo "  --bmc-pass <pass>               BMC 密码（明文参数；不给则交互输入）"
         echo "  --hgx-bmc-ip <IP>               HGX 基板 BMC 地址"
         echo "  --hgx-bmc-user <user>           HGX 基板 BMC 用户名（默认 admin）"
@@ -162,7 +162,7 @@ usage() {
     echo "  --stamp                         append a timestamp to the output directory"
     echo "  --bmc-ip <IP>                   BMC address (auto-detected in-band when omitted)"
     echo "  --bmc-auto / --no-bmc-auto      toggle in-band BMC address detection (default on)"
-    echo "  --bmc-user <user>               BMC user name (default admin)"
+    echo "  --bmc-user <user>               BMC user name (auto-detected from in-band user list when omitted)"
     echo "  --bmc-pass <pass>               BMC password (plain argument; prompted when omitted)"
     echo "  --hgx-bmc-ip <IP>               HGX baseboard BMC address"
     echo "  --hgx-bmc-user <user>           HGX baseboard BMC user name (default admin)"
@@ -237,7 +237,7 @@ while [[ $# -gt 0 ]]; do
         --bmc-auto)        BMC_AUTO=1; shift ;;
         --no-bmc-auto)     BMC_AUTO=0; shift ;;
         --bmc-ip)          [ -n "${2:-}" ] || { echo -e "${RED}错误: --bmc-ip 需要 BMC 地址${NC}"; exit 1; }; BMC_IP="$2"; shift 2 ;;
-        --bmc-user)        [ -n "${2:-}" ] || { echo -e "${RED}错误: --bmc-user 需要用户名${NC}"; exit 1; }; BMC_USER="$2"; shift 2 ;;
+        --bmc-user)        [ -n "${2:-}" ] || { echo -e "${RED}错误: --bmc-user 需要用户名${NC}"; exit 1; }; BMC_USER="$2"; BMC_USER_EXPLICIT=1; export BMC_USER; shift 2 ;;
         --hgx-bmc-ip)      [ -n "${2:-}" ] || { echo -e "${RED}错误: --hgx-bmc-ip 需要 HGX 基板 BMC 地址${NC}"; exit 1; }; HGX_BMC_IP="$2"; shift 2 ;;
         --hgx-bmc-user)    [ -n "${2:-}" ] || { echo -e "${RED}错误: --hgx-bmc-user 需要用户名${NC}"; exit 1; }; HGX_BMC_USER="$2"; shift 2 ;;
         # v1.62.7：BMC 密码支持**命令行明文传入**（跟随参数，与 ipmitool -P 的官方用法一致）——
@@ -519,6 +519,32 @@ if [ -z "${BMC_IP:-}" ] && [ "${BMC_AUTO:-1}" -eq 1 ] 2>/dev/null && check_cmd i
             echo -e "${CYAN}[INFO] 共 ${_n} 个通道配了地址: $(printf '%b' "$_cands" | tr '\n' ' ')（已取通道 ${BMC_AUTO_CHANNEL}；要指定请用 --bmc-ip）${NC}"
         fi
         BMC_PASS_FROM_AUTO=1
+        # ─── v1.62.9：**BMC 账户也自动探测**（用户口径：一般取 ID 2）────────────────
+        # 从同一通道的 `ipmitool user list <ch>` 挑真正能用的管理账户：
+        #   要求 IPMI Msg = true 且 Channel Priv Limit = ADMINISTRATOR；优先账户名 admin
+        #   （实测 B300/AMI BMC 通道 1 上 ID2=admin、ID3=Administrator 都可用 → 取 ID2），
+        #   其次 ID 升序第一个可用账户；通道 8 上 ID3 的 IPMI Msg=false 不会被选中。
+        # 仅在用户**没有显式给 --bmc-user** 时生效（BMC_USER_EXPLICIT=1 不覆盖）。
+        if [ "${BMC_USER_EXPLICIT:-0}" -eq 0 ] 2>/dev/null; then
+            _bu=$(timeout "${IPMI_TIMEOUT_FAST:-30}" ipmitool user list "${BMC_AUTO_CHANNEL}" 2>/dev/null \
+                  | awk 'NR > 1 && NF >= 6 && $5 == "true" && $6 == "ADMINISTRATOR" && $2 != "" {
+                             r = ($2 == "admin") ? 0 : (tolower($2) == "administrator" ? 1 : 2)
+                             printf "%d|%s|%s\n", r, $1, $2
+                         }' | sort -t'|' -k1,1n -k2,2n | head -1)
+            if [ -n "$_bu" ]; then
+                _buid=$(printf '%s' "$_bu" | cut -d'|' -f2)
+                _buname=$(printf '%s' "$_bu" | cut -d'|' -f3)
+                if [ -n "$_buname" ]; then
+                    if [ "$_buname" = "${BMC_USER:-admin}" ]; then
+                        echo -e "${CYAN}[INFO] 带内探测到 BMC 账户: ${_buname}（ID ${_buid}，通道 ${BMC_AUTO_CHANNEL}；与默认一致）${NC}"
+                    else
+                        echo -e "${CYAN}[INFO] 带内探测到 BMC 账户: ${_buname}（ID ${_buid}，通道 ${BMC_AUTO_CHANNEL}）——已替代默认 ${BMC_USER:-admin}${NC}"
+                    fi
+                    BMC_USER="$_buname"; export BMC_USER
+                fi
+            fi
+            unset _bu _buid _buname
+        fi
     elif [ "$BMC_HW_PRESENT" -eq 1 ] && [ -r /dev/tty ]; then
         # 探测不到（未配置 / 全 0.0.0.0 / 无带内权限）→ 交互补录，超时不阻塞无人值守
         printf '[输入] 未从带内探测到 BMC IP（各通道均为 0.0.0.0 / 169.254 或未配置）。\n        请手输带外 BMC IP（直接回车 = 本次不采带外）: ' > /dev/tty
