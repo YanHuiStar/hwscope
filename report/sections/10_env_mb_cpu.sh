@@ -233,7 +233,13 @@ SYSTEM_UUID=$(extract "UUID" "${dmidecode_system}")
 SYSTEM_FAMILY=$(extract "Family" "${dmidecode_system}")
 MB_ASSET_TAG=$(extract "Asset Tag" "${baseboard_summary}")
 # 机箱：dmidecode 的 Type 作为 BMC 未提供时的兜底（BMC 侧更权威，优先）
-DMI_CHASSIS_TYPE=$(extract "Type" "${dmidecode_chassis}")
+# 注意：不能只写 "Type" —— extract 是 grep -iE 且不带行锚，会先命中 dmidecode 的
+#   头部行 `Handle 0x0300, DMI type 3, 22 bytes`（该行无冒号，cut 退回整行），
+#   实测 Dell 机的「机箱类型」因此被渲染成那串 Handle 文本。必须锚定到字段行。
+DMI_CHASSIS_TYPE=$(extract "^[[:space:]]*Type:" "${dmidecode_chassis}")
+case "${DMI_CHASSIS_TYPE:-}" in
+    *Handle*|*DMI\ type*) DMI_CHASSIS_TYPE="" ;;   # 双保险：任何非字段行都不当值用
+esac
 # TPM：平台不暴露时 dmidecode -t tpm 只有头部两行（Getting SMBIOS data / SMBIOS x.y present）
 TPM_INFO=""
 if [ -s "${dmidecode_tpm}" ] && grep -qiE 'Specification Version|TPM Device' "${dmidecode_tpm}" 2>/dev/null; then
