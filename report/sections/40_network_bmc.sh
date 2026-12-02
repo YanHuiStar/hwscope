@@ -260,11 +260,52 @@ BMC_FRU=$(extract "Product Name|Product Part Number" "${ipmi_fru_summary}" | hea
 #   `.系统SN.主板SN.`（实测 `.3KD8B74.CNIVC005310535.`），其中第三段是**主板 SN**、
 #   不是 P/N；真实 P/N（同批 12 台均为 0HVHKXA07）只在 FRU 里。旧报告只显示复合串，
 #   读者既拿不到主板 P/N，也分不清哪段是 SN。
-BMC_BOARD_PN=$(grep -v "^#" "${ipmi_fru_summary}" 2>/dev/null | grep -m1 "Board Part Number" | cut -d: -f2- | xargs 2>/dev/null)
-BMC_BOARD_SN=$(grep -v "^#" "${ipmi_fru_summary}" 2>/dev/null | grep -m1 "Board Serial" | cut -d: -f2- | xargs 2>/dev/null)
-# v1.62.3：**整机 P/N（Product Part Number）**——采购单/配置单对账最直接的字段。
-#   实测：华硕 B300 有（Product Part Number 90SF04C1-M00NX0 / 1730T0737901），Dell 不填该字段 → 显示 N/A。
-BMC_PRODUCT_PN=$(grep -v "^#" "${ipmi_fru_summary}" 2>/dev/null | grep -m1 "Product Part Number" | cut -d: -f2- | xargs 2>/dev/null)
+# v1.62.6：**必须按 FRU 段取**——`ipmitool fru print` 里除整机段外还有 PSU/背板等段，
+#   旧的 `grep -m1` 会取到**第一段**，在英业达某机上就把电源的 Product Part Number
+#   （CRPS2000D2W）当成整机 P/N 展示。改为：按空行切段解析，
+#   整机 P/N 只认「Product Serial 与本机 SN 相同」的那段；主板字段取第一段带 Board Part Number 的段。
+BMC_BOARD_PN=""; BMC_BOARD_SN=""; BMC_PRODUCT_PN=""
+if [ -s "${ipmi_fru_summary}" ]; then
+    # 结构（实测）：`=== Product (整机) ===` 段 → 整机字段；`=== Board (主板) ===` 段 →
+    #   第一块**未必是主板**（英业达只列 4Nvme BP/Rear Riser/SW Board；华硕列子板+电源）。
+    #   故：
+    #     · 整机 P/N 只在 Product 段取，且要求该段 Product Serial == 系统 SN（否则说明该段是
+    #       电源/子板记录，取到会把 PSU 型号（如 CRPS2000D2W）当成整机 P/N）；
+    #     · 主板 P/N 用 dmidecode 主板型号（MB_BOARD_PRODUCT，如「P9000G7 MLB」）去匹配
+    #       FRU Board 段的 Board Product，匹配不到就留空（N/A）——宁缺勿错，不拿背板顶替。
+    eval "$(awk -v mbsn="${MB_SN:-}" -v mbprod="${MB_BOARD_PRODUCT:-}" '
+        /^=== *Product/ { inprod = 1; inboard = 0; next }
+        /^=== *Board/   { inprod = 0; inboard = 1; next }
+        /^===/          { inprod = 0; inboard = 0; next }
+        /^#/            { next }
+        inprod && /Product Part Number[ \t]*:/ && prod_pn == "" { ln = $0; sub(/.*Product Part Number[ \t]*:[ \t]*/, "", ln); prod_pn = ln }
+        inprod && /Product Serial[ \t]*:/      && prod_sn == "" { prod_sn = $0; sub(/.*Product Serial[ \t]*:[ \t]*/, "", prod_sn) }
+        inboard && /Board Product[ \t]*:/      { cur = $0; sub(/.*Board Product[ \t]*:[ \t]*/, "", cur) }
+        inboard && /Board Serial[ \t]*:/       { cur_sn = $0; sub(/.*Board Serial[ \t]*:[ \t]*/, "", cur_sn) }
+        inboard && /Board Part Number[ \t]*:/  {
+            pn = $0; sub(/.*Board Part Number[ \t]*:[ \t]*/, "", pn)
+            gsub(/[ \t]+$/, "", cur); gsub(/[ \t]+$/, "", cur_sn); gsub(/[ \t]+$/, "", pn)
+            # 主板判定：型号串互相包含（去掉空格比较），或明确含 MLB/Mother/Main Board
+            a = tolower(cur); gsub(/[ \t]/, "", a)
+            b = tolower(mbprod); gsub(/[ \t]/, "", b)
+            hit = 0
+            if (b != "" && (index(a, b) || index(b, a))) hit = 1
+            if (a ~ /mlb|mother|mainboard|systemboard/) hit = 1
+            is_sub = (a ~ /psu|sply|riser|bp|nvme|swboard|fan|cdrom|backplane|bridge|oem/) ? 1 : 0
+            if (hit && brd_pn == "" && !is_sub) { brd_pn = pn; brd_sn = cur_sn; brd_name = cur }
+            # 名字匹配不到时留一个「候选」：FRU 里唯一不像子板的板卡（Dell 的主板就叫 PowerEdge XE9680，
+            #   与 dmidecode 的 baseboard Product 不一致，靠这条兜底取到真实 P/N）
+            if (!is_sub && cand_pn == "") { cand_pn = pn; cand_sn = cur_sn }
+        }
+        END {
+            gsub(/[ \t]+$/, "", prod_pn); gsub(/[ \t]+$/, "", prod_sn)
+            if (mbsn != "" && prod_sn != mbsn) prod_pn = ""
+            if (brd_pn == "" && cand_pn != "") { brd_pn = cand_pn; brd_sn = cand_sn }
+            printf "BMC_BOARD_SN=%s\nBMC_BOARD_PN=%s\nBMC_PRODUCT_PN=%s\n", sh(brd_sn), sh(brd_pn), sh(prod_pn)
+        }
+        function sh(s) { gsub(/'\''/, "", s); gsub(/[ \t]+$/, "", s); return "\047" s "\047" }
+    ' "${ipmi_fru_summary}" 2>/dev/null)"
+fi
 # v1.54.50：与主板型号同样规范化——FRU Product Name 亦可能带多余空格
 #   （实测 Supermicro 写成 "AS -4124GO-NART"），BMC 段因此与主板段显示不一致
 BMC_FW=$(extract "Firmware Revision" "${ipmi_mc}")

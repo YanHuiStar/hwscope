@@ -212,6 +212,10 @@ MB_PRODUCT=$(extract "Product Name" "${dmidecode_system}" | sed 's/[[:space:]]*-
 MB_SN=$(extract "Serial Number" "${dmidecode_system}")
 # 主板独立 SN（Base Board 与整机 System SN 是不同物理组件序列号，华硕 B300 实测三者各异）
 MB_BOARD_SN=$(extract "Serial Number" "${baseboard_summary}")
+# v1.62.6：主板**型号**（dmidecode baseboard 的 Product Name，如「P9000G7 MLB」）——
+#   报告端用它去 FRU 里挑出真正的「主板」块：英业达/华硕的 FRU Board 段只列子板
+#   （4Nvme BP / Rear Riser / SW Board），没有主板记录，按"第一块"取会拿到背板。
+MB_BOARD_PRODUCT=$(extract "Product Name" "${baseboard_summary}")
 BIOS_VERSION=$(extract "Version" "${dmidecode_bios}" | head -c 80)
 CHASSIS_SN=$(extract "Serial Number" "${dmidecode_chassis}")
 
