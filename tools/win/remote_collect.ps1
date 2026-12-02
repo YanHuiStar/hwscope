@@ -34,8 +34,9 @@ param(
     # v1.62.7：BMC 密码支持**明文参数**（-BmcPassword / -HgxBmcPassword）——跟随命令行透传给远端
     #   hwscope.sh，不再交互输入；与官方 ipmitool -P 的用法一致。密码只进远端 argv，
     #   不进日志/报告（采集命令内部仍用 IPMI_PASSWORD 环境变量）。
-    [string]$BmcPassword = "",
-    [string]$HgxBmcPassword = "",
+    # v1.62.18：常见拼错一并认下（现场实测把 Password 打成 Passwd），避免"密码没传进去"的静默失败
+    [Alias("BmcPasswd", "BmcPwd")][string]$BmcPassword = "",
+    [Alias("HgxBmcPasswd", "HgxBmcPwd")][string]$HgxBmcPassword = "",
     # v1.54.23：BMC 密码预校验改为**可选**（默认关闭）。原因：ipmitool 对「密码错」和
     #   「这条校验连接本身失败 / BMC 暂时没空会话」报同一句，默认开着会连报三次假告警，
     #   反而让人以为密码错了。需要前置校验时加 -VerifyBmc。
@@ -68,7 +69,8 @@ HwScope 远程采集（Windows / PowerShell）
   -BmcIp <IP>               主机 BMC 地址。省略＝远端从带内 lan print 自动探测（通道 1 优先）
   -BmcUser <name>           BMC 账户。省略＝远端从带内 user list 自动挑
                             「IPMI Msg 开 + ADMINISTRATOR」的账户，优先 admin/ID2
-  -BmcPassword <pass>       BMC 密码（明文参数）。也可用环境变量（推荐，不进命令行/ps）:
+  -BmcPassword <pass>       BMC 密码（明文参数；别名 -BmcPasswd / -BmcPwd）。
+                            也可用环境变量（推荐，不进命令行/ps）:
                               $env:HWSCOPE_BMC_PASSWORD='<你的BMC密码>'
   -HgxBmcIp <IP>            HGX 基板 BMC 地址
   -HgxBmcUser <name>        HGX 基板 BMC 账户（默认 admin）

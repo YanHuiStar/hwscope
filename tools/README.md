@@ -156,6 +156,7 @@ bash tools/remote_collect.sh -H root@<host> --bmc-ip <BMC-IP> --bmc-user admin -
 | `--bmc-user <user>` | BMC 用户名（默认 `admin`；**省略时从带内 `user list` 自动挑**「IPMI Msg 开 + ADMINISTRATOR」的账户，优先 `admin`/ID2）|
 | `--bmc-pass <pass>` | BMC 密码**明文参数**（给了就不再交互提示；官方 `ipmitool -P` 同样不隐藏）|
 | `-h` / `--help`（Windows `--help` / `-h` / 无参数）| 打印完整用法并退出（含参数表、示例、产物位置）|
+| Windows 密码参数别名 | `-BmcPassword` 亦可用 `-BmcPasswd` / `-BmcPwd`（现场易拼错）；HGX 侧同（`-HgxBmcPasswd` / `-HgxBmcPwd`）|
 | `HWSCOPE_BMC_PASSWORD`（env）| 远端 hwscope.sh 读的密码环境变量（等价 `--bmc-pass`，但不进 argv）|
 | `--hgx-bmc-pass <pass>` | HGX 基板 BMC 密码（明文参数）|
 | `--hgx-bmc-ip <IP>` | HGX 基板 BMC 地址 |
