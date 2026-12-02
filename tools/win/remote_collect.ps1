@@ -65,7 +65,7 @@ HwScope 远程采集（Windows / PowerShell）
   -BmcUser <name>           BMC 账户。省略＝远端从带内 user list 自动挑
                             「IPMI Msg 开 + ADMINISTRATOR」的账户，优先 admin/ID2
   -BmcPassword <pass>       BMC 密码（明文参数）。也可用环境变量（推荐，不进命令行/ps）:
-                              $env:HWSCOPE_BMC_PASSWORD='***'
+                              $env:HWSCOPE_BMC_PASSWORD='<你的BMC密码>'
   -HgxBmcIp <IP>            HGX 基板 BMC 地址
   -HgxBmcUser <name>        HGX 基板 BMC 账户（默认 admin）
   -HgxBmcPassword <pass>    HGX 基板 BMC 密码（或 $env:HWSCOPE_HGX_BMC_PASSWORD）
@@ -84,12 +84,12 @@ HwScope 远程采集（Windows / PowerShell）
                                   -h 会被当成 -H（缺参数报错），用 --help 或 -Help。
 
 示例:
-  # 全自动：BMC 地址/账户自动探测，密码走环境变量
-  $env:HWSCOPE_BMC_PASSWORD='***'
+  # 全自动：BMC 地址/账户自动探测，密码走环境变量（<你的BMC密码> 换成真实密码）
+  $env:HWSCOPE_BMC_PASSWORD='<你的BMC密码>'
   .\tools\win\remote_collect.bat -H root@10.0.0.1
 
   # 指定第二个通道的 BMC + 明文密码
-  .\tools\win\remote_collect.bat -H root@10.0.0.1 -BmcIp 10.0.0.9 -BmcUser admin -BmcPassword '***'
+  .\tools\win\remote_collect.bat -H root@10.0.0.1 -BmcIp 10.0.0.9 -BmcUser admin -BmcPassword '<你的BMC密码>'
 
   # 只采 GPU 与 BMC，先装依赖
   .\tools\win\remote_collect.bat -H root@10.0.0.1 -Modules gpu,bmc -InstallItems 1,2
