@@ -78,7 +78,8 @@ HwScope 远程采集（Windows / PowerShell）
   -OutDir <dir>             本地回拉目录（默认脚本同级的 output\）
 
 帮助:
-  -h, -Help                 显示本帮助
+  --help                    显示本帮助（ps1 直跑用这个；-Help 亦可）
+                            bat 侧另有便捷写法: -h / -Help / -? / 不带参数
 
 示例:
   # 全自动：BMC 地址/账户自动探测，密码走环境变量
