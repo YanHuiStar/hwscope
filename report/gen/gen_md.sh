@@ -345,6 +345,17 @@ gen_md() {
         BOARD_USB_MD=$(printf '%s\n' "$BOARD_USB_DEV" | awk -F'|' 'NF >= 4 { printf "| %s | %s | %s | %s |\n", $1, $2, $3, $4 }')
     fi
 
+    # v1.62.5：主板 SN 显示值规范化——Dell 的 dmidecode 复合串形如「.系统SN.主板SN.」，
+    #   直接把整串摆进客户报告的 SN 行不专业；优先用 BMC FRU 的 Board Serial，
+    #   其次从复合串取第 3 段。原始串仍保留在采集日志（dmidecode_baseboard.log）里可追溯。
+    MB_BOARD_SN_DISP="${MB_BOARD_SN:-N/A}"
+    case "$MB_BOARD_SN_DISP" in
+        .*.*.)
+            _mbseg=$(printf '%s' "$MB_BOARD_SN_DISP" | awk -F. '{print $3}')
+            [ -n "$_mbseg" ] && MB_BOARD_SN_DISP="$_mbseg" ;;
+    esac
+    [ -n "${BMC_BOARD_SN:-}" ] && MB_BOARD_SN_DISP="$BMC_BOARD_SN"
+
     cat > "$f" << EOF
 # HwScope 硬件巡检报告
 
@@ -367,11 +378,16 @@ gen_md() {
 | 型号 | ${MB_PRODUCT:-N/A} |
 | BIOS | ${BIOS_VERSION:-N/A} |
 | SN | ${MB_SN:-N/A} |
-| 主板 SN | ${MB_BOARD_SN:-N/A}$(if [ -n "${BMC_BOARD_SN:-}" ] && [ "${MB_BOARD_SN:-}" != "${BMC_BOARD_SN}" ]; then printf '（BMC FRU: %s）' "${BMC_BOARD_SN}"; fi) |
+| 主板 SN | ${MB_BOARD_SN_DISP:-N/A} |
 | 主板 P/N | ${BMC_BOARD_PN:-N/A} |
-| 整机 P/N | ${BMC_PRODUCT_PN:-N/A}（BMC FRU Product Part Number；Dell 平台不填此字段）|
+| 整机 P/N | ${BMC_PRODUCT_PN:-N/A} |
 | 机箱 SN | ${CHASSIS_SN:-N/A} |
 $(if [ -n "$FABRIC_SW" ] && [ "$GPU_COUNT" -eq 0 ]; then echo "| PCIe Fabric Switch | ${FABRIC_SW}（模组互联通道，NVIDIA HGX 或 AMD OAM 通用） |"; fi)
+$(# v1.62.5：来源与缺失口径统一放表下注释——单元格里只留值（客户不该在主表里读采集实现细节）
+if [ -n "${BMC_PRODUCT_PN:-}" ] || [ -n "${BMC_BOARD_PN:-}" ]; then
+    echo "> 注：主板 P/N 与整机 P/N 取自 BMC FRU（Board / Product Part Number），可直接对照采购单。$(if [ -z "${BMC_PRODUCT_PN:-}" ]; then echo '本平台 FRU 未提供 Product Part Number，故整机 P/N 为 N/A（部分厂商不填该字段）。'; fi)"
+    echo ""
+fi)
 ## PCIe 拓扑与链路
 $(if [ -n "$PCIE_PEX_DETAILS" ] || [ -n "$PCIE_SLOW_LINKS" ] || [ "$PCIE_LINKS_TOTAL" -gt 0 ]; then
     if [ -n "$PCIE_PEX_DETAILS" ]; then

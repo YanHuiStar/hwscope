@@ -238,6 +238,13 @@ if [ -f "${disk_inventory}" ]; then
                         _pu=$(grep -m1 -iE "Percentage Used:" "${STO_DIR}/$_slog" 2>/dev/null | grep -oE "[0-9]+" | head -1)
                         [ -n "$_pu" ] && [ "$_pu" -le 100 ] 2>/dev/null && _sv=$((100 - _pu))
                     fi
+                    # v1.62.5：SATA/USB-SAT 盘靠 Wear_Leveling_Count / Media_Wearout_Indicator 的
+                    #   **归一化值**（smartctl -A 第 4 列，100=剩余 100%）反推剩余寿命——
+                    #   实测 RE100 走 `-d sat` 时只有这两条属性、没有 Percentage Used。
+                    if [ -z "$_sv" ]; then
+                        _wv=$(grep -m1 -iE "^[[:space:]]*[0-9]+[[:space:]]+(Wear_Leveling_Count|Media_Wearout_Indicator|SSD_Life_Left)" "${STO_DIR}/$_slog" 2>/dev/null | awk '{print $4}')
+                        [ -n "$_wv" ] && [ "$_wv" -le 100 ] 2>/dev/null && _sv="$_wv"
+                    fi
                     if [ -n "$_sv" ]; then dspare="${_sv}%"; break; fi
                 done
                 ;;

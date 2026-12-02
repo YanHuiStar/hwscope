@@ -64,17 +64,37 @@ run_storage() {
                 local dev_short
                 dev_short=$(basename "$dev")
 
+                # v1.62.5：**0B 设备不跑 smartctl** —— BMC 虚拟介质（Virtual HDisk/CDROM）
+                #   没有 SMART，旧实现照样采、照样记 WARN（实测 B300 上 sdb~sde 全 0B 各记 1 条）。
+                #   用 lsblk 的 SIZE 判断，0B 直接跳过并留一行说明。
+                local _sz
+                _sz=$(lsblk -dno SIZE "/dev/${dev_short}" 2>/dev/null | tr -d '[:space:]')
+                case "$_sz" in
+                    0B|0|"")
+                        { echo "# --- 跳过 ${dev_short}：容量 ${_sz:-未知}（BMC 虚拟介质/空设备，无 SMART）---"; } \
+                            > "${dir}/smart_${dev_short}.log"
+                        continue ;;
+                esac
+
                 case "$dev_short" in
                     nvme*)
                         smart_jobs+=("smartctl -a '$dev' 2>&1" "${dir}/smart_${dev_short}.log")
                         smart_jobs+=("smartctl -a '$dev' 2>/dev/null | grep --line-buffered -E 'Temperature|Percentage Used|Power On Hours|Data Units|Media Errors|Warning'" "${dir}/smart_${dev_short}_health.log")
                         ;;
                     sd*)
-                        smart_jobs+=("smartctl -a '$dev' 2>&1" "${dir}/smart_${dev_short}.log")
-                        # v1.48.69：USB 桥接盘不支持 SCSI SMART 透传（走 SAT），`-d scsi` 返回 exit=4
-                        # → run_and_log 记 WARN 误报（22.84 的 PHILIPS USB 盘实测）。按传输类型条件添加。
+                        # v1.62.5：USB 桥接盘先用 `-d sat` 直采——实测 RE100（0bda:9201 桥）走 SAT
+                        #   能拿到 Model/SN/健康/Power_On_Hours/Wear，而裸 `smartctl -a` 只报
+                        #   `Unknown USB bridge`（旧实现因此寿命恒 N/A）。SAT 也失败时（虚拟介质）
+                        #   输出保留在日志里，内容级豁免已认定属设备形态、不记 WARN。
                         local _dt
                         _dt=$(lsblk -dno TRAN "/dev/${dev_short}" 2>/dev/null | tr -d '[:space:]')
+                        if [ "$_dt" = "usb" ]; then
+                            smart_jobs+=("smartctl -a -d sat '$dev' 2>&1" "${dir}/smart_${dev_short}.log")
+                        else
+                            smart_jobs+=("smartctl -a '$dev' 2>&1" "${dir}/smart_${dev_short}.log")
+                        fi
+                        # v1.48.69：USB 桥接盘不支持 SCSI SMART 透传（走 SAT），`-d scsi` 返回 exit=4
+                        # → run_and_log 记 WARN 误报（22.84 的 PHILIPS USB 盘实测）。按传输类型条件添加。
                         if [ "$_dt" != "usb" ]; then
                             smart_jobs+=("smartctl -a -d scsi '$dev' 2>&1" "${dir}/smart_${dev_short}_scsi.log")
                         else
@@ -82,7 +102,7 @@ run_storage() {
                               echo "# 已跳过 smartctl -d scsi（该调用必然 exit=4，属设备形态而非故障）"; } \
                                 > "${dir}/smart_${dev_short}_scsi.log"
                         fi
-                        smart_jobs+=("smartctl -a '$dev' 2>/dev/null | grep --line-buffered -iE 'Temperature|Reallocated|Pending|Offline|Current|Read Error|Write Error|Spin_Up|Hours|Power_Cycle|SAS'" "${dir}/smart_${dev_short}_health.log")
+                        smart_jobs+=("smartctl -a -d sat '$dev' 2>/dev/null | grep --line-buffered -iE 'Temperature|Reallocated|Pending|Offline|Current|Read Error|Write Error|Spin_Up|Hours|Power_Cycle|SAS|Wear|SMART overall'" "${dir}/smart_${dev_short}_health.log")
                         ;;
                     hd*|vd*)
                         smart_jobs+=("smartctl -a '$dev' 2>&1" "${dir}/smart_${dev_short}.log")

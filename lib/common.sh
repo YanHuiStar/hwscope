@@ -392,7 +392,22 @@ _rc_content_known_benign() {
     #     `netlink error: Input/output error`（exit=1）——该口为板载/铜缆形态，无模块 EEPROM 可读。
     #   注意这是**按固定文案精确匹配**，不退化成"任何 ethtool 报错都放过"：
     #   光纤口模块故障通常另伴随链路/误码异常，由 mlxlink/链路状态项体现。
-    if grep -qE "netlink error: Input/output error|Cannot get module EEPROM" "$_lf" 2>/dev/null; then
+    if grep -qE "netlink error: Input/output error|Cannot get module EEPROM|netlink error: Operation not supported" "$_lf" 2>/dev/null; then
+        return 0
+    fi
+    # ── 用例⑦（v1.62.5）：`smartctl` 对 USB 桥 / 虚拟介质必然失败 ──
+    #   实测 B300 整机：sda 是 USB 桥（RE100），sdb~sde 是 BMC 0B Virtual HDisk，
+    #   `smartctl -a /dev/sdX` 一律报 `Unknown USB bridge [0x…]` + `Please specify device type with the -d option`
+    #   → 存储模块 5 条 WARN、寿命全 N/A。这类设备**没有 SMART**，不是采集失败。
+    if grep -qE "Unknown USB bridge|Please specify device type with the -d option" "$_lf" 2>/dev/null; then
+        return 0
+    fi
+    # ── 用例⑧（v1.62.5）：`mlxfwmanager --query` 部分设备查询失败但整体数据可取 ──
+    #   实测 B300：输出里 9 个设备全有 Device Type/PSID/Versions，末尾仍有一行
+    #   `-E- Failed to query /dev/mst/mt4129_pciconf0 device … ICMD bad parameter given`（个别 CX-7 设备路径失效）
+    #   → exit=1。判据收紧到 mlxfwmanager 专有结构（`Device Type:` + `Versions:`），
+    #   避免把 mlxconfig 等其他命令的输出误判成成功。
+    if grep -qE "^[[:space:]]*Device Type:" "$_lf" 2>/dev/null && grep -qE "^[[:space:]]*Versions:" "$_lf" 2>/dev/null; then
         return 0
     fi
     # ── 用例③（v1.53.37）：`ipmitool lan print <N>` 的通道不存在 ──
@@ -401,8 +416,16 @@ _rc_content_known_benign() {
     if grep -qE 'Invalid channel: [0-9]+|Get Channel Info command failed: Destination unavailable' "$_lf" 2>/dev/null; then
         return 0
     fi
-    grep -qF 'Error when trying to check if NV access registers are supported' "$_lf" 2>/dev/null || return 1
-    [ "$(grep -c '^-E-' "$_lf" 2>/dev/null)" -eq 1 ]
+    # ── 用例⑨（v1.62.5）：mlxconfig 的 NV access 报错可能被**重复打印多行** ──
+    #   原判据要求 `-E-` 行恰好 1 条；实测 CX-7 mezz（mlx5_10/11）同一句 `rc=(516)` 被打印两次
+    #   → exit=3，豁免失效、网络模块记 6 条 WARN。改为：**所有** `-E-` 行都是该 NV access 报文才豁免
+    #   （任何一条其他 -E- 仍照记 WARN，不放真故障）。
+    if grep -qF 'Error when trying to check if NV access registers are supported' "$_lf" 2>/dev/null; then
+        _nv_e=$(grep -c '^-E-' "$_lf" 2>/dev/null || echo 0)
+        _nv_n=$(grep -c '^-E-.*NV access registers are supported' "$_lf" 2>/dev/null || echo 0)
+        [ "${_nv_e:-0}" -gt 0 ] && [ "$_nv_e" = "$_nv_n" ] && return 0
+    fi
+    return 1
 }
 
 run_and_log() {
