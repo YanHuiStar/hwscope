@@ -177,7 +177,11 @@ HwScope (Hardware Scope) — 服务器硬件一键巡检采集系统。逐件、
 
 ## 安全约定
 
-- **BMC 密码禁止 `-P` 内嵌命令字符串**（会明文进日志 header / ps），必须 `export IPMI_PASSWORD` 后用干净命令（`bash -c` 子进程自动继承）
+- **BMC 密码：命令行明文参数可用（用户 v1.62.7 明确特例），但采集命令内部禁止 `-P` 内嵌**
+  - **允许**：`hwscope.sh --bmc-pass '<密码>'`、`remote_collect.sh --bmc-pass '<密码>'`、Windows `-BmcPassword '<密码>'` —— 跟随命令行参数传递，现场批量采集/脚本化调用免交互（与官方 `ipmitool -P` 不隐藏密码的用法一致）
+  - **禁止**：① 密码进入**任何日志 / 报告 / 归档 / JSON**（采集完成后自检：`grep -r '<密码>' output/<SN>/` 与归档目录必须为空）；② 采集命令里直接写 `ipmitool ... -P <密码>` —— 一律 `export IPMI_PASSWORD` 后 `ipmitool -E`，避免密码出现在日志 header 与 `ps`
+  - **默认行为不变**：不给 `--bmc-pass` 仍走运行时交互输入（不落盘）；`conf/hwscope.conf` 的 `BMC_PASS` 备份到 `config_backup.conf` 时已 `***REDACTED***`
+  - 实现位置：`hwscope.sh` 参数解析（`--bmc-pass`/`--hgx-bmc-pass`）、`tools/remote_collect.sh`（`_shq` 单引号转义后透传）、`tools/win/remote_collect.ps1`（`-BmcPassword`/`-HgxBmcPassword` + `ConvertTo-ShQuoted`）；给了密码时不再走 stdin 管道分支
 - `HGX_BMC_IP` 默认留空（防非 HGX 机器白连 192.168.1.1 浪费 24s+ 产生 WARN），SXM 平台自行填写
 - 采集只读无害：不写硬件、不改配置；DCGM 仅 Level 1
 - **隐私数据红线**：真实采集数据（服务器/机箱/GPU/内存 SN、MAC 地址、BMC IP 与凭据、SEL 日志等）**禁止进入 git 索引，更禁止 push 到远程**：
