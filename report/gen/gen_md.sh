@@ -782,7 +782,20 @@ $(if [ -n "$NIC_CARD_MD" ]; then
     printf '%s' "$NIC_CARD_MD"
     echo ""
     if [ "${_nic_sn_ok:-0}" = "1" ] && printf '%s' "$NIC_CARD_MD" | grep -q 'GUID:'; then
-        echo "> SN 标注为 \`GUID:0x…\` 的为**卡内 Node GUID**（每卡唯一）：该卡 \`mstflint\` 读取出厂 SN 失败${_mst_fail_n:+（本次 ${_mst_fail_n} 张卡失败）}，驱动 sysfs 只回占位值；如需出厂 SN，请确认 MFT 已安装并 \`mst start\` 后重采。"
+        # v1.62.2：**按证据分流**说明——旧文案一律写「请确认 MFT 已安装并 mst start」，
+        #   在 B300 的 CX-8 上是错的：MFT 已装、mst start 成功、mlxfwmanager 也能读，
+        #   但这些卡固件里**根本没有 Serial 字段**（PN 为通用 P6612_Ax），mstflint 又打不开该型号
+        #   （`Unable to parse device name` / `MFE_CMDIF_NOT_READY`）。照旧文案会让运维反复折腾 MFT。
+        _mstf_log="${NET_DIR}/mstflint_failed.log"
+        _mlxfw="${NET_DIR}/mlxfwmanager.log"
+        _sn_hint="如需出厂 SN，请确认 MFT 已安装并 \`mst start\` 后重采。"
+        if [ -f "$_mstf_log" ] && grep -qi 'Unable to parse device name' "$_mstf_log" 2>/dev/null; then
+            _sn_hint="\`mstflint\` 报 \`Unable to parse device name\`（当前 MFT 版本无法访问该型号的 flash，CX-8 一代常见）——需升级 MFT/DOCA 后再试；这类卡通常也只能用 GUID 对账。"
+        fi
+        if [ -f "$_mlxfw" ] && ! grep -qi 'Serial' "$_mlxfw" 2>/dev/null && grep -qE 'Part Number:[[:space:]]*P[0-9]+_A' "$_mlxfw" 2>/dev/null; then
+            _sn_hint="\`mlxfwmanager\` 输出中**没有 Serial 字段**、Part Number 为通用型号（如 P6612_Ax）→ **该卡固件未烧写逐卡 SN**（OEM 整机集成卡的供货形态，非采集失败）；对账请用 Node GUID。"
+        fi
+        echo "> SN 标注为 \`GUID:0x…\` 的为**卡内 Node GUID**（每卡唯一）：该卡 \`mstflint\` 读取出厂 SN 失败${_mst_fail_n:+（本次 ${_mst_fail_n} 张卡失败）}，驱动 sysfs 只回占位值。${_sn_hint}"
         echo ""
     fi
     # v1.53.3：仅当端口级表**真的带 GPU直连 列**时（TOPO 可用 且 存在 GPU 直连网卡）才提它。
