@@ -131,6 +131,21 @@ Markdown 报告的章节顺序如下（`##` 级标题即 HTML 卡片与侧栏目
 - **Link 状态列**：IB 口取 `ibstat` State（多口状态不一致时聚合显示，如 `Active,Down`），以太口取 `ethtool` Link detected，全报告统一。
 - **端口列与物理位置列**：端口列按 BDF 总线聚合显示「第 N 口/共 M 口」；物理位置由主板 SMBIOS 槽位表（Type 9）结合 PCIe 上游桥链上溯得到，`SXM<n>_GPU<m>` 为该网卡所在模组位（板级物理位置名，不是 nvidia-smi 逻辑编号），`SLOTn` / `LAN` / `M2_x` 为标准槽位名。
 
+### 3.4 v1.62 新增字段与口径
+
+| 位置 | 字段 / 列 | 来源 | 说明 |
+|---|---|---|---|
+| 网卡卡级表 | **部件号(VPD)** | `pcie_full.log` 的 `lspci -vv` → `[PN] Part number` | 厂商声明的 IEEE 部件号，可直接对采购单；Mellanox 与型号同名，Broadcom 等板载控制器也能给（无 VPD 显示 —）|
+| 网卡卡级表 | **EC** | 同上 → `[EC] Engineering changes` | 工程变更级别（如 `AB`/`A9`），同型号不同 EC 意味着批次不同 |
+| 网卡端口表 | 列名 **MAC / GUID** | `nic_inventory.csv` 第 3 列 | 以太口填 MAC；InfiniBand 口没有 MAC，填的是**端口 GUID**（8 组十六进制），可据此与厂商出货清单对账 |
+| 网卡 SN 列 | SN 回退链 | 网卡采集 → VPD `[SN]` → 卡内 Node GUID | 无真 SN 时显示 `GUID:0x…`，并在表下按证据说明原因：① 固件未烧写逐卡 SN（`mlxfwmanager` 无 Serial 字段、PN 为通用 `P####_A`）② `mstflint` 无法访问该型号 ③ MFT 未起 |
+| 主板段 | **主板 SN**（规范化）、**主板 P/N**、**整机 P/N** | 主板 SN：dmidecode baseboard（Dell 复合串取 FRU Board Serial）；P/N：BMC FRU `Board Part Number` / `Product Part Number` | 整机 P/N 只在 FRU 的 Product 段且该段 `Product Serial == 系统 SN` 时采用（防止把电源型号当整机 P/N）；主板 P/N 先按 dmidecode 主板型号匹配 FRU，匹配不到退到「唯一不像子板的板卡」，仍无则 N/A——宁缺勿错 |
+| 存储段 | 寿命回捞链 | `smart_*.log` | `Available Spare` → `100 - Percentage Used` → `Wear_Leveling_Count / Media_Wearout_Indicator` 归一化值；USB 桥接盘采集端改走 `smartctl -d sat`，0B 虚拟介质直接跳过 |
+| NVSwitch 段 | 无数据也出段 | — | 无 nvswitch/可达性数据时输出「本次未采集到 NVSwitch 信息 + 常见原因」，不再整段消失 |
+| JSON | `motherboard.board_pn` / `board_sn_fru` / `product_pn`；`network.nics[].pn_vpd` / `sn_vpd` / `ec_vpd`；`gpu.ecc_ce_max_aggregate` / `ecc_ce_max_card` / `ecc_ce_level` | 同上 | 供程序消费，报告端隐藏列不影响 JSON 完整性 |
+
+> 报告主表只放**值**，采集口径与缺失原因一律写在表下注释里（客户不应在主表里读实现细节）。
+
 ## 4. 网络段
 
 网络段首部为概况表，逐行口径如下：
@@ -638,6 +653,12 @@ logs/remote_logs/                           # 远程采集归档（独立）
 | v1.54.33 | 内存空槽显示 `空槽`（JSON 仍为 `EMPTY_SLOT`） |
 | v1.54.34 | 仅 WARN / FAIL 说明按「——」分行 |
 | v1.54.35 | 模块信息改为仅在 `mlxlink` 命令失败时提示 |
+| v1.55–v1.61 | 见 `git log`（XID 分档、PCIe 限速定位、内存速率取 CPU 上限、网卡 SN 列与占位判据等）|
+| v1.62.0 | GPU ECC 新增「单卡累计可纠正 ≥ 100000 → WARN 并点名卡」；计算网卡型号列列全多型号；IB 链路误码 N/A 按「以太模式 / 无活动链路 / perfquery 超时」三态分述 |
+| v1.62.1 | 网卡卡级表新增「部件号(VPD)」「EC」列；主板段新增「主板 P/N」（BMC FRU）；SMART 寿命回捞；NVSwitch 无数据时给说明段；FRU 失败带原因 |
+| v1.62.2 | 网卡 SN 退化为 GUID 时的说明按证据分流（固件未烧 SN / mstflint 无法访问 / MFT 未起）|
+| v1.62.3 | 主板段新增「整机 P/N」（BMC FRU `Product Part Number`）|
+| v1.62.6 | 主板 SN / 主板 P/N / 整机 P/N 改为**按 FRU 段**解析（整机 P/N 需 Product Serial 与系统 SN 一致；主板 P/N 需与 dmidecode 主板型号匹配），避免取到电源/背板的 PN；主表只留值，口径移到表下注释 |
 
 ## 附录 B 验证状态
 

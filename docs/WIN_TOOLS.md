@@ -66,7 +66,7 @@ tools\win\remote_collect.bat -H root@<host> -BmcIp <BMC-IP> -HgxBmcIp <HGX-BMC-I
 | `-NoSudo` | 远端以当前用户执行（默认 `sudo`；`root@` 自动免 sudo） |
 | `-InstallItems <1,2,...>` | 推送后先远端非交互安装依赖（`install_tool.sh -c <列表> -y`）再采集（v1.42.1，等价 Linux `--install`） |
 | `-BmcIp <IP>` | 主机 BMC 地址（等价 Linux `--bmc-ip`；BMC 密码运行时提示） |
-| `-BmcUser <user>` | 主机 BMC 用户名（默认 `admin`） |
+| `-BmcUser <user>` | 主机 BMC 用户名（默认 `admin`；省略时远端从带内 `user list` 自动挑管理员账户，优先 `admin`/ID2）|
 | `-BmcPassword <pass>` | 主机 BMC 密码（**明文参数**，给了就不再交互提示）|
 | `-HgxBmcIp <IP>` | HGX 基板 BMC 地址（等价 `--hgx-bmc-ip`） |
 | `-HgxBmcUser <user>` | HGX 基板 BMC 用户名（默认 `admin`） |

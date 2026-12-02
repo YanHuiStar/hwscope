@@ -86,7 +86,7 @@ bash test/report.sh logs/test/<SN>/       # 由压测日志生成报告
 
 | 脚本 | 用途 | 关键参数 / 输出 |
 |------|------|----------------|
-| `remote_collect.sh` | 远程采集：tar 推送 → 远端执行 → 结果回拉 | `-H user@host` · `--no-sudo` · `-o <目录>` · `--install <1,2,...>` · `--bmc-ip` / `--bmc-user` / `--hgx-bmc-ip` / `--hgx-bmc-user`；其余参数透传 `hwscope.sh` |
+| `remote_collect.sh` | 远程采集：tar 推送 → 远端执行 → 结果回拉（`--bmc-pass` 明文密码 / 账户与地址可留空自动探测）| `-H user@host` · `--no-sudo` · `-o <目录>` · `--install <1,2,...>` · `--bmc-ip` / `--bmc-user` / `--hgx-bmc-ip` / `--hgx-bmc-user`；其余参数透传 `hwscope.sh` |
 | `remote_run.sh` | 多机命令执行 / 推送文件 / 推送执行脚本 / 日志回拉 | `-H`（可多台） · `-c` · `--push <本地> <远端>` · `--script <本地脚本>` · `--pull-logs <远端路径>` · `-o`；v1.43.0 由 `remote_batch.sh` 改名 |
 | `redfish_fw_list.sh` | Redfish 固件版本收集（v1.54.22） | `<BMC_IP> <NETRC_FILE>`；逐行输出 `名字=版本` |
 

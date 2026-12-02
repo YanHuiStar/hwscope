@@ -153,7 +153,7 @@ bash tools/remote_collect.sh -H root@<host> --bmc-ip <BMC-IP> --bmc-user admin -
 | `-o <目录>` | 本地回拉目录（默认 `<项目>/output`） |
 | `--install <1,2,...>` | 推送后先远端非交互安装依赖（`install_tool.sh -c <列表> -y`）再采集；安装失败则中止，不再采集 |
 | `--bmc-ip <IP>` | 目标机 BMC 地址（透传 `hwscope.sh`；不给则不采带外） |
-| `--bmc-user <user>` | BMC 用户名（默认 `admin`） |
+| `--bmc-user <user>` | BMC 用户名（默认 `admin`；**省略时从带内 `user list` 自动挑**「IPMI Msg 开 + ADMINISTRATOR」的账户，优先 `admin`/ID2）|
 | `--bmc-pass <pass>` | BMC 密码**明文参数**（给了就不再交互提示；官方 `ipmitool -P` 同样不隐藏）|
 | `HWSCOPE_BMC_PASSWORD`（env）| 远端 hwscope.sh 读的密码环境变量（等价 `--bmc-pass`，但不进 argv）|
 | `--hgx-bmc-pass <pass>` | HGX 基板 BMC 密码（明文参数）|
