@@ -58,7 +58,8 @@ usage() {
 SRC_DIR=""; SRC_FILE=""; MODE="diff"
 while [ $# -gt 0 ]; do
     case "$1" in
-        --file) SRC_FILE="$2"; shift 2 ;;
+        --file) [ -n "${2:-}" ] || { echo "[ERROR] --file 需要表文件路径（如 --file baseline.tsv）"; exit 1; }
+                SRC_FILE="$2"; shift 2 ;;
         --diff) MODE="diff"; shift ;;
         --apply) MODE="apply"; shift ;;
         -h|--help|--help=*|-help) parse_help "$@" ;;

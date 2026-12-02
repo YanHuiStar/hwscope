@@ -114,10 +114,13 @@ _shq() { local _s="$1"; printf "'%s'" "${_s//\'/\'\\\'\'}"; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        -H) HOST="$2"; shift 2 ;;
+        -H) [ -n "${2:-}" ] || { echo -e "\033[0;31m[ERROR] -H 需要目标机（如 -H root@10.0.0.1）\033[0m"; echo "用法见: bash $0 -h"; exit 1; }
+            HOST="$2"; shift 2 ;;
         --no-sudo) SUDO=""; shift ;;
-        -o) LOCAL_OUT="$2"; shift 2 ;;
-        --install) INSTALL_ITEMS="$2"; shift 2 ;;   # 注意：必须在 *) 透传之前匹配，否则会被当 hwscope 参数
+        -o) [ -n "${2:-}" ] || { echo -e "\033[0;31m[ERROR] -o 需要目录\033[0m"; echo "用法见: bash $0 -h"; exit 1; }
+            LOCAL_OUT="$2"; shift 2 ;;
+        --install) [ -n "${2:-}" ] || { echo -e "\033[0;31m[ERROR] --install 需要安装项列表（如 --install 1,2）\033[0m"; exit 1; }
+                   INSTALL_ITEMS="$2"; shift 2 ;;   # 注意：必须在 *) 透传之前匹配，否则会被当 hwscope 参数
         # v1.53.45：BMC 参数显式识别（记住值以便提示输密码，同时仍拼进 HWARGS 透传）
         --bmc-ip)      [ -n "${2:-}" ] || { echo -e "\033[0;31m[ERROR] --bmc-ip 需要 IP\033[0m"; exit 1; }
                        BMC_IP_ARG="$2"; HWARGS="${HWARGS:-} --bmc-ip $2"; shift 2 ;;

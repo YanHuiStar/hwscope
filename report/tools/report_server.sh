@@ -57,8 +57,10 @@ html_esc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --port) PORT="$2"; shift 2 ;;
-        --token) TOKEN="$2"; shift 2 ;;
+        --port) [ -n "${2:-}" ] || { echo "[ERROR] --port 需要端口号（如 --port 8081）"; exit 1; }
+                PORT="$2"; shift 2 ;;
+        --token) [ -n "${2:-}" ] || { echo "[ERROR] --token 需要令牌字符串"; exit 1; }
+                 TOKEN="$2"; shift 2 ;;
         --open) OPEN=1; shift ;;
         --stop) ACTION=stop; shift ;;
         -h|--help|--help=*|-help) parse_help "$@" ;;
