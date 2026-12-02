@@ -376,13 +376,14 @@ gen_md() {
 |----|----|
 | 制造商 | ${MB_MANUFACTURER:-N/A} |
 | 型号 | ${MB_PRODUCT:-N/A} |
-| BIOS | ${BIOS_VERSION:-N/A} |
-| SN | ${MB_SN:-N/A} |
+| 整机 SN | ${MB_SN:-N/A} |
+| 整机 P/N | ${BMC_PRODUCT_PN:-N/A} |
 | 主板 SN | ${MB_BOARD_SN_DISP:-N/A} |
 | 主板 P/N | ${BMC_BOARD_PN:-N/A} |
-| 整机 P/N | ${BMC_PRODUCT_PN:-N/A} |
 | 机箱 SN | ${CHASSIS_SN:-N/A}$(if [ -n "${BMC_CHASSIS_SN:-}" ] && [ "${BMC_CHASSIS_SN}" != "${CHASSIS_SN:-}" ]; then printf '（FRU: %s）' "${BMC_CHASSIS_SN}"; fi) |
 | 机箱 P/N | ${BMC_CHASSIS_PN:-N/A} |
+| 机箱类型 | ${BMC_CHASSIS_TYPE:-N/A} |
+| BIOS | ${BIOS_VERSION:-N/A} |
 $(if [ -n "$FABRIC_SW" ] && [ "$GPU_COUNT" -eq 0 ]; then echo "| PCIe Fabric Switch | ${FABRIC_SW}（模组互联通道，NVIDIA HGX 或 AMD OAM 通用） |"; fi)
 $(# v1.62.5：来源与缺失口径统一放表下注释——单元格里只留值（客户不该在主表里读采集实现细节）
 if [ -n "${BMC_PRODUCT_PN:-}" ] || [ -n "${BMC_BOARD_PN:-}" ] || [ "${BMC_PN_PLACEHOLDER:-0}" = "1" ]; then
@@ -484,6 +485,13 @@ $(if [ -n "$CPU_DETAILS" ]; then
             cseq=$((cseq + 1))
             echo "| ${cseq} | ${cs} | ${cm} | ${cc} | ${ct} | ${cmx} | ${ccur} | ${cstep} |"
         done
+        # `*` = 最大频率非取自 SMBIOS（BIOS 值不可信）而取自 lscpu；只说明一次
+        case "$CPU_DETAILS" in
+            *"*|"*)
+                echo ""
+                echo "> **最大频率的 \`*\`**：BIOS 的 SMBIOS Type 4 \`Max Speed\` 未给出可信值（个别平台填 25500 MHz 之类），故取 lscpu 的 \`CPU max MHz\`（内核视角平台上限），不是规格书睿频值。"
+                ;;
+        esac
     fi
 fi)
 
@@ -1046,7 +1054,15 @@ $(
             fi
         fi
     fi
-    [ -n "$PSU_PLATFORM_NOTE" ] && echo "> ⚠️ ${PSU_PLATFORM_NOTE}"
+    # v1.62.20：说明性注解（来源口径，如「型号/SN 取自 FRU，容量取自 SMBIOS」）不加 ⚠️ 图标——
+    #   它不是在报问题，标成警告会让人以为电源有异常。
+    if [ -n "$PSU_PLATFORM_NOTE" ]; then
+        if [ "${PSU_PLATFORM_NOTE_LEVEL:-}" = "info" ]; then
+            echo "> 注：${PSU_PLATFORM_NOTE}"
+        else
+            echo "> ⚠️ ${PSU_PLATFORM_NOTE}"
+        fi
+    fi
 )
 $(if [ -n "$PWR_TABLE_MD" ]; then
     echo ""

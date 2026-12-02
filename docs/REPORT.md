@@ -144,6 +144,11 @@ Markdown 报告的章节顺序如下（`##` 级标题即 HTML 卡片与侧栏目
 | NVSwitch 段 | 无数据也出段 | — | 无 nvswitch/可达性数据时输出「本次未采集到 NVSwitch 信息 + 常见原因」，不再整段消失 |
 | JSON | `motherboard.board_serial`（**已规范化**，与 MD 一致）/ `board_serial_raw`（dmidecode 原始复合串）/ `board_pn` / `board_sn_fru` / `product_pn`；`network.nics[].pn_vpd` / `sn_vpd` / `ec_vpd`；`gpu.ecc_ce_max_aggregate` / `ecc_ce_max_card` / `ecc_ce_level` | 同上 | 供程序消费；`board_serial` 与报告口径统一，原始串保留在 `*_raw` 便于追溯 |
 | 主板段 | 占位 P/N 清洗 | BMC FRU | FRU 里出现全 0 / `123456789AB` 这类占位串（BIOS 未填）时显示 N/A，并在表下注明「部件号为占位值」，避免客户拿占位号对采购单 |
+| 主板段顺序 | 按「整机 → 主板 → 机箱 → 固件」分组 | — | 整机 SN/P/N、主板 SN/P/N、机箱 SN/P/N/类型、BIOS 依次排列；同一类信息不再被整机 P/N 隔开 |
+| CPU 明细·最大频率 | `4600*` 带星号 | SMBIOS `Max Speed` 不可信时回落 `lscpu` 的 `CPU max MHz` | 个别 BIOS 把 Max Speed 填成 25500 MHz（该机实测），旧实现直接显示 `—` 像没采集到；星号含义写在表下 |
+| 网络·MST 提示 | `ℹ️ 提示`（MST 已在运行）/ `⚠️ 提示`（确实未启动） | `mst_status.log` 实测模块与 `/dev/mst` 设备 | 旧实现按「某张卡 mstflint 读失败」推断 MST 未启动，实测 MST 已加载却报「未启动、SN/PSID 未读到」，而 PSID 实际取自 mlxfwmanager/ethtool |
+| 电源·编号与功耗 | 明细编号与传感器归一后逐颗对齐 | SMBIOS Type 39（0 基 PSU0..N）↔ BMC（1 基 PSU1..N+1）↔ 传感器 | 不归一会出现「多一行 + 首颗恒 —」；对齐逻辑见 `report/lib/psu_power_align.awk`、`psu_sensor_map.awk` |
+| 电源·注解级别 | 说明来源用「注：」；真实缺数据才用 ⚠️ | `PSU_PLATFORM_NOTE_LEVEL=info` | 「型号/SN 取自 FRU、容量取自 SMBIOS」属口径说明，标成警告会让人以为电源异常 |
 | 主板段 | **机箱 P/N**、机箱 SN（FRU Chassis 区） | BMC FRU `Chassis Part Number / Serial` | 与 dmidecode 的机箱 SN 交叉：不一致时并排显示（`机箱 SN | X（FRU: Y）`）；部分平台（如 Dell）FRU 不提供 Chassis 区 → N/A |
 | BMC 段 | **FRU 设备** 一行 | `ipmi_fru_all.log` 的 `FRU Device Description` 段 | 逐设备可读性：`N 个设备全部可读` / `N 个设备，其中异常: GPU_MB_FRU(ID 193,内容为空)`；判定口径与「FRU 完整性」一致（可读/内容为空/读不出/设备未装）|
 | JSON | `bmc.chassis_pn` / `chassis_sn_fru` / `chassis_type` / `fru_devices[]{id,name,status}` | 同上 | FRU 的 ID 因厂商而异（Dell 0/1-6/9/17、华硕 0/2/3/6-8/12/16/88-90/192/193/224-233），报告不硬编码 ID，按段名+字段名解析 |

@@ -379,8 +379,11 @@ run_network() {
                     fi
                     rm -f "$mq_err"
                 else
-                    # MST 仍不可用（非 root 或 mst start 失败）→ 记录提示供报告标注
-                    MST_NOT_STARTED=1
+                    # v1.62.20：**不再据此判定「MST 服务未启动」**——该分支只表示"这张卡 mstflint 直读失败"
+                    #   （实测 MST 明明已加载、/dev/mst 设备在，仍会走到这里，于是报告谎称"MST 未启动、
+                    #   SN/PSID 未读到"，而 PSID 其实来自 mlxfwmanager/ethtool）。MST 是否在运行由
+                    #   后面统一探测（MST_UP）决定。
+                    MSTFLINT_DIRECT_FAIL=$(( ${MSTFLINT_DIRECT_FAIL:-0} + 1 ))
                     mstflint_failed=1
                 fi
                 # mstflint 读不到真 SN 时保持 sysfs/lspci 值（可能为 GUID 兜底），不覆盖
@@ -499,9 +502,20 @@ run_network() {
     # v1.54.39：mlxlink 失败汇总（仅在有失败时登记，避免 manifest 指向不存在的文件）
     [ -f "${dir}/mlxlink_failures.log" ] && write_manifest --append "${dir}/manifest.txt" "mlxlink_failures" "mlxlink_failures.log"
 
-    # MST 未启动提示（MST_AUTO_START=1 时已自动 mst start 读真 SN；此提示仅在其被禁用/失败时出现，SN 为 GUID 兜底）
-    if [ "$MST_NOT_STARTED" -eq 1 ]; then
-        echo "⚠️ MST 服务未启动（sudo mst start 可启用）：Mellanox 卡 SN/PSID 未读到，报告以 GUID 兜底" > "${dir}/mst_notice.log"
+    # v1.62.20：MST 状态**实测判定**（模块加载 or /dev/mst 设备存在即为在运行），
+    #   再据此生成提示——原实现把"某张卡 mstflint 直读失败"当成"MST 未启动"，
+    #   实测 MST 已加载的机器也被报「MST 服务未启动、SN/PSID 未读到」，而 PSID 实际取到了。
+    MST_UP=0
+    if ls /dev/mst/* >/dev/null 2>&1 || grep -q 'MST PCI module loaded' "${dir}/mst_status.log" 2>/dev/null; then
+        MST_UP=1
+    fi
+    _mst_fail=${MSTFLINT_DIRECT_FAIL:-0}
+    if [ "$_mst_fail" -gt 0 ]; then
+        if [ "$MST_UP" -eq 1 ]; then
+            echo "ℹ️ MST 已运行；${_mst_fail} 张卡的 mstflint 直读失败（多因该卡被占用/ICMD 限制），SN 与 PSID 已由 mlxfwmanager、ethtool、sysfs 兜底，不影响判定" > "${dir}/mst_notice.log"
+        else
+            echo "⚠️ MST 服务未启动（sudo mst start 可启用）：${_mst_fail} 张卡无法 mstflint 直读，当前以 GUID 兜底；如需逐卡出厂序列号请启用 MST 后重采" > "${dir}/mst_notice.log"
+        fi
         write_manifest --append "${dir}/manifest.txt" "mst_notice" "mst_notice.log"
     fi
     # mstflint 部分失败提示

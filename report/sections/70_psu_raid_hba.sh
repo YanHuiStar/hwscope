@@ -140,6 +140,14 @@ PSU_SENSOR_SEEN=$(( ${PSU_STATUS_OK:-0} + ${PSU_STATUS_BAD:-0} ))
 if [ -z "$PSU_DETAILS" ] && [ "${PSU_SENSOR_SEEN:-0}" -gt 0 ] 2>/dev/null; then
     PSU_PLATFORM_NOTE="未取到单电源 FRU 与 SMBIOS Type 39 明细（型号/SN/额定容量缺），但 IPMI 电源状态传感器可见 ${PSU_SENSOR_SEEN} 颗在位${PSU_STATUS_BAD:+（其中 ${PSU_STATUS_BAD} 颗异常）}"
 fi
+# v1.62.20：**编号基底探测**——SMBIOS Type 39 的 Location 常是 0 基（PSU0..PSU9），
+#   而 BMC 的 FRU 设备名是 1 基（PSU1_FRU..PSU10_FRU）。不归一就会多出一行、且字段错位一位
+#   （实测某 10 电源整机因此变成 11 行）。判据：dmidecode 里出现 Location 以 PSU0 结尾。
+_dmi_zero_base=0
+if [ -f "${dmidecode_psu:-/nonexistent}" ] && grep -v "^#" "${dmidecode_psu}" 2>/dev/null \
+   | grep -qE "Location:.*PSU0([^0-9]|$)"; then
+    _dmi_zero_base=1
+fi
 if [ -f "$_fru_src" ]; then
     pdesc=""; pmfr=""; pmodel=""; ppn=""; psn=""; pending=""
     while IFS= read -r pline; do
@@ -155,6 +163,18 @@ if [ -f "$_fru_src" ]; then
                 if echo "$pdesc" | grep -qE "^PSU_FRU_[0-9]+|^PSU[0-9]+_FRU"; then
                     pdesc=$(echo "$pdesc" | sed -E 's/^PSU_FRU_([0-9]+).*/PSU\1/; s/^PSU([0-9]+)_FRU.*/PSU\1/')
                 fi
+                    # v1.62.20：dmidecode 为 0 基时，把 FRU 的 1 基编号下移一位（PSU1_FRU → PSU0）——
+                    #   否则同一颗电源在表里出现两次（dmidecode 的 PSU0 与 FRU 的 PSU1），
+                    #   且型号/SN 与 SMBIOS 记录错位一位。
+                    if [ "${_dmi_zero_base:-0}" = "1" ]; then
+                        # 用参数展开取数字（不要用 sed/awk 里的 \1 —— 反斜杠要经过 ini/python/heredoc 多层，
+                        #   实测写成 \\1 后 sed 不替换，编号永远平移不了，PSU10 会多出一行）。
+                        _pnum_raw=${pdesc#PSU}
+                        case "$_pnum_raw" in
+                            ''|*[!0-9]*) ;;
+                            *) [ "$_pnum_raw" -ge 1 ] 2>/dev/null && pdesc="PSU$(( _pnum_raw - 1 ))" ;;
+                        esac
+                    fi
                 pmfr=""; pmodel=""; ppn=""; psn=""; pending="" ;;
             *"Product Name"*)          pmodel=$(echo "$pline" | cut -d: -f2- | xargs); [ -n "$pdesc" ] && pending="${pdesc}|${pmfr:+${pmfr} }${pmodel}|" ;;
             # v1.49.17：厂商一直都在 FRU 里（Product Manufacturer: APLUSPOWER），旧解析只取
@@ -232,7 +252,7 @@ if [ -f "$_fru_src" ]; then
             c=$8; gsub(/ /,"",c); if (c ~ /\./) sub(/\.?0+$/,"",c)
             if (c ~ /^[0-9]+$/) c=c"W"; else c="N/A"
             printf "PSU%s||||%s|%sW\n", n, c, v
-        }')
+                }')
     fi
 
     # dmidecode Type 39 补充源（v1.44.0 立，v1.48.97 由「兜底」改为「补充」）
@@ -414,6 +434,28 @@ if [ -f "$_fru_src" ]; then
         # v1.48.97：来源标记（提示块已移出本分支，见下方「平台限制标注」）
     fi
 
+    # ─── v1.62.20：逐颗输入功率统一对齐（0 基行 ↔ 1 基传感器）────────────────────────
+    #   实测华硕/AMI 平台：SMBIOS Type 39 Designation 为 PSU0..PSU9（0 基），BMC 传感器为
+    #   Pwr_PSU1_In..Pwr_PSU10_In（1 基）→ 严格按编号匹配导致 PSU0 恒显示「—」、PSU10 的读数丢失，
+    #   读者会误判「有颗电源读不到功耗」。对齐判定与实现见 report/lib/psu_power_align.awk
+    #   （只在「行最小号=0、传感器最小号=1、两边数量相同」时才移位，其余情况原样输出）。
+    if [ -n "${PSU_DETAILS:-}" ]; then
+        # v1.62.20：逐颗输入功率统一对齐（0 基明细行 ↔ 1 基传感器，见 lib/psu_power_align.awk）。
+        #   数据源按优先级尝试三处（各平台落点不同）：psu 传感器 → bmc 功率传感器 → power 模块；
+        #   解析逻辑独立成 lib/psu_sensor_map.awk，不再内联（内联 awk 经多层转义后易被改写而静默失效）。
+        _libdir=$(dirname "${BASH_SOURCE[0]}")/../lib
+        _sens_map=""
+        for _pwr_f in "${psu_power_csv:-}" "${psu_power_csv2:-}" "${OUT}/power/sensors_power.log"; do
+            [ -n "$_pwr_f" ] && [ -f "$_pwr_f" ] || continue
+            # 必须带 -F'|'：这些日志是竖线分隔，用默认空白分隔时 $2 会变成 "|"（实测映射值全成 "|"）
+            _sens_map=$(grep -v "^#" "$_pwr_f" 2>/dev/null | awk -F'|' -f "${_libdir}/psu_sensor_map.awk")
+            [ -n "$_sens_map" ] && break
+        done
+        if [ -n "$_sens_map" ]; then
+            PSU_DETAILS=$(printf '%s\n' "$PSU_DETAILS" | awk -f "${_libdir}/psu_power_align.awk" -v sens="$_sens_map")
+        fi
+    fi
+
     # 平台限制标注：说明 PSU 明细的实际来源，避免客户误以为漏采（v1.44.0 立；v1.48.97 按 _psu_src 分类）
     #   v1.48.97：本块原先嵌在 `if [ -z "$PSU_DETAILS" ]` 内；dmidecode 补充块移出该分支后，
     #   「FRU 非空但只列部分电源」的机器不再进入该分支，提示整条丢失
@@ -427,7 +469,14 @@ if [ -f "$_fru_src" ]; then
                 #   而 `:+` 判"非空"不判"非零"，于是没有状态传感器的机器也照写"均 ok"。
                 #   现改用上面真正统计出的 PSU_STATUS_OK（>0 才写），数值来源于同一份日志。
                 [ "${PSU_STATUS_OK:-0}" -gt 0 ] 2>/dev/null && _ps_st_note="；PS 状态传感器 ${PSU_STATUS_OK} 颗均 ok" || _ps_st_note=""
+                if [ "${_psu_dmi_added:-0}" -gt 0 ] 2>/dev/null; then
                 PSU_PLATFORM_NOTE="部分 PSU 未暴露单电源 FRU（SMBIOS Type 39 确认 ${PSU_COUNT_DMI} 颗在位，其中 ${_psu_dmi_added:-?} 颗的型号/SN/额定容量取自 dmidecode${_ps_st_note}）"
+            else
+                # v1.62.20：FRU 已覆盖全部电源（编号归一后不再缺号）——此时 dmidecode 只用于
+                #   补额定容量等字段，「部分 PSU 未暴露单电源 FRU」这句话就不成立了（实测 10 颗全在 FRU 里）。
+                PSU_PLATFORM_NOTE="型号/SN 取自 IPMI FRU，额定容量取自 SMBIOS Type 39（FRU 不含容量字段）${_ps_st_note:-}"
+                PSU_PLATFORM_NOTE_LEVEL="info"   # 只是说明来源，不是告警
+            fi
                 ;;
             sensor*)
                 PSU_PLATFORM_NOTE="平台未暴露单电源 FRU（传感器+SMBIOS 确认存在与功耗）"
@@ -493,6 +542,8 @@ if [ -f "$_fru_src" ]; then
               if (v != "" && v != "N/A" && v ~ /^[0-9]+(\.[0-9]+)?$/) { s+=v; n++ } }
             END { printf "%d %d", s+0, n+0 }')
         PSU_PIN_SUM=${_psum% *}; PSU_PIN_N=${_psum#* }
+        [ -n "${HWSCOPE_DEBUG_PSU:-}" ] && printf '%s
+' "$PSU_DETAILS" > /tmp/psu_dbg.txt
     fi
     # DCMI 功耗统计（dcmi power reading：Instantaneous/Minimum/Maximum/Average，标准 IPMI 功耗统计）
     # v1.48.88：去掉「主板侧，不含 GPU」这个未经证实的口径标注——
@@ -574,7 +625,13 @@ if [ -f "$_fru_src" ]; then
     [ -n "$PSU_EXTRA" ] && PSU_NOTE_TXT="${PSU_NOTE_TXT}  ${PSU_EXTRA}"$'\n'
     [ -n "$PSU_DCMI" ] && PSU_NOTE_TXT="${PSU_NOTE_TXT}  ${PSU_DCMI}"$'\n'
     [ -n "$PSU_CPU_RAPL" ] && PSU_NOTE_TXT="${PSU_NOTE_TXT}  ${PSU_CPU_RAPL}"$'\n'
-    [ -n "$PSU_PLATFORM_NOTE" ] && PSU_NOTE_TXT="${PSU_NOTE_TXT}  ⚠️ ${PSU_PLATFORM_NOTE}"$'\n'
+    if [ -n "$PSU_PLATFORM_NOTE" ]; then
+        if [ "${PSU_PLATFORM_NOTE_LEVEL:-}" = "info" ]; then
+            PSU_NOTE_TXT="${PSU_NOTE_TXT}  注：${PSU_PLATFORM_NOTE}"$'\n'
+        else
+            PSU_NOTE_TXT="${PSU_NOTE_TXT}  ⚠️ ${PSU_PLATFORM_NOTE}"$'\n'
+        fi
+    fi
     # 每只 PSU 当前输入功率（Pwr_PSU<N>_In / PS<N>_Pin / PWR_PSU<N> / PSU<N> Power In，| W |），按编号匹配追加
     # v1.49.18：补 `PSU<N> Power In` 命名——实测 HGX 机头（headless-sample-a，AMAX 机箱，
     #   6×DELTA 3000W）的
@@ -582,53 +639,6 @@ if [ -f "$_fru_src" ]; then
     #   原守卫（大小写敏感且无该分支）整体跳过 → **整列功耗丢失显示 —**，
     #   而同一文件 96/99 与 273/277/282 行的另一份同名逻辑是认这个命名的（同源实现漂移）。
     #   归档报告（v1.33.4）同输入显示 144/160/256/176/160/176 W，即回归点。
-    if [ -f "$psu_power_csv" ] && [ -n "$PSU_DETAILS" ] && grep -qiE "Pwr_PSU[0-9]|PS[0-9]_Pin|PWR_PSU[0-9]|psu[0-9]+ power in" "$psu_power_csv" 2>/dev/null; then
-        # 一次性构建 编号→功率 映射，再一次性追加（避免逐行 echo|awk 嵌套性能灾难）
-        PSU_DETAILS=$(awk -v psu_detail="$PSU_DETAILS" '
-            BEGIN { FS="|"; OFS="|" }
-            /Pwr_PSU[0-9]+_In|PS[0-9]+_Pin|PWR_PSU[0-9]+[ \t]*\||^PSU[0-9]+ Power In/ {
-                # 编号提取取"所有数字"（`PSU1 Power In` 用旧的 sub(/.*PS/) 会得到空串）
-                num=$1; gsub(/[^0-9]/, "", num)
-                val=$2; gsub(/ /, "", val)
-                if (val ~ /\./) sub(/\.?0+$/, "", val)
-                power[num]=val "W"
-            }
-            END {
-                n=split(psu_detail, lines, "\n")
-                for(i=1; i<=n; i++) {
-                    line=lines[i]
-                    if(line=="") continue
-                    split(line, f, "|")
-                    desc=f[1]
-                    pnum=""
-                    if(desc ~ /PSU[0-9]+/) { pnum=desc; sub(/.*PSU/, "", pnum); sub(/[^0-9].*/, "", pnum) }
-                    # 额定容量：优先沿用既有 cap 字段（传感器占位行已从第 8 列取到容量，
-                    #   v1.50.8 修复：旧实现只看 model 提取，把占位行填好的容量覆盖成 N/A）；
-                    #   无既有值才从型号提取 3-4 位容量数字（锚定边界，防 "PS-2800" 被 /800/ 误配）
-                    model=f[2]
-                    cap=""
-                    # v1.50.8：**必须用 split() 的返回值判字段数，绝不能用 NF**——此行位于 END 块，
-                    #   NF 指的是「最后读入的记录（$0）」的字段数，而 $0 是日志末尾的注释行
-                    #   `# --- output end ---`（按 FS="|" 只有 1 段）→ NF 恒为 1 → 守卫恒假
-                    #   → 容量回落到空型号提取 → N/A。实测 DGX：源数据第 8 列 3315.000 明明在 f[5] 里。
-                    _nf = split(line, f, "|")
-                    if (_nf >= 5) cap=f[5]
-                    if (cap == "" || cap == "N/A") {
-                        cap="N/A"
-                        if (match(model, /(^|[^0-9])[0-9]{3,4}([^0-9]|$)/)) {
-                            _capstr = substr(model, RSTART, RLENGTH)
-                            gsub(/[^0-9]/, "", _capstr)
-                            cap = _capstr "W"
-                        }
-                    }
-                    cur_power="N/A"
-                    if(pnum!="" && (pnum in power)) cur_power=power[pnum]
-                    # 恒 6 字段重建（desc|model|pn|sn|cap|power）——直接追加会把行撑到 8 字段，
-                    # 下游 6 变量 read 时 ppower 被挤成 "N/A|cap|power" 含 | 破坏表格（v1.33.3 修复）
-                    print desc "|" f[2] "|" f[3] "|" f[4] "|" cap "|" cur_power
-                }
-            }' "$psu_power_csv")
-    fi
 fi
 
 # ─── RAID 控制器（storcli_controllers.log：有卡才显示，无卡段隐藏） ───

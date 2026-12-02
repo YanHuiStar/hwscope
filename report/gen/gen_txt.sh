@@ -78,7 +78,12 @@ gen_txt() {
     # 网卡明细纯文本（TXT 专用；PSID/MST 提示并入开头，避免命令替换剥尾换行粘连）
     local nic_details_txt=""
     [ -n "$PSID_NOTICE" ] && nic_details_txt="  ${PSID_NOTICE}"$'\n'
-    [ -n "$MST_NOTICE" ] && nic_details_txt="${nic_details_txt}  ⚠️ ${MST_NOTICE}"$'\n'
+    if [ -n "$MST_NOTICE" ]; then
+        case "$MST_NOTICE" in
+            ℹ️*) nic_details_txt="${nic_details_txt}  ${MST_NOTICE}"$'\n' ;;
+            *)   nic_details_txt="${nic_details_txt}  ⚠️ ${MST_NOTICE}"$'\n' ;;
+        esac
+    fi
     if [ -n "$NIC_DETAILS" ]; then
         local _gd_col=0
         [ "${GPU_TOPO_AVAIL:-0}" -eq 1 ] && [ "${GPU_DIRECT_COUNT:-0}" -gt 0 ] && _gd_col=1

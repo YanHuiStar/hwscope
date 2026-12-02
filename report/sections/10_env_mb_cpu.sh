@@ -318,7 +318,7 @@ fi
 #   Not Specified/UNKNOWN/空 → 置空，报告端不展示该列
 CPU_DETAILS=""
 if [ -f "${dmidecode_processor}" ]; then
-    CPU_DETAILS=$(awk '/^Processor Information/{
+    CPU_DETAILS=$(awk -v platmax="${CPU_MAX_SPEED:-}" '/^Processor Information/{
         socket=""; model=""; cores=""; threads=""; maxspd=""; curspd=""; step=""; sn=""
         while((getline line) > 0) {
             if(line ~ /^$/) break
@@ -333,7 +333,8 @@ if [ -f "${dmidecode_processor}" ]; then
                 sub(/.*: /,"",line)
                 v = line + 0
                 if (v >= 400 && v <= 10000) maxspd = line
-                else maxspd = "—"        # 明显不合理（BIOS 乱填）→ 显示占位，不把 25.5GHz 印进表
+                else if (platmax != "") maxspd = platmax "*"   # 回落：lscpu CPU max MHz（内核视角上限），* 见表下说明
+                else maxspd = "—"        # 两者都不可用 → 占位，不把 25.5GHz 这类 BIOS 乱填值印进表
             }
             if(line ~ /Current Speed:/) {sub(/.*: /,"",line); curspd=line}
             if(line ~ /Stepping:/) {sub(/.*: /,"",line); step=line}

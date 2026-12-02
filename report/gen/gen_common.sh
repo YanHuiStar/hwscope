@@ -45,7 +45,14 @@ net_extra_md() {
     if [ -n "$LINKTYPE_SUMMARY" ] && [ "$LINKTYPE_SUMMARY" != "N/A" ]; then
         _ltc=$(printf '%s' "$LINKTYPE_SUMMARY" | tr ',' '\n' | grep -c .)
     fi
-    [ -n "$MST_NOTICE" ]      && out="${out}| ⚠️ 提示 | ${MST_NOTICE} |"$'\n'
+    # v1.62.20：提示级别按内容判定——采集端写 ℹ️ 的属说明（如「MST 已运行，部分卡 mstflint 直读失败」），
+    #   标签也应是 ℹ️；否则会出现「⚠️ 提示 | ℹ️ …」这种自相矛盾的格子。
+    if [ -n "$MST_NOTICE" ]; then
+        case "$MST_NOTICE" in
+            ℹ️*|"ℹ"*) out="${out}| ℹ️ 提示 | ${MST_NOTICE#ℹ️ } |"$'\n' ;;
+            *)        out="${out}| ⚠️ 提示 | ${MST_NOTICE} |"$'\n' ;;
+        esac
+    fi
     [ -n "$PSID_NOTICE" ]     && out="${out}| ⚠️ PSID | ${PSID_NOTICE} |"$'\n'
     printf '%s' "$out"
 }
