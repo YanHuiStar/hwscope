@@ -325,6 +325,23 @@ for _pnv in BMC_BOARD_PN BMC_PRODUCT_PN; do
 done
 unset _pnv _cur _bad
 
+# ─── v1.62.19：Chassis 区域 + FRU 逐设备清单（零新采集，全部来自 ipmi_fru_all.log）───────
+# 背景：`ipmitool fru print`（不带 ID）会列出该 BMC 暴露的**全部** FRU 设备，ID 因厂商而异
+#   （Dell：0/1-6/9/17；华硕：0/2/3/6-8/12/16/88-90/192/193/224-233）。此前报告只用了
+#   ID 0 的 Product/Board 区与 PSU 设备，Chassis 区（机箱 P/N、机箱 SN）与其余设备的可读性
+#   从未展示——客户在 BMC 页面能看到机箱部分编号，报告里却没有。
+BMC_CHASSIS_PN=""; BMC_CHASSIS_SN=""; BMC_CHASSIS_TYPE=""
+FRU_DEVICES=""
+_fru_full="${BMC_DIR}/ipmi_fru_all.log"
+[ -s "$_fru_full" ] || _fru_full="${BMC_DIR}/ipmi_fru.log"
+if [ -s "$_fru_full" ]; then
+    BMC_CHASSIS_PN=$(grep -v '^#' "$_fru_full" 2>/dev/null | grep -m1 'Chassis Part'   | cut -d: -f2- | xargs 2>/dev/null)
+    BMC_CHASSIS_SN=$(grep -v '^#' "$_fru_full" 2>/dev/null | grep -m1 'Chassis Serial' | cut -d: -f2- | xargs 2>/dev/null)
+    BMC_CHASSIS_TYPE=$(grep -v '^#' "$_fru_full" 2>/dev/null | grep -m1 'Chassis Type' | cut -d: -f2- | xargs 2>/dev/null)
+    # 逻辑放在 report/lib/fru_devices.awk（独立文件，避免 shell 转义层破坏 awk 程序）
+    FRU_DEVICES=$(awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/fru_devices.awk" "$_fru_full" 2>/dev/null)
+fi
+
 # v1.54.50：与主板型号同样规范化——FRU Product Name 亦可能带多余空格
 #   （实测 Supermicro 写成 "AS -4124GO-NART"），BMC 段因此与主板段显示不一致
 BMC_FW=$(extract "Firmware Revision" "${ipmi_mc}")

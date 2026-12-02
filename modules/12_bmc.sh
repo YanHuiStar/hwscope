@@ -41,8 +41,6 @@ run_bmc() {
             "for ch in 1 2 3 4 5 6 7 8 9 10 11; do echo \"=== Channel \$ch ===\"; ${ipmi_fast} ipmitool lan print \$ch 2>&1 | grep --line-buffered -E 'IP Address |MAC Address|IP Address Source' ; done; true" "${dir}/ipmi_lan_all.log" \
             "${ipmi_fast} bash -c \"ipmitool bmc guid 2>&1\"" "${dir}/ipmi_bmc_guid.log" \
             "${ipmi_fast} bash -c \"ipmitool user list 1 2>&1\"" "${dir}/ipmi_users.log" \
-            "${ipmi_to} bash -c \"ipmitool fru print 2>&1\"" "${dir}/ipmi_fru_all.log" \
-            "echo '=== Product (整机) ==='; ${ipmi_to} ipmitool fru print 2>/dev/null | grep --line-buffered -E 'Product Manufacturer|Product Name|Product Part Number|Product Serial|Product Asset' || true; echo ''; echo '=== Board (主板) ==='; ${ipmi_to} ipmitool fru print 2>/dev/null | grep --line-buffered -E 'Board Mfg|Board Product|Board Serial|Board Part Number' || true; echo ''; echo '=== Chassis (机箱) ==='; ${ipmi_to} ipmitool fru print 2>/dev/null | grep --line-buffered -E 'Chassis Serial|Chassis Part' || true" "${dir}/ipmi_fru_summary.log"
         # 共享快照：sensor list / sdr list 各只跑一次（全项目共用），本模块先落盘两份主日志
         _ss=$(ipmi_snapshot sensors)
         [ -n "$_ss" ] && [ -f "$_ss" ] && cp "$_ss" "${dir}/ipmi_sensors.log" 2>/dev/null || snapshot_na 'IPMI 快照不可用（ipmitool 缺失或 sensor/sdr 命令超时）' "${dir}/ipmi_sensors.log"
@@ -54,7 +52,22 @@ run_bmc() {
         done
         ipmi_snapshot_derive "$_ss" "${dir}/ipmi_sensors_power.log" 'power|watt' || snapshot_na 'IPMI 快照不可用（ipmitool 缺失或 sensor/sdr 命令超时）' "${dir}/ipmi_sensors_power.log"
         # ipmi_fru.log 与 ipmi_fru_all.log 内容相同（同一条命令），只跑一次后复制，省一次 2-5s 的 BMC 查询
+        # v1.62.19：全量 FRU 改为**共享快照**（全局只真正跑一次 `ipmitool fru print`）——
+        #   原来 bmc 全量 1 次 + 摘要 2 次 + psu 1 次共 4 次，Dell 机上单次约 9s。
+        _sfru=$(ipmi_snapshot fru)
+        if [ -n "$_sfru" ] && [ -f "$_sfru" ]; then
+            cp "$_sfru" "${dir}/ipmi_fru_all.log" 2>/dev/null || true
+        else
+            snapshot_na 'IPMI 快照不可用（ipmitool 缺失或 fru print 超时）' "${dir}/ipmi_fru_all.log"
+        fi
         cp "${dir}/ipmi_fru_all.log" "${dir}/ipmi_fru.log" 2>/dev/null || true
+
+        # v1.62.19：**摘要改为本地派生**（原来为了它又跑 2 次 `ipmitool fru print`，Dell 机上单次 ~9s，
+        #   整个摘要实测 27s）。结构与字段名保持不变（Product / Board / Chassis 三段 + 相同 grep 集合），
+        #   报告端解析无需改动；`grep -v '^#'` 排除日志头（头部命令行本身含这些字段名，不过滤会自匹配）。
+        if [ -s "${dir}/ipmi_fru.log" ]; then
+            run_and_log "{ echo '=== Product (整机) ==='; grep -v '^#' '${dir}/ipmi_fru.log' | grep -E 'Product Manufacturer|Product Name|Product Part Number|Product Serial|Product Asset' || true; echo ''; echo '=== Board (主板) ==='; grep -v '^#' '${dir}/ipmi_fru.log' | grep -E 'Board Mfg|Board Product|Board Serial|Board Part Number' || true; echo ''; echo '=== Chassis (机箱) ==='; grep -v '^#' '${dir}/ipmi_fru.log' | grep -E 'Chassis Serial|Chassis Part' || true; }" "${dir}/ipmi_fru_summary.log"
+        fi
     else
         echo -e "${YELLOW}[SKIP] ipmitool not found${NC}"
     fi

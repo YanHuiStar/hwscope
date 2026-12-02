@@ -118,6 +118,15 @@ gen_json() {
             }' | sed '$ s/,$//')
     fi
     # BMC 一致性 JSON 数组（item|os_side|bmc_side|result）
+    # v1.62.19：FRU 逐设备清单 → JSON 数组（id / name / status）
+    #   注意：用 `print ""` 换行，不要在 awk 字符串里写 
+ —— 经 shell 转义层后会被改写成真换行，
+    #   awk 程序随即语法出错（曾因 2>/dev/null 掩盖而静默产出空数组）。
+    local fru_devices_json=""
+    if [ -n "${FRU_DEVICES:-}" ]; then
+        fru_devices_json=$(printf '%s
+' "$FRU_DEVICES" | awk -F'|' '{ printf "      {\"id\": \"%s\", \"name\": \"%s\", \"status\": \"%s\"},", $1, $2, $3; print "" }' | sed '$ s/,$//')
+    fi
     local bmc_consistency_json=""
     if [ -n "$BMC_CONSISTENCY" ]; then
         bmc_consistency_json=$(printf '%s' "$BMC_CONSISTENCY" | awk -F'|' '
@@ -345,6 +354,12 @@ fi)
   },
   "bmc": {
     "fru": "$(jesc "${BMC_FRU:-N/A}")",
+    "chassis_type": "$(jesc "${BMC_CHASSIS_TYPE:-N/A}")",
+    "chassis_pn": "$(jesc "${BMC_CHASSIS_PN:-N/A}")",
+    "chassis_sn_fru": "$(jesc "${BMC_CHASSIS_SN:-N/A}")",
+    "fru_devices": [
+${fru_devices_json}
+    ],
     "firmware": "$(jesc "${BMC_FW:-N/A}")",
     "ip": "$(jesc "${BMC_IP:-N/A}")",
     "mac": "$(jesc "${BMC_MAC:-N/A}")",

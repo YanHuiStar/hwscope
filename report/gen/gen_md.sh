@@ -381,7 +381,8 @@ gen_md() {
 | 主板 SN | ${MB_BOARD_SN_DISP:-N/A} |
 | 主板 P/N | ${BMC_BOARD_PN:-N/A} |
 | 整机 P/N | ${BMC_PRODUCT_PN:-N/A} |
-| 机箱 SN | ${CHASSIS_SN:-N/A} |
+| 机箱 SN | ${CHASSIS_SN:-N/A}$(if [ -n "${BMC_CHASSIS_SN:-}" ] && [ "${BMC_CHASSIS_SN}" != "${CHASSIS_SN:-}" ]; then printf '（FRU: %s）' "${BMC_CHASSIS_SN}"; fi) |
+| 机箱 P/N | ${BMC_CHASSIS_PN:-N/A} |
 $(if [ -n "$FABRIC_SW" ] && [ "$GPU_COUNT" -eq 0 ]; then echo "| PCIe Fabric Switch | ${FABRIC_SW}（模组互联通道，NVIDIA HGX 或 AMD OAM 通用） |"; fi)
 $(# v1.62.5：来源与缺失口径统一放表下注释——单元格里只留值（客户不该在主表里读采集实现细节）
 if [ -n "${BMC_PRODUCT_PN:-}" ] || [ -n "${BMC_BOARD_PN:-}" ] || [ "${BMC_PN_PLACEHOLDER:-0}" = "1" ]; then
@@ -905,6 +906,9 @@ if [ -n "$rf_line" ]; then echo "| Redfish 固件明细 | $(echo "$rf_line" | se
 | MAC | ${BMC_MAC:-N/A} |
 | SEL 事件 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then echo "${SEL_TOTAL:-0} 条（未解除告警 ${SEL_CRIT_UNRESOLVED:-0}${SEL_CRIT_RECOVERED:+$([ "${SEL_CRIT_RECOVERED}" -gt 0 ] 2>/dev/null && printf "；已解除历史记录 %s" "$SEL_CRIT_RECOVERED")}${SEL_NONCRIT_NOTES:+；$SEL_NONCRIT_NOTES}）"; else echo "⚠️ 数据不可用"; fi) |
 | FRU 完整性 | $(if [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then echo "N/A（未取到 FRU 数据${FRU_FAIL_REASON:+——}${FRU_FAIL_REASON:-}）"; elif [ "${FRU_BAD_N:-0}" -gt 0 ] 2>/dev/null; then if [ "${SEL_FRU_FAIL:-0}" -gt 0 ] 2>/dev/null; then echo "⚠️ ${FRU_BAD_N} 个读不出（${FRU_BAD_LIST}）——BMC 报 FRU failure，前面板故障灯可能点亮"; else echo "ℹ️ ${FRU_BAD_N} 个内容为空（${FRU_BAD_LIST}）——BMC 未报 FRU failure"; fi; elif [ "${FRU_POP_N:-0}" -gt 0 ] 2>/dev/null; then echo "${FRU_POP_N} 个在位部件全部可读"; else echo "N/A（未枚举到在位部件）"; fi) |
+| FRU 设备 | $(if [ -z "${FRU_DEVICES:-}" ]; then echo '未取到逐设备清单（见 FRU 完整性）'; else _n=$(printf '%s
+' "$FRU_DEVICES" | grep -c .); _bad=$(printf '%s
+' "$FRU_DEVICES" | awk -F'|' '$3 != "可读" {printf "%s(ID %s,%s) ", $2, $1, $3}'); if [ -z "$_bad" ]; then echo "${_n} 个设备全部可读"; else echo "${_n} 个设备，其中异常: ${_bad% }"; fi; fi) |
 | 掉电/重启统计 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then _t=""; [ "${SEL_AC_LOST:-0}" -gt 0 ] 2>/dev/null && _t="${_t}AC 断电 ${SEL_AC_LOST} 次 ｜ "; [ "${SEL_PWR_OFF:-0}" -gt 0 ] 2>/dev/null && _t="${_t}关机 ${SEL_PWR_OFF} 次 ｜ "; [ "${SEL_WARM_RESET:-0}" -gt 0 ] 2>/dev/null && _t="${_t}重启 ${SEL_WARM_RESET} 次 ｜ "; [ "${SEL_HW_CHANGE:-0}" -gt 0 ] 2>/dev/null && _t="${_t}硬件变更记录 ${SEL_HW_CHANGE} 次 ｜ "; _t="${_t% ｜ }"; if [ -z "$_t" ]; then echo "无掉电/重启记录"; elif [ "${SEL_AC_LOST:-0}" -ge 3 ] 2>/dev/null; then echo "${_t}（AC 断电次数偏多，多为验收过程反复上下电，非硬件故障；建议交付记录中写明）"; else echo "$_t"; fi; else echo "N/A（SEL 不可用）"; fi) |
 $(if [ "${SEL_DATA_VALID:-0}" -eq 0 ] 2>/dev/null; then
     echo "> ⚠️ SEL 数据不可用（ipmitool 采集失败或无权限），事件列表不完整"

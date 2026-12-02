@@ -144,9 +144,16 @@ Markdown 报告的章节顺序如下（`##` 级标题即 HTML 卡片与侧栏目
 | NVSwitch 段 | 无数据也出段 | — | 无 nvswitch/可达性数据时输出「本次未采集到 NVSwitch 信息 + 常见原因」，不再整段消失 |
 | JSON | `motherboard.board_serial`（**已规范化**，与 MD 一致）/ `board_serial_raw`（dmidecode 原始复合串）/ `board_pn` / `board_sn_fru` / `product_pn`；`network.nics[].pn_vpd` / `sn_vpd` / `ec_vpd`；`gpu.ecc_ce_max_aggregate` / `ecc_ce_max_card` / `ecc_ce_level` | 同上 | 供程序消费；`board_serial` 与报告口径统一，原始串保留在 `*_raw` 便于追溯 |
 | 主板段 | 占位 P/N 清洗 | BMC FRU | FRU 里出现全 0 / `123456789AB` 这类占位串（BIOS 未填）时显示 N/A，并在表下注明「部件号为占位值」，避免客户拿占位号对采购单 |
+| 主板段 | **机箱 P/N**、机箱 SN（FRU Chassis 区） | BMC FRU `Chassis Part Number / Serial` | 与 dmidecode 的机箱 SN 交叉：不一致时并排显示（`机箱 SN | X（FRU: Y）`）；部分平台（如 Dell）FRU 不提供 Chassis 区 → N/A |
+| BMC 段 | **FRU 设备** 一行 | `ipmi_fru_all.log` 的 `FRU Device Description` 段 | 逐设备可读性：`N 个设备全部可读` / `N 个设备，其中异常: GPU_MB_FRU(ID 193,内容为空)`；判定口径与「FRU 完整性」一致（可读/内容为空/读不出/设备未装）|
+| JSON | `bmc.chassis_pn` / `chassis_sn_fru` / `chassis_type` / `fru_devices[]{id,name,status}` | 同上 | FRU 的 ID 因厂商而异（Dell 0/1-6/9/17、华硕 0/2/3/6-8/12/16/88-90/192/193/224-233），报告不硬编码 ID，按段名+字段名解析 |
 | 存储采集 | 健康摘要按传输类型选 `-d` | `lsblk TRAN` | USB 桥接盘用 `-d sat`；内置 SAS/SATA 保持裸 `smartctl -a`（初版无条件 `-d sat` 会让 SAS 盘摘要为空）|
 
 > 报告主表只放**值**，采集口径与缺失原因一律写在表下注释里（客户不应在主表里读实现细节）。
+
+> **采集侧（v1.62.19）**：`ipmitool fru print` 已纳入共享快照（与 `sensor list` / `sdr list` 同一机制），
+> 一次采集**只真正执行一次**；`ipmi_fru_summary` 与 `psu/ipmi_psu_fru` 均由该快照本地派生。
+> 实测某 Dell 机上 `ipmi_fru_summary` 原耗时 27s（重复查 3 次），psu 模块 54s → 23s。
 
 ## 4. 网络段
 

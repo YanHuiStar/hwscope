@@ -33,9 +33,18 @@ run_psu() {
         ipmi_snapshot_derive "$_pss" "${dir}/ipmi_psu_power.log" 'PSU.*Power|PSU.*In|PSU.*Out|Total.*Power|Pwr Cons|PS[0-9]_Pin|PS[0-9]_Pout' || snapshot_na 'IPMI 快照不可用（ipmitool 缺失或 sensor/sdr 命令超时）' "${dir}/ipmi_psu_power.log"
         _psd=$(ipmi_snapshot sdr)
         ipmi_snapshot_derive "$_psd" "${dir}/ipmi_sdr_psu.log" 'PSU|PS[0-9]|Power' || snapshot_na 'IPMI 快照不可用（ipmitool 缺失或 sensor/sdr 命令超时）' "${dir}/ipmi_sdr_psu.log"
-        run_and_log_parallel 2 \
-            "${ipmi_to} bash -c \"ipmitool fru print 2>/dev/null | grep --line-buffered -iE 'FRU Device Description|Product Name|Product Part Number|Product Serial|Power Supply'\"" "${dir}/ipmi_psu_fru.log" \
-            "${ipmi_fast} bash -c \"ipmitool dcmi power reading 2>&1\"" "${dir}/ipmi_dcmi_power.log"
+        # v1.62.19：**能复用就复用**——bmc 模块已落盘全量 FRU 日志（同机同一次采集）时，本地派生即可，
+        #   省一次 `ipmitool fru print`（慢 BMC 上单次约 9s，实测摘要曾占 27s）。
+        #   注意：模块默认并行，bmc 可能尚未产出 → 此时自动回退为实际采集（不影响正确性）。
+        _sfru=$(ipmi_snapshot fru)
+        if [ -n "$_sfru" ] && [ -f "$_sfru" ]; then
+            ipmi_snapshot_derive "$_sfru" "${dir}/ipmi_psu_fru.log" 'FRU Device Description|Product Name|Product Part Number|Product Serial|Power Supply'                 || snapshot_na 'PSU FRU 派生失败（快照不可用）' "${dir}/ipmi_psu_fru.log"
+            run_and_log "${ipmi_fast} bash -c \"ipmitool dcmi power reading 2>&1\"" "${dir}/ipmi_dcmi_power.log"
+        else
+            run_and_log_parallel 2 \
+                "${ipmi_to} bash -c \"ipmitool fru print 2>/dev/null | grep --line-buffered -iE 'FRU Device Description|Product Name|Product Part Number|Product Serial|Power Supply'\"" "${dir}/ipmi_psu_fru.log" \
+                "${ipmi_fast} bash -c \"ipmitool dcmi power reading 2>&1\"" "${dir}/ipmi_dcmi_power.log"
+        fi
     else
         echo -e "${YELLOW}[SKIP] ipmitool not found${NC}"
     fi

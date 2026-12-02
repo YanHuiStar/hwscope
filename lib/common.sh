@@ -96,6 +96,9 @@ ipmi_snapshot() {   # $1=sensors|sdr —— 回显该快照的文件路径
     case "$kind" in
         sensors) cache="${sdir}/ipmi_sensors.log" ;;
         sdr)     cache="${sdir}/ipmi_sdr.log" ;;
+        # v1.62.19：`fru print` 也纳入共享快照——它原来在 bmc（全量+摘要×2）与 psu 里被跑 4 次，
+        #   慢 BMC 上单次约 9s（Dell 实测摘要 27s）。统一成"全局只采一次，各模块派生"。
+        fru)     cache="${sdir}/ipmi_fru.log" ;;
         *) return 1 ;;
     esac
     mkdir -p "$sdir" 2>/dev/null
@@ -148,6 +151,7 @@ ipmi_snapshot() {   # $1=sensors|sdr —— 回显该快照的文件路径
     local to=""; check_cmd timeout && to="timeout -k 5 ${IPMI_TIMEOUT_SLOW:-240}"
     local cmd="ipmitool sensor list 2>&1"
     [ "$kind" = "sdr" ] && cmd="ipmitool sdr list 2>&1"
+    [ "$kind" = "fru" ] && cmd="ipmitool fru print 2>&1"
     local tmp="${cache}.tmp.$$"
     # v1.51.2：把「本次真的跑了 ipmitool」打到 stderr（stdout 是本函数的返回通道，
     #   绝不能污染）。让采集输出里能看出快照何时被建、由哪个模块建。
