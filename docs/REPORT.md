@@ -50,7 +50,7 @@ Markdown 报告的章节顺序如下（`##` 级标题即 HTML 卡片与侧栏目
 | 环境 | 设备形态、OS、内核、驱动、CUDA、Compute Mode、ECC Mode、采集耗时 | 始终 |
 
 > **判定依据**：设备形态由 `classify_machine` 综合 chassis 类型、内存 ECC、BMC 是否存在、加速卡数量与模组形态判定。模组形态（`_SXM` / `_OAM`）或加速卡 ≥4 张属强信号，先于 chassis 与 BMC 生效——因此采集环境缺 `ipmitool`、或 BIOS 把 Chassis Type 填成 `Other` 时，不会把 GPU 服务器降级判成工作站；证据不足时该行末会附「判定依据不足：…」，说明结论主要由哪条信号得出。
-| 主板 | 制造商、型号、BIOS、SN、主板 SN、机箱 SN、PCIe Fabric Switch | 始终（Fabric Switch 仅无本地 GPU 时展示） |
+| 主板 | 制造商、型号、整机 SN、整机 P/N、主板 SN、主板 P/N、机箱 SN、机箱 P/N、机箱类型、BIOS、PCIe Fabric Switch | 始终（Fabric Switch 仅无本地 GPU 时展示） |
 | PCIe 拓扑与链路 | Fabric Switch 型号与端口数、链路统计、降速/降宽异常表 | 始终（无 `pcie_full` 数据时给 N/A 说明） |
 | CPU | 型号、插槽数、核心数、Stepping、频率、频率策略、处理器明细 | 始终 |
 | 内存 | 总量、插槽（已插/总数）、类型、速率、DIMM 明细 | 始终 |
@@ -77,7 +77,7 @@ Markdown 报告的章节顺序如下（`##` 级标题即 HTML 卡片与侧栏目
 字段顺序（近期调整，便于交付核对时按固定位置取值）：
 
 - **环境**：`设备形态` 置首行，其后为 OS、内核、驱动。
-- **主板**：`BIOS` 前置于 `SN`、`主板 SN`、`机箱 SN`。
+- **主板**：按「整机 → 主板 → 机箱 → 固件」分组——`整机 SN`/`整机 P/N` → `主板 SN`/`主板 P/N` → `机箱 SN`/`机箱 P/N`/`机箱类型` → `BIOS`（v1.62.20 起；旧版是 `SN` 单独一行、`BIOS` 前置）。
 - **CPU**：`插槽数` 紧随 `型号`。
 - **内存**：`总量` → `插槽` → `类型` → `速率`。
 - **GPU**：`数量` → `型号` → `显存总量` → `额定功耗` → `功耗上限`（仅检出时）→ `VBIOS` → `ECC`/`RAS` → `退役行` → `温度` → `NVLink` → `xGMI` → `XID`。
@@ -673,6 +673,8 @@ logs/remote_logs/                           # 远程采集归档（独立）
 | v1.62.2 | 网卡 SN 退化为 GUID 时的说明按证据分流（固件未烧 SN / mstflint 无法访问 / MFT 未起）|
 | v1.62.3 | 主板段新增「整机 P/N」（BMC FRU `Product Part Number`）|
 | v1.62.6 | 主板 SN / 主板 P/N / 整机 P/N 改为**按 FRU 段**解析（整机 P/N 需 Product Serial 与系统 SN 一致；主板 P/N 需与 dmidecode 主板型号匹配），避免取到电源/背板的 PN；主表只留值，口径移到表下注释 |
+| v1.62.19 | FRU 机箱区进报告（机箱 P/N、机箱 SN 并与 dmidecode 交叉）；JSON 增 `bmc.chassis_*` 与 `bmc.fru_devices[]`（逐设备可读性）；`ipmitool fru print` 并入共享快照，一次采集只执行一次 |
+| v1.62.20 | 主板段按「整机/主板/机箱/固件」重排并加机箱类型；CPU 明细最大频率在 SMBIOS 值不可信时回落 `lscpu`（标 `*`）；电源编号 0 基/1 基归一 + 逐颗功耗对齐；MST 提示按实测状态分级（`ℹ️`/`⚠️`）|
 
 ## 附录 B 验证状态
 

@@ -38,6 +38,9 @@ report/report.sh（只读日志，不重新采集；独立模块，结构见 rep
 | 分类 | `lib/platform.sh` 的 `classify_machine` | 读日志信号（chassis / ECC / BMC / GPU）得到设备形态，零新采集 |
 | 生成 | `gen/`（7 个文件） | `gen_common`（术语表/网络附加行）、`gen_json`、`gen_md`、`gen_txt`、`gen_html`、`gen_acceptance`、`gen_bmc_verify` |
 | 格式转换 | `lib/md2html.awk` | 纯 awk 的 Markdown → HTML 转换，内嵌 CSS，零外部依赖 |
+| 解析 awk | `lib/fru_devices.awk` | 从 `ipmi_fru_all.log` 逐设备产出 `id|名称|可读性`（可读/内容为空/读不出/设备未装）|
+| 解析 awk | `lib/psu_sensor_map.awk` | 各平台 PSU 功率传感器命名（`Pwr_PSU<N>_In`、`PS<N>_Pin`、`PSU<N> Power In`、`PWR_PSU<N>` 等）统一抽成 `编号:瓦数` 映射 |
+| 解析 awk | `lib/psu_power_align.awk` | 把映射对齐到 PSU 明细行：仅在「明细最小号=0、传感器最小号=1、两边数量相同」时移位，其余原样输出 |
 
 **source 顺序与依赖链**：
 
@@ -137,7 +140,7 @@ hwscope/
 | 组件 | 职责 | 关键函数 / 入口 |
 |------|------|----------------|
 | `hwscope.sh` | 主入口：CLI 参数解析与模块名校验、`MODULES` 注册表（17 项）、构建输出目录（覆盖前补归档护栏与路径安全检查）、并行 / 串行调度、`summary.txt` 汇总与归档 | `MODULES` 数组 · 并行 / 串行双分支 |
-| `lib/common.sh` | 公共执行层：`run_and_log(_parallel)` 命令执行与日志落盘、WARN 计数（`.warn_count` 跨进程传递）、`check_cmd` 工具探测、IPMI 共享快照（mkdir 锁 + `.tmp` 原子发布）、manifest 写入 | `run_and_log` · `ipmi_snapshot` · `module_start` / `module_end` |
+| `lib/common.sh` | 公共执行层：`run_and_log(_parallel)` 命令执行与日志落盘、WARN 计数（`.warn_count` 跨进程传递）、`check_cmd` 工具探测、IPMI 共享快照（mkdir 锁 + `.tmp` 原子发布）、manifest 写入 | `run_and_log` · `ipmi_snapshot` · `module_start` / `module_end` |；快照种类：`sensors` / `sdr` / `fru`（`fru print` 一次采集只跑一次）
 | `lib/platform.sh` | 平台检测：`detect_machine_id`（四层兜底）、`detect_platform`（SXM / OAM / PCIe / head / none）、`detect_gpu_vendors`（lspci 厂商识别，设 `GPU_PLATFORM`）、`classify_machine`（设备形态）、`ipmi_preheat` 预热；采集端执行命令，报告端可传日志只读复用 | `detect_platform` · `detect_gpu_vendors` · `classify_machine` |
 | `lib/nvlink.sh` | NVLink 拓扑**纯解析**库（不执行命令）：解析 topo 矩阵与 nvlink status 文本，输出降级链路 / CRC 非零 / down 链路，设 `NVLINK_*` 全局变量；由 `tools/nvlink_verify.sh` 与 `report/report.sh` 调用 | `nvlink_parse_topo` · `nvlink_parse_crc` · `nvlink_load_from_logs` |
 | `modules/*.sh` | 17 个采集模块，每模块对应一个物理组件、每命令一个日志；`module_start` / `module_end` 成对调用，工具缺失时 `check_cmd` 后 `[SKIP]`；单模块可独立执行调试 | `bash modules/<NN>_<id>.sh <out_dir>` |
