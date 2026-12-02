@@ -103,7 +103,8 @@ gen_md() {
             NIC_TAILNOTES="${NIC_TAILNOTES}> 注：PCIe(协商) 标注 \`(能力 …)\` 表示卡能力高于当前协商——多为平台通路设计（扩展板卡/端口按 x8 配置、BIOS 端口拆分），非链路故障；如疑可对照板卡规格确认"$'\n'
         fi
         if printf '%s\n' "$nic_details_md" | grep -qE '\| (Down|—) \| [^|]*\|$'; then
-            NIC_TAILNOTES="${NIC_TAILNOTES}> 注：Link 状态 = 端口物理链路——Up=已连接；Down=未插线缆或对端关闭（交付场景 IB 卡未接线属预期形态，非故障；插线后应转 Up）"$'\n'
+            NIC_TAILNOTES="${NIC_TAILNOTES}> 注：「MAC / GUID」列——以太口填 MAC；InfiniBand 口无 MAC，填的是**端口 GUID**（8 组十六进制字节，形如 xx:xx:xx:xx:xx:xx:xx:xx），可与厂商出货清单按 GUID 对账。
+> 注：Link 状态 = 端口物理链路——Up=已连接；Down=未插线缆或对端关闭（交付场景 IB 卡未接线属预期形态，非故障；插线后应转 Up）"$'\n'
         fi
         if printf '%s\n' "$nic_details_md" | grep -qE '\| (SXM[0-9]+_GPU[0-9]+|SLOT[0-9]+|LAN|M2_[0-9]+) \|$'; then
             NIC_TAILNOTES="${NIC_TAILNOTES}> 注：物理位置 = 主板 SMBIOS 槽位表（Type 9）+ PCIe 上游桥链上溯所得——\`SXM<n>_GPU<m>\` 表示该网卡位于第 n 组 SXM 的第 m 号 GPU 模块处（板级物理位置名，非 nvidia-smi 逻辑编号），即「GPU 直连」的物理落点；\`SLOTn\`/\`LAN\`/\`M2_x\` 为标准槽位名"$'\n'
@@ -814,13 +815,13 @@ fi)
 $(if [ "${GPU_TOPO_AVAIL:-0}" -eq 1 ] && [ "${GPU_DIRECT_COUNT:-0}" -eq 0 ]; then
     echo "> GPU直连 列已隐藏：本机无 GPU 直连网卡（网卡均不与 GPU 同 PCIe Switch；H200/B200 类 1:1 直连或 B300 板载网卡形态才会标记）"
     echo ""
-    echo "| # | 接口 | BDF | 端口 | MAC | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | 物理位置 |"
+    echo "| # | 接口 | BDF | 端口 | MAC / GUID | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | 物理位置 |"
     echo "|---|------|-----|------|-----|----|------|------|-----------|------|------|------|-----------|"
 elif [ "${GPU_TOPO_AVAIL:-0}" -eq 1 ]; then
-    echo "| # | 接口 | BDF | 端口 | MAC | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | GPU直连 | 物理位置 |"
+    echo "| # | 接口 | BDF | 端口 | MAC / GUID | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | GPU直连 | 物理位置 |"
     echo "|---|------|-----|------|-----|----|------|------|-----------|------|------|------|-----------|-----------|"
 else
-    echo "| # | 接口 | BDF | 端口 | MAC | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | 物理位置 |"
+    echo "| # | 接口 | BDF | 端口 | MAC / GUID | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | 物理位置 |"
     echo "|---|------|-----|------|-----|----|------|------|-----------|------|------|------|-----------|"
 fi)
 $(printf '%s' "$nic_details_md")

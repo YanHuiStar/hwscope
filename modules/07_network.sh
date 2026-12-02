@@ -355,6 +355,20 @@ run_network() {
                             fi
                         fi
                         echo -e "${YELLOW}[WARN] mstflint 查询失败: $nbdf (rc=$mq_rc)${NC}" >&2
+                        # 兜底②：`flint`（同一套 MFT 自带的老工具）—— mstflint 4.26 对 CX-8 报
+                        #   `Unable to parse device name` / MFE_CR_ERROR，而 flint 能读出来
+                        #   （实机 8 张 CX-8 验证：flint 成功给出 Base GUID / PSID / FW Version）。
+                        #   注意：flint q **没有 Serial Number 字段**、Image/Device VSD 均为 N/A，
+                        #   所以这里只补 PSID；真 SN 仍取 mlxlink/sysfs（OEM 集成卡本身未烧 SN）。
+                        if [ "${npsid:-N/A}" = "N/A" ] && check_cmd flint; then
+                            local fq_out fq_psid
+                            fq_out=$(flint -d "$mstdev" q 2>/dev/null)
+                            if [ -n "$fq_out" ]; then
+                                fq_psid=$(printf '%s\n' "$fq_out" | grep -i '^PSID' | awk '{print $NF}' | head -1)
+                                [ -n "$fq_psid" ] && [ "$fq_psid" != "N/A" ] && npsid="$fq_psid"
+                                MSTFLINT_FAILED_DETAIL="${MSTFLINT_FAILED_DETAIL}    flint 兜底: $(printf '%s\n' "$fq_out" | grep -iE '^(Base GUID|Base MAC|PSID|FW Version)' | tr '\n' ' ' | cut -c1-140)"$'\n'
+                            fi
+                        fi
                     else
                         local mq_sn
                         mq_sn=$(echo "$mq_out" | grep --line-buffered -iE "^Serial Number|^Board Serial" | head -1 | awk '{print $NF}')
