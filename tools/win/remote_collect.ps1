@@ -66,22 +66,26 @@ HwScope 远程采集（Windows / PowerShell）
                             （省略时只打印本帮助并退出 1）
 
 带外 BMC（均可省略）:
-  -BmcIp <IP>               主机 BMC 地址。省略＝远端从带内 lan print 自动探测（通道 1 优先）
-  -BmcUser <name>           BMC 账户。省略＝远端从带内 user list 自动挑
+  --BmcIp <IP>              主机 BMC 地址。省略＝远端从带内 lan print 自动探测（通道 1 优先）
+  --BmcUser <name>          BMC 账户。省略＝远端从带内 user list 自动挑
                             「IPMI Msg 开 + ADMINISTRATOR」的账户，优先 admin/ID2
-  -BmcPassword <pass>       BMC 密码（明文参数；别名 -BmcPasswd / -BmcPwd）。
+  --BmcPassword <pass>      BMC 密码（明文参数；别名 --BmcPasswd / --BmcPwd）。
                             也可用环境变量（推荐，不进命令行/ps）:
                               $env:HWSCOPE_BMC_PASSWORD='<你的BMC密码>'
-  -HgxBmcIp <IP>            HGX 基板 BMC 地址
-  -HgxBmcUser <name>        HGX 基板 BMC 账户（默认 admin）
-  -HgxBmcPassword <pass>    HGX 基板 BMC 密码（或 $env:HWSCOPE_HGX_BMC_PASSWORD）
-  -VerifyBmc                采集前预校验 BMC 凭据（默认关；失败可能只是会话占用，会误报）
+  --HgxBmcIp <IP>           HGX 基板 BMC 地址
+  --HgxBmcUser <name>       HGX 基板 BMC 账户（默认 admin）
+  --HgxBmcPassword <pass>   HGX 基板 BMC 密码（或 $env:HWSCOPE_HGX_BMC_PASSWORD）
+  --VerifyBmc               采集前预校验 BMC 凭据（默认关；失败可能只是会话占用，会误报）
 
 采集选项:
-  -Modules <list>           只采指定模块，如 gpu,cpu,bmc
-  -InstallItems <list>      推送后先远端非交互装依赖（install_tool -c <list> -y），如 1,2,3
-  -NoSudo                   远端以当前用户执行（默认 sudo）
-  -OutDir <dir>             本地回拉目录（默认脚本同级的 output\）
+  --Modules <list>          只采指定模块，如 gpu,cpu,bmc
+  --InstallItems <list>     推送后先远端非交互装依赖（install_tool.sh -c <list> -y），如 1,2,3
+  --NoSudo                  远端以当前用户执行（默认 sudo）
+  --OutDir <dir>            本地回拉目录（默认脚本同级的 output\）
+
+长参数写法:
+  下列长参数统一写作 --Word（与 Linux 侧 hwscope.sh 一致）：PowerShell 5.1 / 7 实测均接受，
+  -Word 亦可（等价）；短参数仍用单横线（-H、-h）。-- 在 PowerShell 里没有「选项结束」语义。
 
 帮助:
   --help                    显示本帮助（推荐；-Help 亦可）
@@ -95,10 +99,10 @@ HwScope 远程采集（Windows / PowerShell）
   .\tools\win\remote_collect.bat -H root@10.0.0.1
 
   # 指定第二个通道的 BMC + 明文密码
-  .\tools\win\remote_collect.bat -H root@10.0.0.1 -BmcIp 10.0.0.9 -BmcUser admin -BmcPassword '<你的BMC密码>'
+  .\tools\win\remote_collect.bat -H root@10.0.0.1 --BmcIp 10.0.0.9 --BmcUser admin --BmcPassword '<你的BMC密码>'
 
   # 只采 GPU 与 BMC，先装依赖
-  .\tools\win\remote_collect.bat -H root@10.0.0.1 -Modules gpu,bmc -InstallItems 1,2
+  .\tools\win\remote_collect.bat -H root@10.0.0.1 --Modules gpu,bmc --InstallItems 1,2
 
 产物:
   output\remote_output\<SN>\hwscope_report.{md,html,json,txt} + hwscope_acceptance.{md,html}
@@ -113,7 +117,7 @@ HwScope 远程采集（Windows / PowerShell）
 
 if ($Rest -and $Rest.Count -gt 0) {
     Write-Host ("[ERROR] 无法识别的参数: {0}" -f ($Rest -join ' ')) -ForegroundColor Red
-    Write-Host "        常见拼写：-BmcPassword / -BmcUser / -BmcIp / -HgxBmcPassword（用 --help 看全部）" -ForegroundColor Yellow
+    Write-Host "        常见拼写：--BmcPassword / --BmcUser / --BmcIp / --HgxBmcPassword（用 --help 看全部）" -ForegroundColor Yellow
     exit 1
 }
 if ($Help) { Show-Usage; exit 0 }        # 显式要帮助 → 0

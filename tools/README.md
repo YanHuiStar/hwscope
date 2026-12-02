@@ -185,7 +185,7 @@ bash tools/remote_collect.sh -H root@<host> --bmc-ip <BMC-IP> --bmc-user admin -
 - **完成信息**（v1.53.6）：打印本次采集目录、报告与归档包的完整路径。v1.53.19 起按本轮实际写入的机器
   目录（`_REPLACED`）定位：原实现用 `find … hwscope_report.json | head -1`，多台并发采集时会印成另一台。
 - **输出**：`output/remote_output/<机器ID>/`（对标本地 `output/<SN>/`）；归档包 `logs/remote_logs/<机器ID>-<时间戳>.tar.gz`。
-- **Windows 版**：`tools/win/remote_collect.ps1` / `.bat`，参数等价（`-BmcIp` / `-BmcUser` / `-HgxBmcIp` / `-HgxBmcUser`）。
+- **Windows 版**：`tools/win/remote_collect.ps1` / `.bat`，长参数命名与 Linux 版一致（`--BmcIp` / `--BmcUser` / `--HgxBmcIp` / `--HgxBmcUser`；单横线 `-BmcIp` 等价可用）。
 
 ### `remote_run.sh` — 多机远程执行
 

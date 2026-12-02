@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 rem remote_collect.bat - HwScope remote collect launcher (Windows)
-rem Usage: remote_collect.bat -H root@10.0.0.1 [--modules gpu,cpu] [-OutDir D:\hwout] [-InstallItems 1,2]
+rem Usage: remote_collect.bat -H root@10.0.0.1 [--modules gpu,cpu] [--OutDir D:\hwout] [--InstallItems 1,2]
 rem Help : remote_collect.bat -h   (or no argument) -> prints the full usage from the ps1
 rem Note : for interactive SSH password, prefer running remote_collect.ps1 directly in PowerShell
 cd /d "%~dp0"

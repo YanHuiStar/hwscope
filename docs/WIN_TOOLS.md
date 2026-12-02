@@ -14,15 +14,27 @@
 | 报告预览 | 在线预览服务位于 `report/tools/report_server.sh`（Linux 侧），强制绑定 `127.0.0.1`。Windows 侧不提供预览服务 |
 | 破坏性操作 | 关机 / 重启前需输入 `yes` 二次确认（`ipmi_power.ps1`） |
 
+## 参数写法约定（单横线 / 双横线）
+
+Windows 工具**沿用 PowerShell 参数名**，但写法与 Linux 侧对齐：
+
+| 写法 | 用于 | 说明 |
+|------|------|------|
+| `--长参数`（如 `--Modules`、`--BmcPassword`） | 完整单词参数 | **文档与帮助统一用这个**，与 `hwscope.sh --modules` 手感一致 |
+| `-长参数`（如 `--Modules`） | 同上 | **完全等价**，PowerShell 5.1 / 7 实测均可绑定；老版本或习惯 PS 写法时用 |
+| `-x`（如 `-H`、`-h`） | 单字母参数 | 保持单横线（`--H` 无意义）；注意 `-h` 在 ps1 里会被当成 `-H`，要帮助请用 `--help` |
+
+> `--` 在 PowerShell 里**没有** GNU 的「选项结束」语义，只是宽松绑定；参数名本身大小写不敏感。
+
 ## 启动器与参数接受方式
 
 `.bat` 启动器**不做统一 `%*` 透传**：多数启动器只接收固定位置参数（各自的 `rem` 头部已注明），
-需要完整参数（如 `-VerifyBmc`、`-Modules`、`-OutDir`）时直接调用 `.ps1`。
+需要完整参数（如 `--VerifyBmc`、`--Modules`、`--OutDir`）时直接调用 `.ps1`。
 
 | 启动器 | 接受的位置参数 | 备注 |
 |--------|--------------|------|
-| `remote_collect.bat` | 全部（`%*` 透传） | 可直接传 `-BmcIp` / `-InstallItems` 等；交互式密码建议直接在 PowerShell 中运行 `.ps1` |
-| `cleanup.bat` | 全部（`%*` 透传） | `-Force` |
+| `remote_collect.bat` | 全部（`%*` 透传） | 可直接传 `--BmcIp` / `--InstallItems` 等；交互式密码建议直接在 PowerShell 中运行 `.ps1` |
+| `cleanup.bat` | 全部（`%*` 透传） | `--Force` |
 | `dhcp_server.bat` | 全部（`%*` 透传） | |
 | `nic_switch.bat` | 全部（`%*` 透传） | 需管理员 |
 | `Launch-DeepSeekHarness.bat` | 全部（`%*` 透传） | |
@@ -32,7 +44,7 @@
 | `remote_run.bat` | `<user@ip1,...> ["命令"]` | 命令省略时默认 `uptime` |
 | `ipmi_power.bat` | `<BMC_IP> [status\|on\|off\|cycle]` | 动作可省略（默认 `status`）；失败时 `exit /b` 透出非零退出码 |
 | `sync_time.bat` | `user@ip1[,user@ip2,...] [-DryRun] [-Bmc:auto\|yes\|no]` | `.bat` 用 `-Bmc:yes` 形式，内部转 `.ps1` 的 `-Bmc yes` |
-| `wol.bat` | `<MAC>` | 只用 MAC；广播地址需直接调 `.ps1` 的 `-Broadcast` |
+| `wol.bat` | `<MAC>` | 只用 MAC；广播地址需直接调 `.ps1` 的 `--Broadcast` |
 | `unblock_ps.bat` | 无 | |
 
 ## 首次使用
@@ -52,27 +64,27 @@ tools\win\unblock_ps.bat
 
 ```powershell
 tools\win\remote_collect.bat -H root@<host>
-tools\win\remote_collect.bat -H root@<host> -Modules gpu,cpu
-tools\win\remote_collect.bat -H root@<host> -InstallItems 1,2
-tools\win\remote_collect.bat -H root@<host> -BmcIp <BMC-IP> -BmcUser <user>
-tools\win\remote_collect.bat -H root@<host> -BmcIp <BMC-IP> -HgxBmcIp <HGX-BMC-IP>
+tools\win\remote_collect.bat -H root@<host> --Modules gpu,cpu
+tools\win\remote_collect.bat -H root@<host> --InstallItems 1,2
+tools\win\remote_collect.bat -H root@<host> --BmcIp <BMC-IP> --BmcUser <user>
+tools\win\remote_collect.bat -H root@<host> --BmcIp <BMC-IP> --HgxBmcIp <HGX-BMC-IP>
 ```
 
 | 参数 | 说明 |
 |------|------|
 | `-H <user@host>` | SSH 目标机（必填） |
-| `-Modules <列表>` | 只采指定模块，如 `gpu,cpu`（对应 `hwscope.sh --modules`） |
-| `-OutDir <目录>` | 本地回拉目录（默认 `<项目>\output`） |
-| `-NoSudo` | 远端以当前用户执行（默认 `sudo`；`root@` 自动免 sudo） |
-| `-InstallItems <1,2,...>` | 推送后先远端非交互安装依赖（`install_tool.sh -c <列表> -y`）再采集（v1.42.1，等价 Linux `--install`） |
-| `-BmcIp <IP>` | 主机 BMC 地址（等价 Linux `--bmc-ip`；BMC 密码运行时提示） |
-| `-BmcUser <user>` | 主机 BMC 用户名（默认 `admin`；省略时远端从带内 `user list` 自动挑管理员账户，优先 `admin`/ID2）|
-| `-BmcPassword <pass>` | 主机 BMC 密码（**明文参数**，给了就不再交互提示；别名 `-BmcPasswd` / `-BmcPwd`）|
+| `--Modules <列表>` | 只采指定模块，如 `gpu,cpu`（对应 `hwscope.sh --modules`） |
+| `--OutDir <目录>` | 本地回拉目录（默认 `<项目>\output`） |
+| `--NoSudo` | 远端以当前用户执行（默认 `sudo`；`root@` 自动免 sudo） |
+| `--InstallItems <1,2,...>` | 推送后先远端非交互安装依赖（`install_tool.sh -c <列表> -y`）再采集（v1.42.1，等价 Linux `--install`） |
+| `--BmcIp <IP>` | 主机 BMC 地址（等价 Linux `--bmc-ip`；BMC 密码运行时提示） |
+| `--BmcUser <user>` | 主机 BMC 用户名（默认 `admin`；省略时远端从带内 `user list` 自动挑管理员账户，优先 `admin`/ID2）|
+| `--BmcPassword <pass>` | 主机 BMC 密码（**明文参数**，给了就不再交互提示；别名 `--BmcPasswd` / `--BmcPwd`）|
 | `--help` / `-h` / 无参数 | 打印完整用法并退出。**正式写法 `--help`**；bat 侧另接受 `-h` / `-?` / 无参数。直接跑 ps1 时**不要用 `-h`**（PowerShell 参数名大小写不敏感，`-h` 撞 `-H` 会报缺参数）|
-| `-HgxBmcIp <IP>` | HGX 基板 BMC 地址（等价 `--hgx-bmc-ip`） |
-| `-HgxBmcUser <user>` | HGX 基板 BMC 用户名（默认 `admin`） |
-| `-HgxBmcPassword <pass>` | HGX 基板 BMC 密码（明文参数）|
-| `-VerifyBmc` | 采集前预校验 BMC 密码（**默认关闭**，v1.54.23 改为可选） |
+| `--HgxBmcIp <IP>` | HGX 基板 BMC 地址（等价 `--hgx-bmc-ip`） |
+| `--HgxBmcUser <user>` | HGX 基板 BMC 用户名（默认 `admin`） |
+| `--HgxBmcPassword <pass>` | HGX 基板 BMC 密码（明文参数）|
+| `--VerifyBmc` | 采集前预校验 BMC 密码（**默认关闭**，v1.54.23 改为可选） |
 
 #### 输出位置
 
@@ -88,7 +100,7 @@ tools\win\remote_collect.bat -H root@<host> -BmcIp <BMC-IP> -HgxBmcIp <HGX-BMC-I
 
 #### 认证与会话
 
-- **单次认证模式**（v1.48.63）：root 或 `-NoSudo` 时，一条 ssh 内完成推送 → 采集 → 回拉，只需一次密码。
+- **单次认证模式**（v1.48.63）：root 或 `--NoSudo` 时，一条 ssh 内完成推送 → 采集 → 回拉，只需一次密码。
 - **三步模式**：给出 BMC 参数且远端免 sudo 时自动改走此模式 —— 单次认证模式的 stdin 被项目包占用，
   无法同时携带 BMC 密码。
 - **SSH 密码只输一次**（v1.54.16）：开头提示一次，经 OpenSSH 原生 `SSH_ASKPASS` 复用（askpass 脚本内只有
@@ -99,7 +111,7 @@ tools\win\remote_collect.bat -H root@<host> -BmcIp <BMC-IP> -HgxBmcIp <HGX-BMC-I
 
 #### BMC 密码通道（v1.54.4 起）
 
-- `-BmcIp` / `-BmcUser` / `-HgxBmcIp` / `-HgxBmcUser` 等价 Linux `--bmc-ip` / `--bmc-user` / `--hgx-bmc-ip` / `--hgx-bmc-user`。
+- `--BmcIp` / `--BmcUser` / `--HgxBmcIp` / `--HgxBmcUser` 等价 Linux `--bmc-ip` / `--bmc-user` / `--hgx-bmc-ip` / `--hgx-bmc-user`。
 
 > **失败时只显示真报错**（v1.56.2）：远端执行或打包失败时，`[原因]` 会先滤掉 `tar` 的
 > `time stamp ... in the future` 这类无害噪音，再挑含 `unbound variable` / `ERROR` / `No such file`
@@ -107,7 +119,7 @@ tools\win\remote_collect.bat -H root@<host> -BmcIp <BMC-IP> -HgxBmcIp <HGX-BMC-I
 - 密码用 `Read-Host -AsSecureString` 运行时输入，经 **stdin** 送远端 `read` 后 export；不落盘、不进命令行 / 进程列表。
 - **回显密码形态**（v1.54.24）：接收后打印长度、`@` 个数与是否纯 ASCII，便于与实际密码核对。
 - `HWSCOPE_BMC_PASSWORD` 可用于无人值守预置。
-- **预校验为可选**（v1.54.23）：`-VerifyBmc` 打开时先发一条极短 ssh（密码走 stdin、不进远端 argv）验证
+- **预校验为可选**（v1.54.23）：`--VerifyBmc` 打开时先发一条极短 ssh（密码走 stdin、不进远端 argv）验证
   `ipmitool mc info`。默认关闭的原因：`Unable to establish IPMI v2` 无法区分「密码错」与「BMC 会话已满 /
   不可达」，默认开启会连报三次假告警。
 - **校验失败不中止**（v1.54.18）：预校验失败仅告警并继续，由采集端对 `remote_bmc_*` 失败项串行重试一次
@@ -139,10 +151,10 @@ tools\win\fetch_report.bat root@<h1>,root@<h2>
 
 | 参数 | 说明 |
 |------|------|
-| `-Hosts <列表>` | `user@host` 逗号分隔（必填） |
-| `-HwscopeDir <目录>` | 远端 HwScope 目录（默认 `/opt/hwscope`） |
-| `-DestDir <目录>` | 本地归档目录（默认桌面 `hwscope_reports`） |
-| `-Timeout <秒>` | SSH 连接超时（默认 15） |
+| `--Hosts <列表>` | `user@host` 逗号分隔（必填） |
+| `--HwscopeDir <目录>` | 远端 HwScope 目录（默认 `/opt/hwscope`） |
+| `--DestDir <目录>` | 本地归档目录（默认桌面 `hwscope_reports`） |
+| `--Timeout <秒>` | SSH 连接超时（默认 15） |
 
 拉取各机报告三件套（json / md / txt），按主机名归档。v1.49.22 起 scp 使用 `StrictHostKeyChecking=accept-new`
 （原 `=no` 会连同被替换的主机密钥一起接受）、移除 `BatchMode`（对齐「默认交互式密码」）、不再以 `2>$null`
@@ -156,9 +168,9 @@ tools\win\remote_run.bat root@<h1>,root@<h2> "uptime && nvidia-smi -L"
 
 | 参数 | 说明 |
 |------|------|
-| `-Hosts <列表>` | `user@host` 逗号分隔（必填） |
-| `-Command <命令>` | 远程命令（默认 `uptime`） |
-| `-Timeout <秒>` | SSH 连接超时（默认 15） |
+| `--Hosts <列表>` | `user@host` 逗号分隔（必填） |
+| `--Command <命令>` | 远程命令（默认 `uptime`） |
+| `--Timeout <秒>` | SSH 连接超时（默认 15） |
 
 每台独立进程并发执行；**完成一台即打印一台**（v1.49.22：原 `Wait-Job | Receive-Job` 会攒到全部结束才输出，
 分钟级采集时表现为卡死）。v1.43.0 由 `ssh_batch` 改名；Linux 对应 `remote_run.sh`。
@@ -175,11 +187,11 @@ tools\win\sync_time.ps1 -Help
 
 | 参数 | 说明 |
 |------|------|
-| `-Hosts <列表>` | `user@host` 逗号分隔；为空或给 `-Help` 时打印用法 |
-| `-DryRun` | 只探测并显示偏差，不做修改 |
+| `--Hosts <列表>` | `user@host` 逗号分隔；为空或给 `--Help` 时打印用法 |
+| `--DryRun` | 只探测并显示偏差，不做修改 |
 | `-Bmc auto\|yes\|no` | BMC 时间同步模式（默认 `auto`：目标机有 `ipmitool` 与 `/dev/ipmi0` 才执行） |
-| `-Timeout <秒>` | SSH 连接超时（默认 10） |
-| `-Help` / `-h` / `--help` | 显示用法（v1.53.4；此前 `--help` 会被当作主机名交给 ssh） |
+| `--Timeout <秒>` | SSH 连接超时（默认 10） |
+| `--Help` / `-h` / `--help` | 显示用法（v1.53.4；此前 `--help` 会被当作主机名交给 ssh） |
 
 以本机时间为基准，同步目标机 OS 时间 + RTC +（可选）BMC 时间。**只有 OS 时间决定成败**，RTC / BMC 失败
 仅 `[WARN]`（v1.53.0）。RTC 三级兜底：`hwclock` → `python3` 直写 `/dev/rtc0` → `[WARN]`（Ubuntu 24.04
@@ -201,18 +213,18 @@ Linux 对应：`tools/sync_time.sh`。
 ```powershell
 tools\win\scan_ip.bat                              # 扫本机网段（含端口识别）
 tools\win\scan_ip.bat 192.168.1                     # 指定网段
-tools\win\scan_ip.bat 192.168.22 -Range 1-64 -Csv scan.csv
-tools\win\scan_ip.bat 192.168.1 -NoPortScan         # 只找在线主机（快）
+tools\win\scan_ip.bat 192.168.22 --Range 1-64 --Csv scan.csv
+tools\win\scan_ip.bat 192.168.1 --NoPortScan         # 只找在线主机（快）
 ```
 
 | 参数 | 说明 |
 |------|------|
-| `-Subnet <前三段>` | 目标网段（默认自动取本机有线网卡所在网段） |
-| `-Range <起-止>` | 主机位范围（默认 `1-254`） |
-| `-Ports <列表>` | 端口探测清单（默认 `22,80,443,623,5900`） |
-| `-NoPortScan` | 关闭端口探测，退回纯 ping 扫描 |
-| `-PortTimeout <毫秒>` | 单端口超时（默认 `600`；内网直连可设 `300`） |
-| `-Csv <路径>` | 导出 `IP,MAC,TTL,端口,类型` 便于盘点留档 |
+| `--Subnet <前三段>` | 目标网段（默认自动取本机有线网卡所在网段） |
+| `--Range <起-止>` | 主机位范围（默认 `1-254`） |
+| `--Ports <列表>` | 端口探测清单（默认 `22,80,443,623,5900`） |
+| `--NoPortScan` | 关闭端口探测，退回纯 ping 扫描 |
+| `--PortTimeout <毫秒>` | 单端口超时（默认 `600`；内网直连可设 `300`） |
+| `--Csv <路径>` | 导出 `IP,MAC,TTL,端口,类型` 便于盘点留档 |
 
 **两阶段**：① 并发 ping（`SendPingAsync`）+ ARP 关联 MAC；② 对所有在线主机**并发**探测端口，再按端口判定设备类型：
 
@@ -238,8 +250,8 @@ tools\win\detect_bmc.bat 192.168.1.1,192.168.1.100
 
 | 参数 | 说明 |
 |------|------|
-| `-Hosts <IP 列表>` | 逗号分隔的候选 IP（必填） |
-| `-Ports <端口列表>` | 探测端口（默认 `22,80,443,623,5900`） |
+| `--Hosts <IP 列表>` | 逗号分隔的候选 IP（必填） |
+| `--Ports <端口列表>` | 探测端口（默认 `22,80,443,623,5900`） |
 
 按 MAC 前缀（常见 BMC 厂商 OUI）+ 端口开放情况评分定位 BMC。v1.49.22 改为**端口探测完成后**再读取 ARP 表：
 ARP 缓存依赖探测填充，先读会得到 MAC 恒为 `-`，使真实 BMC 被降级。
@@ -248,16 +260,16 @@ ARP 缓存依赖探测填充，先读会得到 MAC 恒为 `-`，使真实 BMC �
 
 ```powershell
 tools\win\nic_switch.bat
-tools\win\nic_switch.bat -Action Restore
+tools\win\nic_switch.bat --Action Restore
 ```
 
 | 参数 | 说明 |
 |------|------|
 | `-Action Set\|Restore` | `Set` 设固定 IP（默认）；`Restore` 按状态文件恢复原网卡配置 |
-| `-AdapterName <名称>` | 指定网卡（默认自动选「已插线」的网卡） |
+| `--AdapterName <名称>` | 指定网卡（默认自动选「已插线」的网卡） |
 | `-IP <地址>` | 固定 IP（默认 `192.168.1.100`） |
-| `-Prefix <位数>` | 前缀长度（默认 24） |
-| `-Gateway <地址>` | 网关（默认为空） |
+| `--Prefix <位数>` | 前缀长度（默认 24） |
+| `--Gateway <地址>` | 网关（默认为空） |
 
 需管理员权限。`Set` 时把原网卡名与配置记录到脚本目录下的 `nic_switch_state.txt`，`Restore` 依此还原。
 v1.49.22 起 `-Action Restore` 按状态文件记录的**网卡名**找回原网卡（原实现用当前探测到的网卡，插拔或改线后
@@ -272,27 +284,27 @@ tools\win\ipmi_power.bat <BMC-IP> cycle
 
 | 参数 | 说明 |
 |------|------|
-| `-BmcIP <IP>` | BMC 地址（必填） |
-| `-User <用户名>` | BMC 用户名（默认 `admin`） |
+| `--BmcIP <IP>` | BMC 地址（必填） |
+| `--User <用户名>` | BMC 用户名（默认 `admin`） |
 | `-Action status\|on\|off\|cycle` | 查询状态 / 开机 / 强制关机 / 重启（默认 `status`） |
 
 密码优先取环境变量 `IPMI_PASSWORD`，否则交互输入；经 `ipmitool -E` 读取，命令串不含密码。
 `off` / `cycle` 前需输入 `yes` 确认。依赖 PATH 中的 `ipmitool`（`winget install ipmitool` 或手动放置）。
-v1.49.22：`.bat` 支持省略 action（原空值 `-Action` 导致参数绑定失败，而头部文档写明可省）；
+v1.49.22：`.bat` 支持省略 action（原空值 `--Action` 导致参数绑定失败，而头部文档写明可省）；
 末行 `exit /b %RC%` 不再把失败吞成 0。
 
 ### `wol.ps1` — 远程唤醒
 
 ```powershell
 tools\win\wol.bat <MAC>
-tools\win\wol.ps1 -Mac <MAC> -Broadcast <网段广播地址>
+tools\win\wol.ps1 --Mac <MAC> --Broadcast <网段广播地址>
 ```
 
 | 参数 | 说明 |
 |------|------|
-| `-Mac <MAC>` | 目标 MAC（必填，12 位十六进制；带 `-` / `:` 分隔与连写两种写法均可，非十六进制字符会被剔除） |
-| `-Broadcast <地址>` | 广播地址（默认 `255.255.255.255`；跨网段唤醒可指定目标网段的广播地址） |
-| `-Port <端口>` | 唤醒端口（默认 9；部分设备用 7） |
+| `--Mac <MAC>` | 目标 MAC（必填，12 位十六进制；带 `-` / `:` 分隔与连写两种写法均可，非十六进制字符会被剔除） |
+| `--Broadcast <地址>` | 广播地址（默认 `255.255.255.255`；跨网段唤醒可指定目标网段的广播地址） |
+| `--Port <端口>` | 唤醒端口（默认 9；部分设备用 7） |
 
 发送魔术包（6 × `FF` + MAC × 16）。服务器网卡需在 BIOS / 网卡属性或 BMC 中开启 Wake-on-LAN；
 MAC 可用 `scan_ip.ps1` 获取。
@@ -305,19 +317,19 @@ MAC 可用 `scan_ip.ps1` 获取。
 
 ```powershell
 tools\win\dhcp_server.bat
-tools\win\dhcp_server.bat -Subnet 192.168.60 -LeaseHours 24
+tools\win\dhcp_server.bat --Subnet 192.168.60 --LeaseHours 24
 ```
 
 | 参数 | 说明 |
 |------|------|
-| `-Subnet <前三段>` | 网段（默认 `192.168.50`）；服务地址为 `<Subnet>.1`，地址池 `.100`–`.200` |
-| `-LeaseHours <小时>` | 租约时长（默认 12） |
-| `-Port <端口>` | 服务端口（默认 67） |
-| `-NoNIC` | 不修改本机网卡 IP |
-| `-TestMode` | 测试模式（跳过管理员检查） |
+| `--Subnet <前三段>` | 网段（默认 `192.168.50`）；服务地址为 `<Subnet>.1`，地址池 `.100`–`.200` |
+| `--LeaseHours <小时>` | 租约时长（默认 12） |
+| `--Port <端口>` | 服务端口（默认 67） |
+| `--NoNIC` | 不修改本机网卡 IP |
+| `--TestMode` | 测试模式（跳过管理员检查） |
 
 纯 PowerShell 实现的 DHCP 服务（零依赖），配合 Linux 侧 `net_dhcp.sh` 使用。需管理员权限（绑定 67 端口
-与修改网卡）；`-TestMode` 跳过管理员检查。
+与修改网卡）；`--TestMode` 跳过管理员检查。
 
 ### `cleanup.ps1` — 清理采集输出
 
@@ -328,7 +340,7 @@ tools\win\cleanup.bat -Force
 
 | 参数 | 说明 |
 |------|------|
-| `-Force` | 跳过确认 |
+| `--Force` | 跳过确认 |
 
 删除项目根下的 `output` 与 `logs`（先显示体积，再要求输入 `yes`）。Linux 对应 `tools/cleanup.sh`。
 
@@ -340,14 +352,14 @@ tools\win\cleanup.bat -Force
 
 ```powershell
 tools\win\Launch-DeepSeekHarness.bat
-tools\win\Launch-DeepSeekHarness.ps1 -Port 3080 -NoBrowser
+tools\win\Launch-DeepSeekHarness.ps1 --Port 3080 -NoBrowser
 ```
 
 | 参数 | 说明 |
 |------|------|
-| `-Port <端口>` | 监听端口（默认 3080） |
-| `-NoBrowser` | 不自动打开浏览器 |
-| `-DryRun` | 只打印将执行的命令 |
+| `--Port <端口>` | 监听端口（默认 3080） |
+| `--NoBrowser` | 不自动打开浏览器 |
+| `--DryRun` | 只打印将执行的命令 |
 
 从项目内 `workspace/`（已加入 `.gitignore`）启动，保证会话 JSONL 归档路径正确；目录不存在时自动创建。
 
