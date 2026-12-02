@@ -78,8 +78,10 @@ HwScope 远程采集（Windows / PowerShell）
   -OutDir <dir>             本地回拉目录（默认脚本同级的 output\）
 
 帮助:
-  --help                    显示本帮助（ps1 直跑用这个；-Help 亦可）
+  --help                    显示本帮助（推荐；-Help 亦可）
                             bat 侧另有便捷写法: -h / -Help / -? / 不带参数
+                            注意: 直接跑 ps1 时不要用 -h —— PowerShell 参数名大小写不敏感，
+                                  -h 会被当成 -H（缺参数报错），用 --help 或 -Help。
 
 示例:
   # 全自动：BMC 地址/账户自动探测，密码走环境变量
@@ -105,6 +107,17 @@ HwScope 远程采集（Windows / PowerShell）
 
 if ($Help) { Show-Usage; exit 0 }        # 显式要帮助 → 0
 if (-not $H) { Show-Usage; exit 1 }      # 没给目标机 → 打用法并返回 1
+
+# ─── v1.62.12：交互式调用 `.\ps1 --help` 时，PowerShell 会把 `--help` 当成**位置参数**
+#   绑给 $H（第一个参数），于是脚本以为目标是 "--help" 这台主机、直接开跑，最后
+#   scp 报 hostname contains invalid characters（实测就是这种情况）。-File 方式绑定不同，
+#   所以只有交互式才会踩到。这里兜住：$H 长得像开关就当帮助；格式不像目标机就报错退出。
+if ($H -match '^\s*(--?[A-Za-z?]{1,20}|/\?)\s*$') { Show-Usage; exit 0 }
+if (($H -notmatch '^[^@\s]+@[^@\s]+$') -and ($H -notmatch '^[A-Za-z0-9._-]+$')) {
+    Write-Host ("[ERROR] 目标格式不对: {0}（应为 user@host 或 host）" -f $H) -ForegroundColor Red
+    Show-Usage
+    exit 1
+}
 $ErrorActionPreference = "Stop"
 
 # ─── 依赖检查（Windows 自带） ───

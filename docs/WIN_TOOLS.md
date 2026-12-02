@@ -68,7 +68,7 @@ tools\win\remote_collect.bat -H root@<host> -BmcIp <BMC-IP> -HgxBmcIp <HGX-BMC-I
 | `-BmcIp <IP>` | 主机 BMC 地址（等价 Linux `--bmc-ip`；BMC 密码运行时提示） |
 | `-BmcUser <user>` | 主机 BMC 用户名（默认 `admin`；省略时远端从带内 `user list` 自动挑管理员账户，优先 `admin`/ID2）|
 | `-BmcPassword <pass>` | 主机 BMC 密码（**明文参数**，给了就不再交互提示）|
-| `--help` / `-h` / 无参数 | 打印完整用法并退出。正式写法 `--help`（ps1 直跑也认）；bat 侧另接受 `-h` / `-?` / 无参数（PowerShell 参数名大小写不敏感，`-h` 与 `-H` 冲突，故由 bat 拦截转成 `-Help`）|
+| `--help` / `-h` / 无参数 | 打印完整用法并退出。**正式写法 `--help`**；bat 侧另接受 `-h` / `-?` / 无参数。直接跑 ps1 时**不要用 `-h`**（PowerShell 参数名大小写不敏感，`-h` 撞 `-H` 会报缺参数）|
 | `-HgxBmcIp <IP>` | HGX 基板 BMC 地址（等价 `--hgx-bmc-ip`） |
 | `-HgxBmcUser <user>` | HGX 基板 BMC 用户名（默认 `admin`） |
 | `-HgxBmcPassword <pass>` | HGX 基板 BMC 密码（明文参数）|
