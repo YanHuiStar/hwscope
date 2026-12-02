@@ -97,7 +97,7 @@ bash test/report.sh logs/test/<SN>/       # 由压测日志生成报告
 - **BMC 密码通道**：root 目标机在本地提示输入后经 stdin 送远端 `read`（不落盘、不进命令行）；普通用户目标机由远端 `hwscope.sh` 自行提示（`-t` 已分配终端）。主机 BMC 与 HGX 基板 BMC 分别提示，仅按实际给出的 IP 读取对应变量。
 - **回拉语义**（v1.51.0）：一律清空重建 `output/remote_output/<机器ID>/`，与本地采集的 `rm -rf` 语义对齐。原因：报告端「按文件名找数据」的前提是「目录内文件同属一次采集」，保留旧文件会把旧批次数据当本次数据渲染，且从报告外观无法察觉；历史留存由 `logs/remote_logs/` 归档承担。
 - **完成信息**（v1.53.6）：打印本次采集目录、报告与归档包完整路径；v1.53.19 起按本轮实际写入的机器目录（`_REPLACED`）定位。原实现用 `find … hwscope_report.json | head -1` 取目录，多台并发采集时会印成另一台的 SN 与归档包。
-- **Windows 版**：`tools/win/remote_collect.ps1` 参数同名（`-BmcIp` / `-BmcUser` / `-HgxBmcIp` / `-HgxBmcUser`），见 [WIN_TOOLS.md](WIN_TOOLS.md)。
+- **Windows 版**：`tools/win/remote_collect.ps1` 参数同名（`-BmcIp` / `-BmcUser` / `-BmcPassword` / `-HgxBmcIp` / `-HgxBmcUser` / `-HgxBmcPassword`），见 [WIN_TOOLS.md](WIN_TOOLS.md)。
 
 `redfish_fw_list.sh` 分层取数：Dell / AMI 提供 `/UpdateService/FirmwareInventory` 集合（可枚举 BIOS / BMC / CPLD / PSU）；**NVIDIA DGX 该集合返回 404**，版本在 `/Managers/*` 的 `FirmwareVersion`（完整号，较 `ipmitool mc info` 更全）与 `/Systems/*` 的 `BiosVersion`。脚本按 FirmwareInventory → Managers → Systems → Chassis.Power 依次尝试，全部失败则输出空，报告端据此隐藏该行。
 

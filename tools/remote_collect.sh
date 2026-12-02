@@ -58,6 +58,8 @@ Options:
   --no-sudo          run as the current user instead of "sudo bash hwscope.sh"
   --bmc-ip <IP>      host BMC address (passed through to hwscope.sh)
   --bmc-user <user>  BMC user name (default admin)
+  --bmc-pass <pass>  BMC password as a plain argument (skips the prompt)
+  --hgx-bmc-pass <pass>  HGX baseboard BMC password (plain argument)
   --hgx-bmc-ip <IP>  HGX baseboard BMC address
   --install <1,2>    install dependencies on the target first (install_tool.sh -c <list> -y)
   --modules / --skip / --quiet / --serial ...   forwarded to hwscope.sh
@@ -78,6 +80,8 @@ ENEOF
     echo "  --no-sudo          目标机以当前用户直接执行（默认 sudo bash hwscope.sh）"
     echo "  --bmc-ip <IP>      目标机 BMC 地址（透传 hwscope.sh；不给则不采带外）"
     echo "  --bmc-user <user>  BMC 用户名（默认 admin）"
+    echo "  --bmc-pass <pass>  BMC 密码（明文参数，跳过交互提示）"
+    echo "  --hgx-bmc-pass <pass>  HGX 基板 BMC 密码（明文参数）"
     echo "  --hgx-bmc-ip <IP>  HGX 基板 BMC 地址"
     echo "  --hgx-bmc-user <user>  HGX 基板 BMC 用户名"
     echo "  --install <1,2,...> 推送后先远端安装依赖（install_tool -c/-y 非交互）再采集——冷启动装基础环境"
@@ -103,6 +107,11 @@ HOST=""; SUDO="sudo"; LOCAL_OUT=""; INSTALL_ITEMS=""; SSH_OPTS="-o ConnectTimeou
 # v1.54.38（审查 L1）：此行原先在参数解析**之前**执行，${HOST} 恒为空，
 #   实际清理的是字面量 /tmp/ssh_hwscope_mux_，注释所称"只删本目标"从未生效。
 #   移到 -H 解析之后（见下方 PARSE_DONE 处），解析前不做任何删除。
+# v1.62.7：单引号安全转义（BMC 密码明文透传到远端 argv 时用）——
+#   密码里可能带空格/特殊字符，拼进 `bash hwscope.sh <args>` 时必须保护；
+#   做法是标准写法：' → '\'' ，整体再套单引号。
+_shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
 while [ $# -gt 0 ]; do
     case "$1" in
         -H) HOST="$2"; shift 2 ;;
@@ -112,6 +121,14 @@ while [ $# -gt 0 ]; do
         # v1.53.45：BMC 参数显式识别（记住值以便提示输密码，同时仍拼进 HWARGS 透传）
         --bmc-ip)      [ -n "${2:-}" ] || { echo -e "\033[0;31m[ERROR] --bmc-ip 需要 IP\033[0m"; exit 1; }
                        BMC_IP_ARG="$2"; HWARGS="${HWARGS:-} --bmc-ip $2"; shift 2 ;;
+        # v1.62.7：BMC 密码**明文透传**（与 hwscope.sh --bmc-pass 对应；官方 ipmitool -P 也不隐藏）
+        #   给了密码就不再交互提示；密码只进远端 argv，不进日志/报告（hwscope.sh 内部仍用 IPMI_PASSWORD）。
+        --bmc-pass|--bmc-password)
+                       [ -n "${2:-}" ] || { echo -e "\033[0;31m[ERROR] --bmc-pass 需要密码\033[0m"; exit 1; }
+                       BMC_PASS_ARG="$2"; HWARGS="${HWARGS:-} --bmc-pass $(_shq "$2")"; shift 2 ;;
+        --hgx-bmc-pass|--hgx-bmc-password)
+                       [ -n "${2:-}" ] || { echo -e "\033[0;31m[ERROR] --hgx-bmc-pass 需要密码\033[0m"; exit 1; }
+                       HGX_BMC_PASS_ARG="$2"; HWARGS="${HWARGS:-} --hgx-bmc-pass $(_shq "$2")"; shift 2 ;;
         --bmc-user)    [ -n "${2:-}" ] || { echo -e "\033[0;31m[ERROR] --bmc-user 需要用户名\033[0m"; exit 1; }
                        HWARGS="${HWARGS:-} --bmc-user $2"; shift 2 ;;
         --hgx-bmc-ip)  [ -n "${2:-}" ] || { echo -e "\033[0;31m[ERROR] --hgx-bmc-ip 需要 IP\033[0m"; exit 1; }
@@ -191,23 +208,21 @@ fi
 #   root 目标机（免 sudo，无 -t）→ 本地提示输入，经 stdin 递到远端 read；
 #   普通用户目标机（有 -t，tty 已分配）→ 不传，让远端的 hwscope.sh 自己提示
 if [ -z "$SUDO" ] && { [ -n "${BMC_IP_ARG:-}" ] || [ -n "${HGX_BMC_IP_ARG:-}" ]; }; then
-    # v1.54.0：两个 BMC 分别提示（基板 BMC 与主机 BMC 密码可能不同，尤其改过默认密码的现场），
-    #   并按「给了哪个 IP 就 read 哪个变量」构造远端命令 —— 旧实现无条件 read BMC_PASS，
-    #   只给 --hgx-bmc-ip 时密码进了用不上的变量，HGX 带外采集静默失败。
     _bmc_pw=""; _hgx_pw=""
-    if [ -n "${BMC_IP_ARG:-}" ]; then
+    # v1.62.7：密码已由 --bmc-pass 明文给出 → 不再交互；只对**未给密码**的 BMC 提示
+    if [ -n "${BMC_IP_ARG:-}" ] && [ -z "${BMC_PASS_ARG:-}" ]; then
         printf '主机 BMC 密码（%s）: ' "$BMC_IP_ARG"
         IFS= read -rs _bmc_pw || true
         printf '\n'
     fi
-    if [ -n "${HGX_BMC_IP_ARG:-}" ]; then
+    if [ -n "${HGX_BMC_IP_ARG:-}" ] && [ -z "${HGX_BMC_PASS_ARG:-}" ]; then
         printf 'HGX 基板 BMC 密码（%s）: ' "$HGX_BMC_IP_ARG"
         IFS= read -rs _hgx_pw || true
         printf '\n'
     fi
     _reads=""; _vars=""
-    [ -n "${BMC_IP_ARG:-}" ]     && { _reads="${_reads}read -r BMC_PASS || true; ";         _vars="${_vars}BMC_PASS "; }
-    [ -n "${HGX_BMC_IP_ARG:-}" ] && { _reads="${_reads}read -r HGX_BMC_PASS || true; ";     _vars="${_vars}HGX_BMC_PASS "; }
+    [ -n "${BMC_IP_ARG:-}" ]     && [ -z "${BMC_PASS_ARG:-}" ]     && { _reads="${_reads}read -r BMC_PASS || true; ";     _vars="${_vars}BMC_PASS "; }
+    [ -n "${HGX_BMC_IP_ARG:-}" ] && [ -z "${HGX_BMC_PASS_ARG:-}" ] && { _reads="${_reads}read -r HGX_BMC_PASS || true; ";     _vars="${_vars}HGX_BMC_PASS "; }
     if [ -n "$_reads" ]; then
         # 密码只经管道进入远端进程环境，不落盘、不进 ps/日志。
         # 用 printf '%s\n' 逐个喂（不用 printf "$var" —— 密码里的 % 与 \ 会被当格式符解析）

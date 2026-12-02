@@ -21,6 +21,7 @@
 | `--test-dir <目录>` | 关联压测目录（`logs/test/<SN>/`），报告生成「压测归档」章节 |
 | `--sim [N]` | 模拟模式：每模块等待 N 秒（默认 5），用于流程演练 |
 | `--bmc-ip <BMC-IP>` / `--bmc-user <用户名>` | BMC 地址与用户名（用户名默认 `admin`）|
+| `--bmc-pass <密码>` | BMC 密码（**明文参数**；不给则运行时交互输入）|
 | `--hgx-bmc-ip <BMC-IP>` / `--hgx-bmc-user <用户名>` | HGX 基板 BMC 地址与用户名 |
 | `--bmc-auto` / `--no-bmc-auto` | 带内自动探测 BMC 地址的开关（默认开启）。探测顺序为通道 1–11，通道 1 有地址即用；**无 BMC 硬件的平台自动跳过且不提示输入**（平台固有形态，BMC 相关项按 N/A 处理，不计入数据不足）。若探测到地址但未提供密码，本次只采带内，并在 BMC / 电源模块的跳过说明中写明该地址，便于后续补采 |
 | `-h [en\|zh]` / `--help [en\|zh]` | 显示帮助，可直接指定语言（默认 `en`；`-h zh` 看中文） |
@@ -128,6 +129,10 @@ bash modules/04_gpu.sh /path/output           # 单模块（调试）
 | USB 网卡 / USB 设备 | 跳过 `ethtool -m` 与 `lspci -s`（无光模块、BDF 不是 PCI 地址）；USB 类设备在链路统计中单列「外设」|
 | 假 WARN 豁免（v1.53.37）| `psu_present`（服务器 PSU 走 BMC，无 `/sys/class/power_supply`）、`ipmi_lan2`（BMC 只暴露 1 个 LAN 通道）、`ipmi_fru_all`（末段 FRU 读不到但其余 13 段正常）按**内容级**豁免，不计 WARN；BMC 整体不可达仍照常记 WARN |
 | 功耗读数 | `16_power` 复用 `10_psu` 已取到的 `psu/ipmi_dcmi_power.log`，避免同一份报告出现两个不同的 DCMI 瞬时值；文件无效时才自行查询 |
+> **BMC 密码的传递规矩（v1.62.7）**：可用 `--bmc-pass` / `-BmcPassword` **明文参数**传入（与官方 `ipmitool -P` 一致，现场批量采集免交互）；
+> 密码**不得进入任何日志 / 报告 / 归档**——采集命令内部仍用 `export IPMI_PASSWORD` + `ipmitool -E`；不给参数时照旧运行时交互输入。
+> 采集完成后可自检：`grep -r '<密码>' output/<SN>/` 应为空。
+
 | 带外 BMC（v1.53.45，v1.54.3 修复）| `--bmc-ip` / `--bmc-user` / `--hgx-bmc-ip` / `--hgx-bmc-user` 指定后，`12_bmc` 在带内（KCS）之外再执行一组 `ipmitool -E -H <BMC_IP> -U <user> -I lanplus`，结果落 `bmc/remote_bmc_*.log`。BMC 密码由 `hwscope.sh` 在采集前交互输入（`/dev/tty`；显式指定地址时取 `BMC_PASS_TIMEOUT`，默认 300 秒），不落盘、不进 `ps` 与日志；远程采集时由本地提示经 stdin 送远端 |
 | BMC 地址自动探测（v1.54.5，v1.54.6 明确默认通道）| 未给 `--bmc-ip` 时用带内（KCS）读 `ipmitool lan print`：**默认通道 1**（IPMI 规范中第一个 LAN 通道，多数厂商的共享/专用口在此），通道 1 有有效地址即采用；仅当通道 1 为空（`0.0.0.0` / `169.254.x`）才继续按 2→11 查找，取第一个有效 IPv4，并打印命中的通道号（实测存在通道 1 为 `0.0.0.0`、通道 7 为 `169.254.x`、管理口在通道 8 的机型）；多通道均有地址时全部列出。探测不到则提示手输 IP（`BMC_IP_PROMPT_TIMEOUT`，默认 20 秒，超时自动跳过带外），无人值守场景不会卡住。`--no-bmc-auto` 关闭探测；自动探测场景的密码等待期为 `BMC_PASS_TIMEOUT_AUTO`（默认 20 秒），空输入表示明确跳过带外且不计 WARN |
 | 父进程参数必须 export | 模块在独立 bash 子进程执行，只拿到位置参数（输出目录）。`hwscope.sh` 中解析出的参数若不 export 就不会进入子进程，而模块会 `source conf/hwscope.conf`（其中写 `BMC_IP="${BMC_IP:-}"` 一类），变量随即被置空。v1.54.3 的缺陷即属此类：给了 `--bmc-ip` 仍只采带内。新增「父进程解析、子进程使用」的变量时，须加入 `hwscope.sh` 的 export 组 |
@@ -139,6 +144,7 @@ BMC 提供带内无法获取的信息：PSU 实时功率与在位、风扇转速
 ```bash
 sudo bash hwscope.sh --bmc-ip <BMC-IP>                        # 单个 BMC（用户名默认 admin）
 sudo bash hwscope.sh --bmc-ip <BMC-IP> --bmc-user root        # 自定义用户名
+sudo bash hwscope.sh --bmc-ip <BMC-IP> --bmc-user admin --bmc-pass '<密码>'   # 密码走参数，免交互
 sudo bash hwscope.sh --bmc-ip <BMC-IP> --hgx-bmc-ip <HGX-BMC-IP>   # HGX 双 BMC（整机 + 基板）
 ```
 

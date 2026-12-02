@@ -143,6 +143,7 @@ bash tools/remote_collect.sh -H root@<host>
 bash tools/remote_collect.sh -H root@<host> --modules gpu,cpu -o ./out
 bash tools/remote_collect.sh -H root@<host> --install 1,2
 bash tools/remote_collect.sh -H root@<host> --bmc-ip <BMC-IP> --bmc-user <user>
+bash tools/remote_collect.sh -H root@<host> --bmc-ip <BMC-IP> --bmc-user admin --bmc-pass 'xxx'   # 密码走参数，免交互
 ```
 
 | 参数 | 说明 |
@@ -153,6 +154,8 @@ bash tools/remote_collect.sh -H root@<host> --bmc-ip <BMC-IP> --bmc-user <user>
 | `--install <1,2,...>` | 推送后先远端非交互安装依赖（`install_tool.sh -c <列表> -y`）再采集；安装失败则中止，不再采集 |
 | `--bmc-ip <IP>` | 目标机 BMC 地址（透传 `hwscope.sh`；不给则不采带外） |
 | `--bmc-user <user>` | BMC 用户名（默认 `admin`） |
+| `--bmc-pass <pass>` | BMC 密码**明文参数**（给了就不再交互提示；官方 `ipmitool -P` 同样不隐藏）|
+| `--hgx-bmc-pass <pass>` | HGX 基板 BMC 密码（明文参数）|
 | `--hgx-bmc-ip <IP>` | HGX 基板 BMC 地址 |
 | `--hgx-bmc-user <user>` | HGX 基板 BMC 用户名 |
 | `--interactive` | 保留兼容（默认已为交互式密码，无需该参数） |

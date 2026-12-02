@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.62.6 (2026-10)
+# Version : 1.62.7 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -85,7 +85,7 @@ MODULE_SWITCH[nvsm]="${MODULE_NVSM:-1}"; MODULE_SWITCH[dcgm]="${MODULE_DCGM:-1}"
 MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_POWER:-1}"
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.62.6"
+HWSCOPE_VERSION="v1.62.7"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -117,8 +117,10 @@ usage() {
         echo "  --bmc-ip <IP>                   BMC 地址（不给则从带内自动探测；密码交互输入，不落盘）"
         echo "  --bmc-auto / --no-bmc-auto      自动探测开关（默认开：带内读通道 1–11，通道 1 优先）"
         echo "  --bmc-user <user>               BMC 用户名（默认 admin）"
+        echo "  --bmc-pass <pass>               BMC 密码（明文参数；不给则交互输入）"
         echo "  --hgx-bmc-ip <IP>               HGX 基板 BMC 地址"
         echo "  --hgx-bmc-user <user>           HGX 基板 BMC 用户名（默认 admin）"
+        echo "  --hgx-bmc-pass <pass>           HGX 基板 BMC 密码（明文参数）"
         echo "  --lang en|zh                    本次运行的语言（默认 en；等同 '-h zh' 的持久形式）"
         echo "  -q, --quiet                     静默模式（仅输出异常）"
         echo "  -h, --help [en|zh]              显示此帮助（默认英文；'-h zh' 看中文）"
@@ -137,6 +139,7 @@ usage() {
         echo "  sudo bash $0 --modules gpu,storage        # 只采 GPU+存储"
         echo "  sudo bash $0 --no-bmc-auto                # 只采带内（KCS），不探测、不采带外"
         echo "  sudo bash $0 --bmc-ip 10.0.0.1            # 显式指定 BMC（会提示输入密码）"
+        echo "  sudo bash $0 --bmc-ip 10.0.0.1 --bmc-user admin --bmc-pass 'xxx'   # 密码走参数（明文）"
         echo "  sudo bash $0 --bmc-ip 10.0.0.1 --hgx-bmc-ip 10.0.0.2   # HGX 双 BMC"
         return 0
     fi
@@ -160,8 +163,10 @@ usage() {
     echo "  --bmc-ip <IP>                   BMC address (auto-detected in-band when omitted)"
     echo "  --bmc-auto / --no-bmc-auto      toggle in-band BMC address detection (default on)"
     echo "  --bmc-user <user>               BMC user name (default admin)"
+    echo "  --bmc-pass <pass>               BMC password (plain argument; prompted when omitted)"
     echo "  --hgx-bmc-ip <IP>               HGX baseboard BMC address"
     echo "  --hgx-bmc-user <user>           HGX baseboard BMC user name (default admin)"
+    echo "  --hgx-bmc-pass <pass>           HGX baseboard BMC password (plain argument)"
     echo "  --lang en|zh                    session-wide language (default en; same as '-h zh' but persistent)"
     echo "  -q, --quiet                     quiet mode (warnings and errors only)"
     echo "  -h, --help [en|zh]              show this help (default English; '-h zh' for Chinese)"
@@ -200,6 +205,7 @@ usage() {
     echo "  sudo bash $0 --modules gpu,storage        # only GPU and storage"
     echo "  sudo bash $0 --no-bmc-auto                # in-band only, no out-of-band"
     echo "  sudo bash $0 --bmc-ip 10.0.0.1            # explicit BMC (password prompted)"
+    echo "  sudo bash $0 --bmc-ip 10.0.0.1 --bmc-user admin --bmc-pass 'xxx'   # password as argument"
     echo "  sudo bash $0 --bmc-ip 10.0.0.1 --hgx-bmc-ip 10.0.0.2   # two BMCs (host + HGX)"
     echo ""
     echo "Language: help and banner default to English (HWSCOPE_LANG=en); set --lang zh or"
@@ -234,6 +240,16 @@ while [[ $# -gt 0 ]]; do
         --bmc-user)        [ -n "${2:-}" ] || { echo -e "${RED}错误: --bmc-user 需要用户名${NC}"; exit 1; }; BMC_USER="$2"; shift 2 ;;
         --hgx-bmc-ip)      [ -n "${2:-}" ] || { echo -e "${RED}错误: --hgx-bmc-ip 需要 HGX 基板 BMC 地址${NC}"; exit 1; }; HGX_BMC_IP="$2"; shift 2 ;;
         --hgx-bmc-user)    [ -n "${2:-}" ] || { echo -e "${RED}错误: --hgx-bmc-user 需要用户名${NC}"; exit 1; }; HGX_BMC_USER="$2"; shift 2 ;;
+        # v1.62.7：BMC 密码支持**命令行明文传入**（跟随参数，与 ipmitool -P 的官方用法一致）——
+        #   现场批量采集/远程调用时不必再交互输入。规矩（见 AGENTS.md 安全约定·BMC 特例）：
+        #   密码可以出现在命令行参数里，但**禁止进入任何日志/报告/归档**；
+        #   采集命令内部仍通过 IPMI_PASSWORD 环境变量传递，不出现在 ps / 日志 header。
+        --bmc-pass|--bmc-password)
+                           [ -n "${2:-}" ] || { echo -e "${RED}错误: --bmc-pass 需要密码${NC}"; exit 1; }
+                           BMC_PASS="$2"; export BMC_PASS; shift 2 ;;
+        --hgx-bmc-pass|--hgx-bmc-password)
+                           [ -n "${2:-}" ] || { echo -e "${RED}错误: --hgx-bmc-pass 需要密码${NC}"; exit 1; }
+                           HGX_BMC_PASS="$2"; export HGX_BMC_PASS; shift 2 ;;
         -q|--quiet) QUIET=1; shift ;;
         # v1.57.1：`-h zh` / `--help zh` / `--help=zh` 直接指定帮助语言（默认英文）
         -h|--help)  hw_set_lang "${2:-}"; usage; exit 0 ;;

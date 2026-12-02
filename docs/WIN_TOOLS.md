@@ -67,8 +67,10 @@ tools\win\remote_collect.bat -H root@<host> -BmcIp <BMC-IP> -HgxBmcIp <HGX-BMC-I
 | `-InstallItems <1,2,...>` | 推送后先远端非交互安装依赖（`install_tool.sh -c <列表> -y`）再采集（v1.42.1，等价 Linux `--install`） |
 | `-BmcIp <IP>` | 主机 BMC 地址（等价 Linux `--bmc-ip`；BMC 密码运行时提示） |
 | `-BmcUser <user>` | 主机 BMC 用户名（默认 `admin`） |
+| `-BmcPassword <pass>` | 主机 BMC 密码（**明文参数**，给了就不再交互提示）|
 | `-HgxBmcIp <IP>` | HGX 基板 BMC 地址（等价 `--hgx-bmc-ip`） |
 | `-HgxBmcUser <user>` | HGX 基板 BMC 用户名（默认 `admin`） |
+| `-HgxBmcPassword <pass>` | HGX 基板 BMC 密码（明文参数）|
 | `-VerifyBmc` | 采集前预校验 BMC 密码（**默认关闭**，v1.54.23 改为可选） |
 
 #### 输出位置

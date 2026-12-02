@@ -26,6 +26,11 @@ param(
     [string]$BmcUser = "admin",
     [string]$HgxBmcIp = "",
     [string]$HgxBmcUser = "admin",
+    # v1.62.7：BMC 密码支持**明文参数**（-BmcPassword / -HgxBmcPassword）——跟随命令行透传给远端
+    #   hwscope.sh，不再交互输入；与官方 ipmitool -P 的用法一致。密码只进远端 argv，
+    #   不进日志/报告（采集命令内部仍用 IPMI_PASSWORD 环境变量）。
+    [string]$BmcPassword = "",
+    [string]$HgxBmcPassword = "",
     # v1.54.23：BMC 密码预校验改为**可选**（默认关闭）。原因：ipmitool 对「密码错」和
     #   「这条校验连接本身失败 / BMC 暂时没空会话」报同一句，默认开着会连报三次假告警，
     #   反而让人以为密码错了。需要前置校验时加 -VerifyBmc。
@@ -146,6 +151,14 @@ function ConvertFrom-SecureStringPlain {
     $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Sec)
     try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+}
+
+function ConvertTo-ShQuoted {
+    # v1.62.7：把 BMC 密码安全嵌进远端 shell 命令行——用 POSIX 单引号包裹，
+    #   内部单引号按 ''' 转义（密码含空格/@/# 等特殊字符时不会被远端 shell 拆开）。
+    param([string]$Text)
+    if ($null -eq $Text) { return "''" }
+    return "'" + ($Text -replace "'", "'''") + "'"
 }
 
 function Invoke-Native {
@@ -294,10 +307,14 @@ try {
     if ($Modules) { $hwArgs = " --modules $Modules" }
     # v1.54.4：BMC 参数透传（与 Linux 版同形）。密码不在此处，运行时提示后经 stdin 送远端。
     if ($BmcIp)    { $hwArgs += " --bmc-ip $BmcIp --bmc-user $BmcUser" }
+    if ($BmcPassword)     { $hwArgs += " --bmc-pass " + (ConvertTo-ShQuoted $BmcPassword) }
+    if ($HgxBmcPassword)  { $hwArgs += " --hgx-bmc-pass " + (ConvertTo-ShQuoted $HgxBmcPassword) }
     if ($HgxBmcIp) { $hwArgs += " --hgx-bmc-ip $HgxBmcIp --hgx-bmc-user $HgxBmcUser" }
     # 需要本地喂 BMC 密码的条件：给了 BMC IP 且远端不需要 tty（root / -NoSudo）。
     #   单次认证模式把项目 tar 灌进 stdin，无法再用 stdin 送密码 → 此时改走三步模式。
-    $NeedBmcPipe = ((($BmcIp) -or ($HgxBmcIp)) -and (-not $Sudo))
+    # v1.62.7：密码已由参数明文给出时，不需要 stdin 管道（远端直接从 argv 取）
+    $PwGiven = ((($BmcIp) -and ($BmcPassword)) -or (($HgxBmcIp) -and ($HgxBmcPassword)))
+    $NeedBmcPipe = ((($BmcIp) -or ($HgxBmcIp)) -and (-not $Sudo) -and (-not $PwGiven))
     if ($NeedBmcPipe) {
         Write-Host "[INFO] 检测到 BMC 参数：本次改用三步模式（单次认证模式的 stdin 被项目包占用，无法同时传 BMC 密码）" -ForegroundColor Gray
     }
