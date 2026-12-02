@@ -402,6 +402,14 @@ _rc_content_known_benign() {
     if grep -qE "Unknown USB bridge|Please specify device type with the -d option" "$_lf" 2>/dev/null; then
         return 0
     fi
+    # 用例⑦-2（v1.62.14 审查）：USB 桥接盘在 `-d sat` 下仍可能失败，smartctl 的原文案是
+    #   `A mandatory SMART command failed: exiting.` + **同一段里的**
+    #   `If this is a USB connected device, look at the various --device=TYPE variants`。
+    #   两个条件必须同时满足才豁免——单看 "mandatory SMART command failed" 会放过
+    #   真正不应答的盘（那是故障，必须报 WARN）。
+    if grep -qi "mandatory SMART command failed" "$_lf" 2>/dev/null        && grep -qi "USB connected device" "$_lf" 2>/dev/null; then
+        return 0
+    fi
     # ── 用例⑧（v1.62.5）：`mlxfwmanager --query` 部分设备查询失败但整体数据可取 ──
     #   实测 B300：输出里 9 个设备全有 Device Type/PSID/Versions，末尾仍有一行
     #   `-E- Failed to query /dev/mst/mt4129_pciconf0 device … ICMD bad parameter given`（个别 CX-7 设备路径失效）

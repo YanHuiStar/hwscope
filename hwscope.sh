@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.62.13 (2026-10)
+# Version : 1.62.14 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -85,7 +85,7 @@ MODULE_SWITCH[nvsm]="${MODULE_NVSM:-1}"; MODULE_SWITCH[dcgm]="${MODULE_DCGM:-1}"
 MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_POWER:-1}"
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.62.13"
+HWSCOPE_VERSION="v1.62.14"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -246,10 +246,10 @@ while [[ $# -gt 0 ]]; do
         #   采集命令内部仍通过 IPMI_PASSWORD 环境变量传递，不出现在 ps / 日志 header。
         --bmc-pass|--bmc-password)
                            [ -n "${2:-}" ] || { echo -e "${RED}错误: --bmc-pass 需要密码${NC}"; exit 1; }
-                           BMC_PASS="$2"; export BMC_PASS; shift 2 ;;
+                           BMC_PASS="$2"; BMC_PASS_EXPLICIT=1; export BMC_PASS; shift 2 ;;
         --hgx-bmc-pass|--hgx-bmc-password)
                            [ -n "${2:-}" ] || { echo -e "${RED}错误: --hgx-bmc-pass 需要密码${NC}"; exit 1; }
-                           HGX_BMC_PASS="$2"; export HGX_BMC_PASS; shift 2 ;;
+                           HGX_BMC_PASS="$2"; HGX_BMC_PASS_EXPLICIT=1; export HGX_BMC_PASS; shift 2 ;;
         -q|--quiet) QUIET=1; shift ;;
         # v1.57.1：`-h zh` / `--help zh` / `--help=zh` 直接指定帮助语言（默认英文）
         -h|--help)  hw_set_lang "${2:-}"; usage; exit 0 ;;
@@ -275,8 +275,13 @@ done
 #   把带外采完**"。把密码放环境变量比放命令行更安全（不进 argv / ps），配合自动探测即可完全无人值守：
 #     HWSCOPE_BMC_PASSWORD='***' sudo -E bash hwscope.sh
 #     （注意 sudo 需 -E 才传递环境变量）
-[ -z "${BMC_PASS:-}" ] && [ -n "${HWSCOPE_BMC_PASSWORD:-}" ] && { BMC_PASS="$HWSCOPE_BMC_PASSWORD"; export BMC_PASS; }
-[ -z "${HGX_BMC_PASS:-}" ] && [ -n "${HWSCOPE_HGX_BMC_PASSWORD:-}" ] && { HGX_BMC_PASS="$HWSCOPE_HGX_BMC_PASSWORD"; export HGX_BMC_PASS; }
+# 环境变量是"本次运行覆盖"语义：只要没显式给 --bmc-pass，就用它（优先于 conf 里的 BMC_PASS）
+if [ "${BMC_PASS_EXPLICIT:-0}" -eq 0 ] 2>/dev/null && [ -n "${HWSCOPE_BMC_PASSWORD:-}" ]; then
+    BMC_PASS="$HWSCOPE_BMC_PASSWORD"; export BMC_PASS
+fi
+if [ "${HGX_BMC_PASS_EXPLICIT:-0}" -eq 0 ] 2>/dev/null && [ -n "${HWSCOPE_HGX_BMC_PASSWORD:-}" ]; then
+    HGX_BMC_PASS="$HWSCOPE_HGX_BMC_PASSWORD"; export HGX_BMC_PASS
+fi
 
 # ─── 校验 --modules/--skip 模块名是否有效 ───
 validate_module_names() {
@@ -525,7 +530,8 @@ if [ -z "${BMC_IP:-}" ] && [ "${BMC_AUTO:-1}" -eq 1 ] 2>/dev/null && check_cmd i
         #   （实测 B300/AMI BMC 通道 1 上 ID2=admin、ID3=Administrator 都可用 → 取 ID2），
         #   其次 ID 升序第一个可用账户；通道 8 上 ID3 的 IPMI Msg=false 不会被选中。
         # 仅在用户**没有显式给 --bmc-user** 时生效（BMC_USER_EXPLICIT=1 不覆盖）。
-        if [ "${BMC_USER_EXPLICIT:-0}" -eq 0 ] 2>/dev/null; then
+        # 只覆盖「默认 admin」：conf 里自定义过用户名（如 root/ADMIN）时尊重配置，不擅自替换
+        if [ "${BMC_USER_EXPLICIT:-0}" -eq 0 ] 2>/dev/null && [ "${BMC_USER:-admin}" = "admin" ]; then
             _bu=$(timeout "${IPMI_TIMEOUT_FAST:-30}" ipmitool user list "${BMC_AUTO_CHANNEL}" 2>/dev/null \
                   | awk 'NR > 1 && NF >= 6 && $5 == "true" && $6 == "ADMINISTRATOR" && $2 != "" {
                              r = ($2 == "admin") ? 0 : (tolower($2) == "administrator" ? 1 : 2)

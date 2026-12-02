@@ -110,7 +110,7 @@ HOST=""; SUDO="sudo"; LOCAL_OUT=""; INSTALL_ITEMS=""; SSH_OPTS="-o ConnectTimeou
 # v1.62.7：单引号安全转义（BMC 密码明文透传到远端 argv 时用）——
 #   密码里可能带空格/特殊字符，拼进 `bash hwscope.sh <args>` 时必须保护；
 #   做法是标准写法：' → '\'' ，整体再套单引号。
-_shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+_shq() { local _s="$1"; printf "'%s'" "${_s//\'/\'\\\'\'}"; }
 
 while [ $# -gt 0 ]; do
     case "$1" in

@@ -384,8 +384,12 @@ gen_md() {
 | 机箱 SN | ${CHASSIS_SN:-N/A} |
 $(if [ -n "$FABRIC_SW" ] && [ "$GPU_COUNT" -eq 0 ]; then echo "| PCIe Fabric Switch | ${FABRIC_SW}（模组互联通道，NVIDIA HGX 或 AMD OAM 通用） |"; fi)
 $(# v1.62.5：来源与缺失口径统一放表下注释——单元格里只留值（客户不该在主表里读采集实现细节）
-if [ -n "${BMC_PRODUCT_PN:-}" ] || [ -n "${BMC_BOARD_PN:-}" ]; then
-    echo "> 注：主板 P/N 与整机 P/N 取自 BMC FRU（Board / Product Part Number），可直接对照采购单。$(if [ -z "${BMC_PRODUCT_PN:-}" ]; then echo '本平台 FRU 未提供 Product Part Number，故整机 P/N 为 N/A（部分厂商不填该字段）。'; fi)"
+if [ -n "${BMC_PRODUCT_PN:-}" ] || [ -n "${BMC_BOARD_PN:-}" ] || [ "${BMC_PN_PLACEHOLDER:-0}" = "1" ]; then
+    if [ "${BMC_PN_PLACEHOLDER:-0}" = "1" ] && [ -z "${BMC_PRODUCT_PN:-}${BMC_BOARD_PN:-}" ]; then
+        echo "> 注：本机 BMC FRU 中的部件号为**占位值**（如全 0 / 123456789AB 之类，BIOS 未填），故显示 N/A；如需权威 P/N 请查厂商配置单或机器标签。"
+    else
+        echo "> 注：主板 P/N 与整机 P/N 取自 BMC FRU（Board / Product Part Number），可直接对照采购单。$(if [ -z "${BMC_PRODUCT_PN:-}" ]; then echo '本平台 FRU 未提供 Product Part Number，故整机 P/N 为 N/A（部分厂商不填该字段）。'; fi)"
+    fi
     echo ""
 fi)
 ## PCIe 拓扑与链路

@@ -102,7 +102,13 @@ run_storage() {
                               echo "# 已跳过 smartctl -d scsi（该调用必然 exit=4，属设备形态而非故障）"; } \
                                 > "${dir}/smart_${dev_short}_scsi.log"
                         fi
-                        smart_jobs+=("smartctl -a -d sat '$dev' 2>/dev/null | grep --line-buffered -iE 'Temperature|Reallocated|Pending|Offline|Current|Read Error|Write Error|Spin_Up|Hours|Power_Cycle|SAS|Wear|SMART overall'" "${dir}/smart_${dev_short}_health.log")
+                        # v1.62.14（审查）：健康摘要同样按传输类型选 `-d` —— 原实现无条件用 `-d sat`，
+                        #   内置 SAS 盘 / 部分 SATA 走 SAT 会失败 → 摘要为空（主日志仍有数据，但摘要缺失）。
+                        if [ "$_dt" = "usb" ]; then
+                            smart_jobs+=("smartctl -a -d sat '$dev' 2>/dev/null | grep --line-buffered -iE 'Temperature|Reallocated|Pending|Offline|Current|Read Error|Write Error|Spin_Up|Hours|Power_Cycle|SAS|Wear|SMART overall'" "${dir}/smart_${dev_short}_health.log")
+                        else
+                            smart_jobs+=("smartctl -a '$dev' 2>/dev/null | grep --line-buffered -iE 'Temperature|Reallocated|Pending|Offline|Current|Read Error|Write Error|Spin_Up|Hours|Power_Cycle|SAS|Wear|SMART overall'" "${dir}/smart_${dev_short}_health.log")
+                        fi
                         ;;
                     hd*|vd*)
                         smart_jobs+=("smartctl -a '$dev' 2>&1" "${dir}/smart_${dev_short}.log")

@@ -306,6 +306,25 @@ if [ -s "${ipmi_fru_summary}" ]; then
         function sh(s) { gsub(/'\''/, "", s); gsub(/[ \t]+$/, "", s); return "\047" s "\047" }
     ' "${ipmi_fru_summary}" 2>/dev/null)"
 fi
+# v1.62.14（审查）：占位 P/N 清洗——实测某 B200 整机 FRU 里 Board Part Number = `123456789AB`、
+#   Product Part Number = `000000000001`（BIOS 未填，写的是示例/顺序值）。原实现会把它们当真实
+#   部件号展示，客户拿去对采购单必然对不上。判据：全 0、或明显顺序串（123456789…），或长度<4。
+for _pnv in BMC_BOARD_PN BMC_PRODUCT_PN; do
+    eval "_cur=\${$_pnv:-}"
+    [ -n "$_cur" ] || continue
+    _bad=0
+    case "$_cur" in
+        0*|123456789*|0123456789*) _bad=1 ;;
+        ?|??|???) [ "${#_cur}" -lt 4 ] && _bad=1 ;;
+    esac
+    printf '%s' "$_cur" | grep -qE '^0+$' && _bad=1
+    if [ "$_bad" -eq 1 ]; then
+        eval "$_pnv=\"\""
+        BMC_PN_PLACEHOLDER=1
+    fi
+done
+unset _pnv _cur _bad
+
 # v1.54.50：与主板型号同样规范化——FRU Product Name 亦可能带多余空格
 #   （实测 Supermicro 写成 "AS -4124GO-NART"），BMC 段因此与主板段显示不一致
 BMC_FW=$(extract "Firmware Revision" "${ipmi_mc}")

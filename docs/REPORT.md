@@ -142,7 +142,9 @@ Markdown 报告的章节顺序如下（`##` 级标题即 HTML 卡片与侧栏目
 | 主板段 | **主板 SN**（规范化）、**主板 P/N**、**整机 P/N** | 主板 SN：dmidecode baseboard（Dell 复合串取 FRU Board Serial）；P/N：BMC FRU `Board Part Number` / `Product Part Number` | 整机 P/N 只在 FRU 的 Product 段且该段 `Product Serial == 系统 SN` 时采用（防止把电源型号当整机 P/N）；主板 P/N 先按 dmidecode 主板型号匹配 FRU，匹配不到退到「唯一不像子板的板卡」，仍无则 N/A——宁缺勿错 |
 | 存储段 | 寿命回捞链 | `smart_*.log` | `Available Spare` → `100 - Percentage Used` → `Wear_Leveling_Count / Media_Wearout_Indicator` 归一化值；USB 桥接盘采集端改走 `smartctl -d sat`，0B 虚拟介质直接跳过 |
 | NVSwitch 段 | 无数据也出段 | — | 无 nvswitch/可达性数据时输出「本次未采集到 NVSwitch 信息 + 常见原因」，不再整段消失 |
-| JSON | `motherboard.board_pn` / `board_sn_fru` / `product_pn`；`network.nics[].pn_vpd` / `sn_vpd` / `ec_vpd`；`gpu.ecc_ce_max_aggregate` / `ecc_ce_max_card` / `ecc_ce_level` | 同上 | 供程序消费，报告端隐藏列不影响 JSON 完整性 |
+| JSON | `motherboard.board_serial`（**已规范化**，与 MD 一致）/ `board_serial_raw`（dmidecode 原始复合串）/ `board_pn` / `board_sn_fru` / `product_pn`；`network.nics[].pn_vpd` / `sn_vpd` / `ec_vpd`；`gpu.ecc_ce_max_aggregate` / `ecc_ce_max_card` / `ecc_ce_level` | 同上 | 供程序消费；`board_serial` 与报告口径统一，原始串保留在 `*_raw` 便于追溯 |
+| 主板段 | 占位 P/N 清洗 | BMC FRU | FRU 里出现全 0 / `123456789AB` 这类占位串（BIOS 未填）时显示 N/A，并在表下注明「部件号为占位值」，避免客户拿占位号对采购单 |
+| 存储采集 | 健康摘要按传输类型选 `-d` | `lsblk TRAN` | USB 桥接盘用 `-d sat`；内置 SAS/SATA 保持裸 `smartctl -a`（初版无条件 `-d sat` 会让 SAS 盘摘要为空）|
 
 > 报告主表只放**值**，采集口径与缺失原因一律写在表下注释里（客户不应在主表里读实现细节）。
 
