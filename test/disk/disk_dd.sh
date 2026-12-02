@@ -1,5 +1,19 @@
 #!/bin/bash
 # =============================================================================
+#EN: disk_dd.sh — sequential read throughput (dd)
+#EN:
+#EN: Reads the raw device with dd to measure sequential throughput. Data-disk only: the
+#EN: target device is chosen interactively unless given as an argument.
+#EN:
+#EN: Usage:
+#EN:   bash test/disk/disk_dd.sh             # interactive device selection
+#EN:   bash test/disk/disk_dd.sh /dev/nvme1n1
+#EN:
+#EN: Output: logs/test/<timestamp>/ (plus the report chapter via test/report.sh)
+#EN: -h, --help [en|zh]  this help (default English; `-h zh` for Chinese)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # disk_dd.sh — 顺序读取吞吐（dd）
 # test/disk/disk_dd.sh
 # 用法: bash test/disk/disk_dd.sh            # 交互选盘

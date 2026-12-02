@@ -1,5 +1,22 @@
 #!/bin/bash
 # =============================================================================
+#EN: gpu module — multi-vendor GPU inventory, ECC, NVLink, topology (adapter framework)
+#EN:
+#EN: Normally executed by hwscope.sh; it can also run standalone for a single
+#EN: component re-collection (one log file per command, written under <dir>/gpu/).
+#EN:
+#EN: Usage:
+#EN:   bash modules/04_gpu.sh <output-dir>      # collect into <output-dir>/gpu/
+#EN:   bash modules/04_gpu.sh -h [zh]           # this help
+#EN:
+#EN: Notes:
+#EN:   - Read-only: no hardware state is changed.
+#EN:   - Missing tools are reported as [SKIP], the module still finishes.
+#EN:   - Declares its output files through write_manifest so the report generator
+#EN:     stays decoupled from file names.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # 模块: 04_gpu.sh — GPU 信息采集（v1.47.0 适配器框架）
 # 输出目录: <OUTPUT_DIR>/gpu/
 # 统一检测接口：detect_gpu_vendors 识别 → 按 GPU_PLATFORM 分发到 modules/gpu/adapter_<vendor>.sh
@@ -15,6 +32,8 @@ MODULE_NAME="GPU"
 # 导致后续模块拼接出 modules/modules/05_xxx.sh 全部报"模块脚本不存在"（01-03 用 $0 无害，05+ 全挂）
 MODULE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}" )" && pwd)"
 source "${MODULE_DIR}/../lib/common.sh" 2>/dev/null || true
+# 统一帮助（默认英文；`-h zh` 切中文）
+parse_help "$@"
 # v1.48.17：并行子进程模式（hwscope.sh 用独立 bash 执行模块，不继承主脚本函数）——
 # detect_gpu_vendors 在 lib/platform.sh，须显式 source（WSL 无 lspci 时 nvidia-smi 兜底依赖它）
 source "${MODULE_DIR}/../lib/platform.sh" 2>/dev/null || true

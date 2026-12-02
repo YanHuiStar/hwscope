@@ -1,5 +1,19 @@
 #!/bin/bash
 # =============================================================================
+#EN: test_all.sh — menu / aggregator for the stress tests in test/
+#EN:
+#EN: Purely an entry point: shows a menu (or runs everything with --all) and dispatches to the
+#EN: per-component scripts under test/. Results are written to logs/test/<SN>/.
+#EN:
+#EN: Usage:
+#EN:   bash test/test_all.sh            # interactive menu
+#EN:   bash test/test_all.sh --all
+#EN:
+#EN: Output: logs/test/<timestamp>/ (plus the report chapter via test/report.sh)
+#EN: -h, --help [en|zh]  this help (default English; `-h zh` for Chinese)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # HwScope — 硬件测试聚合入口（test_all.sh）
 # test/test_all.sh
 # 用法: bash test/test_all.sh           # 分类菜单选择
@@ -9,6 +23,10 @@
 #       单脚本可独立执行（如 bash test/cpu/cpu_stress_ng.sh 60）
 # 日志: 各单脚本落盘 logs/test/<SN>/（稳定按机器累积，文件名带时间戳）
 # =============================================================================
+
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+HELP_LIB="$(cd "$(dirname "$0")/.." && pwd)/lib/help.sh"
+if [ -f "$HELP_LIB" ]; then . "$HELP_LIB"; fi
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
@@ -35,9 +53,7 @@ TOOLS=(
 
 # ─── 帮助 ───
 case "${1:-}" in
-    -h|--help)
-        sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
-        exit 0 ;;
+    -h|--help|--help=*|-help) parse_help "$@" ;;
 esac
 
 # ─── --all：全部顺序执行（v1.45.3 会话共享：所有子测试落同一 logs/test/<SN>/ 目录（v1.45.5 稳定机器目录），

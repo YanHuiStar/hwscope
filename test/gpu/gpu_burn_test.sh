@@ -1,5 +1,18 @@
 #!/bin/bash
 # =============================================================================
+#EN: gpu_burn_test.sh — long-duration GPU load test (wilicc/gpu-burn)
+#EN:
+#EN: Drives all GPUs at full load for the given duration; the standard burn-in for new cards.
+#EN: Watch temperature, clocks and ECC counters while it runs.
+#EN:
+#EN: Usage:
+#EN:   bash test/gpu/gpu_burn_test.sh [seconds]  # default 1800 (30 min)
+#EN:
+#EN: Output: logs/test/<timestamp>/ (plus the report chapter via test/report.sh)
+#EN: -h, --help [en|zh]  this help (default English; `-h zh` for Chinese)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # gpu_burn_test.sh — GPU 长时满载压测（gpu-burn，官方 wilicc/gpu-burn）
 # test/gpu/gpu_burn_test.sh
 # 用法: bash test/gpu/gpu_burn_test.sh [时长秒]      # 默认 1800（30 分钟）

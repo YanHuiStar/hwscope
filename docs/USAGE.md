@@ -94,6 +94,8 @@ bash modules/04_gpu.sh /path/output           # 单模块（调试）
 
 ### 模块总览（17 个，与 `modules/*.sh` 逐项对应）
 
+> 每个模块也可单独执行（`bash modules/07_network.sh <输出目录>`），并支持 `-h` / `-h zh` 查看说明。
+
 | 编号 | 模块 | 采集内容 | 主要工具 | conf 开关 |
 |------|------|----------|----------|-----------|
 | 01 | motherboard | 主板 / BIOS / 机箱 | dmidecode | `MODULE_MB` |

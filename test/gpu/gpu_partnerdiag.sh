@@ -1,5 +1,18 @@
 #!/bin/bash
 # =============================================================================
+#EN: gpu_partnerdiag.sh — NVIDIA factory diagnostics (partnerdiag)
+#EN:
+#EN: Runs NVIDIA's partner diagnostic package; the result is the vendor-recognised record for
+#EN: a new card.
+#EN:
+#EN: Usage:
+#EN:   bash test/gpu/gpu_partnerdiag.sh
+#EN:
+#EN: Output: logs/test/<timestamp>/ (plus the report chapter via test/report.sh)
+#EN: -h, --help [en|zh]  this help (default English; `-h zh` for Chinese)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # gpu_partnerdiag.sh — NVIDIA 出厂诊断（partnerdiag）
 # test/gpu/gpu_partnerdiag.sh
 # 用法: bash test/gpu/gpu_partnerdiag.sh

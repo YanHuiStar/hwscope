@@ -1,5 +1,22 @@
 #!/bin/bash
 # =============================================================================
+#EN: nvsm module — NVIDIA NVSM subsystem data (MGX platforms only)
+#EN:
+#EN: Normally executed by hwscope.sh; it can also run standalone for a single
+#EN: component re-collection (one log file per command, written under <dir>/nvsm/).
+#EN:
+#EN: Usage:
+#EN:   bash modules/13_nvsm.sh <output-dir>      # collect into <output-dir>/nvsm/
+#EN:   bash modules/13_nvsm.sh -h [zh]           # this help
+#EN:
+#EN: Notes:
+#EN:   - Read-only: no hardware state is changed.
+#EN:   - Missing tools are reported as [SKIP], the module still finishes.
+#EN:   - Declares its output files through write_manifest so the report generator
+#EN:     stays decoupled from file names.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # 模块: 13_nvsm.sh — NVSM (NVIDIA System Management) 信息采集
 # 输出目录: <OUTPUT_DIR>/nvsm/
 # 说明：仅 NVIDIA MGX 认证整机（DGX OS / MGX 出厂镜像）预装，无 NVSM 则静默跳过。
@@ -11,6 +28,8 @@
 MODULE_NAME="NVSM"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "${SCRIPT_DIR}/../lib/common.sh" 2>/dev/null || true
+# 统一帮助（默认英文；`-h zh` 切中文）
+parse_help "$@"
 
 run_nvsm() {
     local output_dir="$1"

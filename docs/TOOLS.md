@@ -1,5 +1,10 @@
 # 配套工具（Linux / WSL）
 
+> **帮助与语言（全项目统一）**：每个面向用户的脚本都支持 `-h` / `--help`，**默认英文**（防非 UTF-8 终端乱码）；
+> 中文用 `-h zh`、`--help=zh` 或 `HWSCOPE_LANG=zh`。帮助文本写在脚本头部注释里（英文块以 `#EN: ` 开头），
+> 由 `lib/help.sh` 的 `parse_help` 统一分发——脚本里不再各写 `usage()`。
+
+
 > [← 返回 README](../README.md) · Windows 运维机工具见 [WIN_TOOLS.md](WIN_TOOLS.md) · 压测参数见 [USAGE.md](USAGE.md)
 >
 > 本文件是工具**索引**：逐脚本的参数、判据与实现要点见 [tools/README.md](../tools/README.md)、

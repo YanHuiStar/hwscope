@@ -1,5 +1,22 @@
 #!/bin/bash
 # =============================================================================
+#EN: firmware module — firmware versions and compliance against conf/fw_required.txt
+#EN:
+#EN: Normally executed by hwscope.sh; it can also run standalone for a single
+#EN: component re-collection (one log file per command, written under <dir>/firmware/).
+#EN:
+#EN: Usage:
+#EN:   bash modules/15_firmware.sh <output-dir>      # collect into <output-dir>/firmware/
+#EN:   bash modules/15_firmware.sh -h [zh]           # this help
+#EN:
+#EN: Notes:
+#EN:   - Read-only: no hardware state is changed.
+#EN:   - Missing tools are reported as [SKIP], the module still finishes.
+#EN:   - Declares its output files through write_manifest so the report generator
+#EN:     stays decoupled from file names.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # 模块: 15_firmware.sh — 固件合规模块
 # 输出目录: <OUTPUT_DIR>/firmware/
 # 功能: 采集固件清单并判定合规——厂商无关：BIOS（SMBIOS Type 0）/ BMC / GPU VBIOS
@@ -13,6 +30,8 @@
 MODULE_NAME="Firmware"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "${SCRIPT_DIR}/../lib/common.sh" 2>/dev/null || true
+# 统一帮助（默认英文；`-h zh` 切中文）
+parse_help "$@"
 
 # ─── 版本比较：$1=当前 $2=基线 → 输出 -1(落后) 0(相等) 1(较新) 2(无法比较) ───
 # 规则：逐段比较（. - 空格 / 分隔），段内纯数字按数值、纯十六进制按 hex、混合按字典序

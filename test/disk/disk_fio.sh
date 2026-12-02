@@ -1,5 +1,18 @@
 #!/bin/bash
 # =============================================================================
+#EN: disk_fio.sh — random/sequential IOPS and latency (fio)
+#EN:
+#EN: Runs fio profiles for IOPS and latency; the standard data-disk performance check.
+#EN:
+#EN: Usage:
+#EN:   bash test/disk/disk_fio.sh            # interactive device selection
+#EN:   bash test/disk/disk_fio.sh /dev/nvme1n1
+#EN:
+#EN: Output: logs/test/<timestamp>/ (plus the report chapter via test/report.sh)
+#EN: -h, --help [en|zh]  this help (default English; `-h zh` for Chinese)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # disk_fio.sh — 随机/顺序 IOPS 与延迟（fio）
 # test/disk/disk_fio.sh
 # 用法: bash test/disk/disk_fio.sh            # 交互选盘

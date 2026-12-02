@@ -1,5 +1,18 @@
 #!/bin/bash
 # =============================================================================
+#EN: gpu_nvbandwidth.sh — GPU bandwidth benchmark (nvbandwidth)
+#EN:
+#EN: Measures device-to-device, host-to-device and P2P bandwidth with nvbandwidth; covers the
+#EN: same ground as bandwidthTest plus latency, but not burn-in or ECC.
+#EN:
+#EN: Usage:
+#EN:   bash test/gpu/gpu_nvbandwidth.sh
+#EN:
+#EN: Output: logs/test/<timestamp>/ (plus the report chapter via test/report.sh)
+#EN: -h, --help [en|zh]  this help (default English; `-h zh` for Chinese)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # gpu_nvbandwidth.sh — GPU 带宽基准（nvbandwidth）
 # test/gpu/gpu_nvbandwidth.sh
 # 用法: bash test/gpu/gpu_nvbandwidth.sh

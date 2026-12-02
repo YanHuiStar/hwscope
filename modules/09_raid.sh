@@ -1,5 +1,22 @@
 #!/bin/bash
 # =============================================================================
+#EN: raid module — RAID controllers, virtual drives and HBA passthrough
+#EN:
+#EN: Normally executed by hwscope.sh; it can also run standalone for a single
+#EN: component re-collection (one log file per command, written under <dir>/raid/).
+#EN:
+#EN: Usage:
+#EN:   bash modules/09_raid.sh <output-dir>      # collect into <output-dir>/raid/
+#EN:   bash modules/09_raid.sh -h [zh]           # this help
+#EN:
+#EN: Notes:
+#EN:   - Read-only: no hardware state is changed.
+#EN:   - Missing tools are reported as [SKIP], the module still finishes.
+#EN:   - Declares its output files through write_manifest so the report generator
+#EN:     stays decoupled from file names.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # 模块: 09_raid.sh — RAID/HBA 卡控制器信息采集
 # 输出目录: <OUTPUT_DIR>/raid/
 #
@@ -14,6 +31,8 @@
 MODULE_NAME="RAID-HBA"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "${SCRIPT_DIR}/../lib/common.sh" 2>/dev/null || true
+# 统一帮助（默认英文；`-h zh` 切中文）
+parse_help "$@"
 
 run_raid() {
     local output_dir="$1"

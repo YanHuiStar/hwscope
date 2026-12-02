@@ -1,5 +1,18 @@
 #!/bin/bash
 # =============================================================================
+#EN: gpu_bandwidth.sh — GPU bandwidth test (bandwidthTest per GPU + P2P)
+#EN:
+#EN: Runs the CUDA bandwidthTest for every GPU and the P2P matrix, so per-card and inter-card
+#EN: bandwidth can be compared across machines.
+#EN:
+#EN: Usage:
+#EN:   bash test/gpu/gpu_bandwidth.sh
+#EN:
+#EN: Output: logs/test/<timestamp>/ (plus the report chapter via test/report.sh)
+#EN: -h, --help [en|zh]  this help (default English; `-h zh` for Chinese)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # gpu_bandwidth.sh — GPU 带宽测试（bandwidthTest 逐卡+P2P）
 # test/gpu/gpu_bandwidth.sh
 # 用法: bash test/gpu/gpu_bandwidth.sh

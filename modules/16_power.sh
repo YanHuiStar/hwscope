@@ -1,5 +1,22 @@
 #!/bin/bash
 # =============================================================================
+#EN: power module — power readings (DCMI/Redfish/RAPL) and energy ledger
+#EN:
+#EN: Normally executed by hwscope.sh; it can also run standalone for a single
+#EN: component re-collection (one log file per command, written under <dir>/power/).
+#EN:
+#EN: Usage:
+#EN:   bash modules/16_power.sh <output-dir>      # collect into <output-dir>/power/
+#EN:   bash modules/16_power.sh -h [zh]           # this help
+#EN:
+#EN: Notes:
+#EN:   - Read-only: no hardware state is changed.
+#EN:   - Missing tools are reported as [SKIP], the module still finishes.
+#EN:   - Declares its output files through write_manifest so the report generator
+#EN:     stays decoupled from file names.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # 模块: 16_power.sh — 能耗台账模块
 # 输出目录: <OUTPUT_DIR>/power/
 # 功能: 采集 BMC 功耗计累计读数（IPMI SDR Energy / DCMI / Redfish Power），
@@ -12,6 +29,8 @@
 MODULE_NAME="Power"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "${SCRIPT_DIR}/../lib/common.sh" 2>/dev/null || true
+# 统一帮助（默认英文；`-h zh` 切中文）
+parse_help "$@"
 
 run_power() {
     local output_dir="$1"

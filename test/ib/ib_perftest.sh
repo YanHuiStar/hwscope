@@ -1,5 +1,18 @@
 #!/bin/bash
 # =============================================================================
+#EN: ib_perftest.sh — IB data-path throughput test (perftest)
+#EN:
+#EN: Discovers IB devices automatically and runs ib_write_bw / ib_read_bw pair by pair to
+#EN: validate the data path (loopback or switch-connected).
+#EN:
+#EN: Usage:
+#EN:   sudo bash test/ib/ib_perftest.sh
+#EN:
+#EN: Output: logs/test/<timestamp>/ (plus the report chapter via test/report.sh)
+#EN: -h, --help [en|zh]  this help (default English; `-h zh` for Chinese)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # HwScope — IB 数据面打流测试（perftest）
 # test/ib/ib_perftest.sh（v1.41.3 起按组件分目录；早期注释写 test/ib_test.sh）
 # 用法: sudo bash test/ib/ib_perftest.sh

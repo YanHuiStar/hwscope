@@ -1,5 +1,22 @@
 #!/bin/bash
 # =============================================================================
+#EN: pcie module — PCIe topology, negotiated speed/width, IOMMU and NUMA mapping
+#EN:
+#EN: Normally executed by hwscope.sh; it can also run standalone for a single
+#EN: component re-collection (one log file per command, written under <dir>/pcie/).
+#EN:
+#EN: Usage:
+#EN:   bash modules/06_pcie.sh <output-dir>      # collect into <output-dir>/pcie/
+#EN:   bash modules/06_pcie.sh -h [zh]           # this help
+#EN:
+#EN: Notes:
+#EN:   - Read-only: no hardware state is changed.
+#EN:   - Missing tools are reported as [SKIP], the module still finishes.
+#EN:   - Declares its output files through write_manifest so the report generator
+#EN:     stays decoupled from file names.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # 模块: 06_pcie.sh — PCIe 拓扑/速率信息采集
 # 输出目录: <OUTPUT_DIR>/pcie/
 # =============================================================================
@@ -7,6 +24,8 @@
 MODULE_NAME="PCIe"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "${SCRIPT_DIR}/../lib/common.sh" 2>/dev/null || true
+# 统一帮助（默认英文；`-h zh` 切中文）
+parse_help "$@"
 
 run_pcie() {
     local output_dir="$1"

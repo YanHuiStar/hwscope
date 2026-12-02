@@ -1,5 +1,18 @@
 #!/bin/bash
 # =============================================================================
+#EN: cpu_sysbench.sh — CPU benchmark (sysbench)
+#EN:
+#EN: Measures CPU throughput with sysbench so machines in a batch can be compared on the
+#EN: same scale.
+#EN:
+#EN: Usage:
+#EN:   bash test/cpu/cpu_sysbench.sh [seconds]   # default 30
+#EN:
+#EN: Output: logs/test/<timestamp>/ (plus the report chapter via test/report.sh)
+#EN: -h, --help [en|zh]  this help (default English; `-h zh` for Chinese)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # cpu_sysbench.sh — CPU 性能基准（sysbench）
 # test/cpu/cpu_sysbench.sh
 # 用法: bash test/cpu/cpu_sysbench.sh [时长秒]    # 默认 30

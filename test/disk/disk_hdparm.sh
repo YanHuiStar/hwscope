@@ -1,5 +1,18 @@
 #!/bin/bash
 # =============================================================================
+#EN: disk_hdparm.sh — cached/on-disk read speed (hdparm)
+#EN:
+#EN: Quick read-speed check with hdparm (cached and direct).
+#EN:
+#EN: Usage:
+#EN:   bash test/disk/disk_hdparm.sh         # interactive device selection
+#EN:   bash test/disk/disk_hdparm.sh /dev/nvme1n1
+#EN:
+#EN: Output: logs/test/<timestamp>/ (plus the report chapter via test/report.sh)
+#EN: -h, --help [en|zh]  this help (default English; `-h zh` for Chinese)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # disk_hdparm.sh — 缓存/盘面读取速度（hdparm）
 # test/disk/disk_hdparm.sh
 # 用法: bash test/disk/disk_hdparm.sh            # 交互选盘
