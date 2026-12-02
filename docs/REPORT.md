@@ -150,6 +150,7 @@ Markdown 报告的章节顺序如下（`##` 级标题即 HTML 卡片与侧栏目
 | 电源·编号与功耗 | 明细编号与传感器归一后逐颗对齐 | SMBIOS Type 39（0 基 PSU0..N）↔ BMC（1 基 PSU1..N+1）↔ 传感器 | 不归一会出现「多一行 + 首颗恒 —」；对齐逻辑见 `report/lib/psu_power_align.awk`、`psu_sensor_map.awk` |
 | 电源·注解级别 | 说明来源用「注：」；真实缺数据才用 ⚠️ | `PSU_PLATFORM_NOTE_LEVEL=info` | 「型号/SN 取自 FRU、容量取自 SMBIOS」属口径说明，标成警告会让人以为电源异常 |
 | 主板段 | **机箱 P/N**、机箱 SN（FRU Chassis 区） | BMC FRU `Chassis Part Number / Serial` | 与 dmidecode 的机箱 SN 交叉：不一致时并排显示（`机箱 SN | X（FRU: Y）`）；部分平台（如 Dell）FRU 不提供 Chassis 区 → N/A |
+| BMC 段 | FRU **摘要回退** | `bmc/ipmi_fru_all.log` → `ipmi_fru.log` → `ipmi_fru_summary.log` | 旧采集常出现「全量 fru 日志超时为空、摘要成功」：此时整机/主板/机箱字段仍从摘要取，「FRU 完整性」标 `ℹ️ 仅摘要可用`（不计数据不足）；判空按**是否有非注释内容**，不看文件字节数 |
 | BMC 段 | **FRU 设备** 一行 | `ipmi_fru_all.log` 的 `FRU Device Description` 段 | 逐设备可读性：`N 个设备全部可读` / `N 个设备，其中异常: GPU_MB_FRU(ID 193,内容为空)`；判定口径与「FRU 完整性」一致（可读/内容为空/读不出/设备未装）|
 | JSON | `bmc.chassis_pn` / `chassis_sn_fru` / `chassis_type` / `fru_devices[]{id,name,status}` | 同上 | FRU 的 ID 因厂商而异（Dell 0/1-6/9/17、华硕 0/2/3/6-8/12/16/88-90/192/193/224-233），报告不硬编码 ID，按段名+字段名解析 |
 | 存储采集 | 健康摘要按传输类型选 `-d` | `lsblk TRAN` | USB 桥接盘用 `-d sat`；内置 SAS/SATA 保持裸 `smartctl -a`（初版无条件 `-d sat` 会让 SAS 盘摘要为空）|
@@ -675,6 +676,7 @@ logs/remote_logs/                           # 远程采集归档（独立）
 | v1.62.6 | 主板 SN / 主板 P/N / 整机 P/N 改为**按 FRU 段**解析（整机 P/N 需 Product Serial 与系统 SN 一致；主板 P/N 需与 dmidecode 主板型号匹配），避免取到电源/背板的 PN；主表只留值，口径移到表下注释 |
 | v1.62.19 | FRU 机箱区进报告（机箱 P/N、机箱 SN 并与 dmidecode 交叉）；JSON 增 `bmc.chassis_*` 与 `bmc.fru_devices[]`（逐设备可读性）；`ipmitool fru print` 并入共享快照，一次采集只执行一次 |
 | v1.62.20 | 主板段按「整机/主板/机箱/固件」重排并加机箱类型；CPU 明细最大频率在 SMBIOS 值不可信时回落 `lscpu`（标 `*`）；电源编号 0 基/1 基归一 + 逐颗功耗对齐；MST 提示按实测状态分级（`ℹ️`/`⚠️`）|
+| v1.62.23 | FRU 读取增加摘要回退（全量日志为空时用 `ipmi_fru_summary.log`，机箱 P/N、主板/整机字段不再丢）；判空改为「有非注释内容」而非文件大小 |
 
 ## 附录 B 验证状态
 

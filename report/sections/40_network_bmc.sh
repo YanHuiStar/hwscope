@@ -332,8 +332,18 @@ unset _pnv _cur _bad
 #   从未展示——客户在 BMC 页面能看到机箱部分编号，报告里却没有。
 BMC_CHASSIS_PN=""; BMC_CHASSIS_SN=""; BMC_CHASSIS_TYPE=""
 FRU_DEVICES=""
+# v1.62.23：判空必须看**是否有非注释内容**——旧采集里空日志仍有 366 字节命令头（`-s` 判为"非空"），
+#   导致回退条件恒不成立（实测机箱 P/N 明明在摘要里，报告却是 N/A）。
+_fru_has_content() { grep -qvE '^[[:space:]]*(#|$)' "$1" 2>/dev/null; }
 _fru_full="${BMC_DIR}/ipmi_fru_all.log"
-[ -s "$_fru_full" ] || _fru_full="${BMC_DIR}/ipmi_fru.log"
+_fru_has_content "$_fru_full" || _fru_full="${BMC_DIR}/ipmi_fru.log"
+# v1.62.23：全量与 fru.log 都空时回退摘要——旧采集（<v1.62.19）里常见「全量超时为空、
+#   摘要（只查 Product/Board/Chassis）成功」，实测某机 all/fru 各 0 行、摘要 25 行有整机/主板/机箱
+#   全部字段，报告却判「未取到 FRU 数据」。摘要没有逐设备块（FRU 设备清单仍为空，如实标注）。
+if ! _fru_has_content "$_fru_full"; then
+    _fru_sum="${BMC_DIR}/ipmi_fru_summary.log"
+    _fru_has_content "$_fru_sum" && grep -qE "^[[:space:]]*(Product|Board|Chassis)" "$_fru_sum" 2>/dev/null && _fru_full="$_fru_sum"
+fi
 if [ -s "$_fru_full" ]; then
     BMC_CHASSIS_PN=$(grep -v '^#' "$_fru_full" 2>/dev/null | grep -m1 'Chassis Part'   | cut -d: -f2- | xargs 2>/dev/null)
     BMC_CHASSIS_SN=$(grep -v '^#' "$_fru_full" 2>/dev/null | grep -m1 'Chassis Serial' | cut -d: -f2- | xargs 2>/dev/null)
@@ -549,7 +559,15 @@ FRU_BAD_N=0
 FRU_BAD_LIST=""
 FRU_FAIL_REASON=""
 _fru_log="${BMC_DIR}/ipmi_fru.log"
-[ -s "$_fru_log" ] || _fru_log="${BMC_DIR}/ipmi_fru_all.log"
+_fru_has_content "$_fru_log" || _fru_log="${BMC_DIR}/ipmi_fru_all.log"
+# v1.62.23：同上——两块全量都空时退回摘要，至少能取整机/主板/机箱字段
+if ! _fru_has_content "$_fru_log" || ! grep -q "FRU Device Description" "$_fru_log" 2>/dev/null; then
+    _fru_sum2="${BMC_DIR}/ipmi_fru_summary.log"
+    if [ -s "$_fru_sum2" ] && grep -qE "^[[:space:]]*(Product|Board|Chassis)" "$_fru_sum2" 2>/dev/null; then
+        _fru_log="$_fru_sum2"
+        FRU_SUMMARY_ONLY=1   # 只有摘要（无逐设备块）→ 字段可用，但 FRU 设备清单与逐块完整性不可判
+    fi
+fi
 # v1.62.1：FRU 取不到时**给出原因**——旧实现只写「未取到 FRU 数据」，运维无法判断是
 #   超时（BMC 慢）、权限、还是 ipmitool 缺失。实测一台机器 ipmi_fru.log 里
 #   `# --- exit code: 124, [ 30.01s ] ---`（超时），报告却是干巴巴一句「未取到」。

@@ -404,7 +404,11 @@ gen_acceptance() {
     #    并对该 FRU 只输出 `Unknown FRU header version 0x00`（块内无任何 SN/PN 字段）。
     #    这不影响开机与计算（FRU 只是资产信息），但前面板故障灯会亮、客户会追问，
     #    且交付后无法从 BMC 追溯该板 SN/PN —— 故判 WARN 并要求交付前处理。
-    if [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then
+    if [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null && [ "${FRU_SUMMARY_ONLY:-0}" = "1" ]; then
+        # v1.62.23：旧采集的全量 fru 日志超时为空、但摘要（整机/主板/机箱字段）有数据 ——
+        #   此时字段可用、仅缺逐设备块，不该判「数据不足」，如实给提示。
+        add_item "FRU 完整性" "INFO" "仅取到 FRU 摘要（整机/主板/机箱字段可用）；无逐设备块，逐块完整性不可判（旧采集的全量 fru 日志为空）"
+    elif [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then
         if [ "${BMC_LOG_EXISTS:-0}" -eq 1 ] && [ "${BMC_PRESENT:-0}" -eq 0 ]; then
             # 与「整机温度正常」「OS-BMC 口径一致」同口径：平台无 BMC 属固有形态，不计入数据不足
             add_item "FRU 完整性" "N/A" "平台无 BMC（IPMI 全部不可用），无 FRU 可读" 1
