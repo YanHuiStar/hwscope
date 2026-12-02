@@ -218,74 +218,12 @@ ipmi_snapshot_derive() {   # $1=源快照 $2=目标文件 $3=grep 模式（-iE�
 }
 
 
-# ─── 脚本帮助（统一 -h/--help：打印脚本头部注释块） ───
-# 提取 $0 的注释头（跳过 shebang 与 ==== 装饰线），作为帮助文本；调用后 exit 0
-# ─── 帮助/提示语言（v1.57.0）──────────────────────────────────────────────
-#   默认 **英文**（en）：非 UTF-8 终端（Windows cmd/PowerShell 默认代码页、Linux C locale、
-#   跳板机审计终端）显示中文会乱码，帮助文本是给人的第一手信息，故默认用纯 ASCII 英文。
-#   需要中文：`HWSCOPE_LANG=zh bash hwscope.sh --help` 或 `bash hwscope.sh --lang zh --help`。
-hw_lang() {
-    local l="${HWSCOPE_LANG:-en}"
-    case "$l" in
-        zh*|ZH*|cn*|CN*|chinese*|Chinese*) printf 'zh' ;;
-        *)                                 printf 'en' ;;
-    esac
-}
-show_script_help() {
-    # 默认英文：优先打印脚本头注释里的英文块（以 `#EN: ` 标注，见各脚本头部）；
-    # 未标注英文块的脚本回退为原中文头注释（保证 --help 永不空白）。
-    if [ "$(hw_lang)" = "en" ]; then
-        local _en
-        _en=$(awk '/^#EN: /{sub(/^#EN: /,""); print}' "$0")
-        if [ -n "$_en" ]; then
-            printf '%s\n' "$_en"
-            echo ""
-            exit 0
-        fi
-    fi
-    # v1.60.1：修 `-h` 把「文件第 2 行的注释」当用法打印（nic_tool / cable_map / bmc_pass_smoke 实测
-    #   只输出 `# shellcheck disable=SC2010 ...` 一行就结束）。根因：旧 awk 见到任意 `#` 行就把 seen 置 1，
-    #   于是紧随其后的 `# ====` 开分隔线被当成**结束**分隔线 → 立刻 exit。
-    #   现改为「只有见到 `# ====` 开分隔线才开始收集」，并跳过 `# shellcheck` 指令；
-    #   对**没有** `# ====` 块的脚本回退为「打印开头连续注释」，保证 --help 永不空白。
-    awk '
-        /^#!/ { next }
-        /^#EN: / { next }
-        /^# *shellcheck/ { next }
-        /^# ====+$/ { if (started) { printed = 1; exit } started = 1; next }
-        started && /^#/ { sub(/^# ?/, ""); print; n++; next }
-        started { exit }
-        /^#/ { blk[++m] = $0; next }
-        { exit }
-        END {
-            if (!printed && n == 0 && m > 0) {
-                for (i = 1; i <= m; i++) { l = blk[i]; sub(/^# ?/, "", l); print l }
-            }
-        }
-    ' "$0"
-    echo ""
-    exit 0
-}
-# 语言归一：把 zh/cn/chinese/en/english 写进 HWSCOPE_LANG（空值不改动）
-hw_set_lang() {
-    case "${1:-}" in
-        zh|ZH|Zh|cn|CN|Cn|chinese|Chinese) HWSCOPE_LANG=zh; export HWSCOPE_LANG ;;
-        en|EN|En|english|English)          HWSCOPE_LANG=en; export HWSCOPE_LANG ;;
-    esac
-}
-# 统一帮助入口：脚本 source common.sh 后调用 `parse_help "$@"` 即可获得 -h/--help 支持
-#   v1.57.1：支持 `-h zh` / `--help zh` / `--help=zh` —— 直接在选择帮助时指定语言，
-#   比先 `--lang zh` 再 `--help` 少一个参数（用户口径：帮助语言应挂在帮助参数上）。
-parse_help() {
-    case "${1:-}" in
-        -h|--help|-help)
-            hw_set_lang "${2:-}"
-            show_script_help ;;
-        --help=*)
-            hw_set_lang "${1#*=}"
-            show_script_help ;;
-    esac
-}
+# ─── 帮助 / 语言（实现在 lib/help.sh，供 tools/ 与 modules/ 共用同一份）───
+#   默认**英文**（非 UTF-8 终端显示中文会乱码）；中文用 `-h zh` / `--help=zh` /
+#   或 `HWSCOPE_LANG=zh`。脚本参数解析最前面调用 `parse_help "$@"` 即可获得 -h/--help。
+if [ -f "$(dirname "${BASH_SOURCE[0]}")/help.sh" ]; then
+    . "$(dirname "${BASH_SOURCE[0]}")/help.sh"
+fi
 
 # WSL 下 sudo 会重置 PATH（secure_path 不含 /usr/lib/wsl/lib），导致 nvidia-smi 检测失败
 # 兜底：nvidia-smi 不在 PATH 但存在于 WSL 路径时显式加入（真机 Linux 无此路径，条件不满足，无副作用）

@@ -1,27 +1,64 @@
 #!/bin/bash
 # =============================================================================
-#EN: Report generator for HwScope collection directories.
-#EN: Reads existing logs only; never re-collects.
-#EN: 
+#EN: HwScope — report generator (thin entry: parse args → source parts → dispatch)
+#EN:
+#EN: Turns one collection directory into reports. Reads existing logs only and never
+#EN: re-collects hardware, so it is safe to re-run any number of times.
+#EN:
 #EN: Usage:
-#EN:   bash report/report.sh <collection-dir>                     # json + md + txt + html
-#EN:   bash report/report.sh <collection-dir> --acceptance         # acceptance sheet (separate run)
-#EN:   bash report/report.sh <collection-dir> --json|--md|--txt    # single format
-#EN:   bash report/report.sh <dir> --baseline <prev-dir>          # diff against a previous collection
-#EN:   bash report/report.sh <dir> --test-dir <logs/test/TS>      # attach stress-test results
-#EN:   bash report/report.sh <dir> --fld-dir <logs-TS>            # attach NVIDIA FLD diagnostics
-#EN:   bash report/report.sh <dir> --bmc-verify                   # OS vs BMC cross-check
-#EN: 
-#EN: Language: help follows HWSCOPE_LANG (default en; zh for Chinese).
-#EN: Note: --acceptance is a separate branch; regenerate both after any change.
-# HwScope — 报告生成器（薄入口）
-# report/report.sh
-# 用法: bash report/report.sh [output_dir] [--acceptance|--json|--md|--txt|--both] [--test-dir <path>] [--baseline <dir>] [--bmc-verify]
-# 功能: 从采集日志提取关键信息，生成 .json + .md + .txt + .html 汇总报告与验收清单。
-#       本文件是装配入口：解析参数后 source report/lib（辅助+规格库）+ report/sections
-#       （数据解析）×10 + report/gen（生成器）×7 各部件执行。
-#       v1.35.0 自 tools/report.sh 拆分（行为不变，仅文件组织变化）；v1.35.3 移除 tools/ 兼容 wrapper，统一本路径。
-# 依赖: lib/common.sh（颜色/帮助）、lib/nvlink.sh（NVLink 解析库）
+#EN:   bash report/report.sh <collection-dir> [options]
+#EN:   bash report/report.sh <collection-dir> --acceptance     # acceptance sheet
+#EN:
+#EN: Output (default = all four, written into <collection-dir>):
+#EN:   hwscope_report.json    machine-readable; stable field names for downstream tools
+#EN:   hwscope_report.md      master report (human-readable)
+#EN:   hwscope_report.txt     plain-text version
+#EN:   hwscope_report.html    styled HTML with a side navigation bar
+#EN:
+#EN: Options:
+#EN:   --acceptance           acceptance sheet hwscope_acceptance.{md,html}
+#EN:                          ** separate branch ** — after a parser/render change run the
+#EN:                          script twice (plain, then with this flag) or the sheet stays stale
+#EN:   --json | --md | --txt  write a single format only (--md also regenerates the .html)
+#EN:   --both                 legacy alias: json + md (+ html)
+#EN:   --baseline <dir>       diff against a previous collection (scalars / SN sets / firmware)
+#EN:   --test-dir <dir>       attach a stress-test result directory (logs/test/<TS>)
+#EN:   --fld-dir <dir>        attach NVIDIA FLD diagnostics
+#EN:   --bmc-verify           run the OS-vs-BMC cross-check (off by default)
+#EN:   -h, --help [en|zh]     show this help (default English; `-h zh` for Chinese)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+# HwScope — 报告生成器（薄入口：解析参数 → source 各部件 → 按格式分发）
+#
+# 把一个采集目录转成报告。**只读日志、不重新采集**，可反复执行。
+#
+# 用法:
+#   bash report/report.sh <采集目录> [选项]
+#   bash report/report.sh <采集目录> --acceptance        # 生成验收清单
+#
+# 输出（默认四件套，写入采集目录）:
+#   hwscope_report.json    机器可读，字段名稳定，供下游工具消费
+#   hwscope_report.md      主报告（给人看）
+#   hwscope_report.txt     纯文本版
+#   hwscope_report.html    带侧边目录的样式化 HTML
+#
+# 选项:
+#   --acceptance           验收清单 hwscope_acceptance.{md,html}
+#                          **独立分支**——改动解析/渲染后必须调用两次（先不带、再带该参数），
+#                          否则验收清单仍是上一次的内容
+#   --json | --md | --txt  只生成单一格式（--md 会一并刷新 .html）
+#   --both                 兼容旧写法：json + md（含 html）
+#   --baseline <目录>      与上一次采集对比（标量 / SN 集合 / 固件版本变化）
+#   --test-dir <目录>      关联压测结果目录（logs/test/<时间戳>）
+#   --fld-dir <目录>       关联 NVIDIA FLD 诊断日志
+#   --bmc-verify           执行 OS 与 BMC 的交叉校验（默认关闭）
+#   -h, --help [en|zh]     显示本帮助（默认英文；`-h zh` 中文）
+#
+# 语言: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh。
+#
+# 实现: 本文件只做装配——report/lib（辅助 + 规格库）+ report/sections（数据解析 ×10，顺序即依赖）
+#       + report/gen（生成器 ×7）依次 source 后分发。v1.35.0 自 tools/report.sh 拆分（行为不变）。
+# 依赖: lib/common.sh（颜色 / 帮助）、lib/platform.sh（形态分类）、lib/nvlink.sh（NVLink 解析）
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # 项目根（report/ 的上级）

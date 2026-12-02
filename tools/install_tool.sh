@@ -1,13 +1,71 @@
 #!/bin/bash
 # =============================================================================
+#EN: install_tool.sh — install the tools HwScope (and its stress tests) can use
+#EN:
+#EN: Interactive menu by default; `-c/-y` switch it to non-interactive mode, which is
+#EN: what `remote_collect --install` / `-InstallItems` uses for unattended cold-start.
+#EN: Requires root (writes to the system) and detects apt-get / dnf / yum automatically.
+#EN:
+#EN: Usage:
+#EN:   sudo bash tools/install_tool.sh              # interactive menu (choose 1-9)
+#EN:   sudo bash tools/install_tool.sh -c 1,2 -y    # non-interactive (remote automation)
+#EN:   bash tools/install_tool.sh -h [zh]           # this help
+#EN:
+#EN: Options:
+#EN:   -c <1,2,...>       items to install, comma separated (skips the menu)
+#EN:   -y                 assume "yes" for every item (use with -c)
+#EN:   -h, --help [en|zh] show this help (default English; `-h zh` for Chinese)
+#EN:
+#EN: Items:
+#EN:   1  base collection tools    dmidecode pciutils ipmitool smartmontools lm-sensors
+#EN:   2  stress tools             stress-ng sysbench fio iperf3 mtr
+#EN:   3  IB diagnostics           infiniband-diags perftest rdma-core
+#EN:   4  DCGM diagnostics         NVIDIA DCGM (manual: prints download/install steps)
+#EN:   5  MFT firmware tools       Mellanox Firmware Tools (manual)
+#EN:   6  inference engines        Triton / TensorRT-LLM (manual)
+#EN:   7  DCGM auto-install       experimental; commands are commented out, verify on real HW
+#EN:   8  MFT auto-install        experimental; same caveat as 7
+#EN:   9  vendor RAID tools        storcli / sas3ircu (experimental)
+#EN:
+#EN: Notes:
+#EN:   - Items 1-3 go through apt-get/dnf/yum; RHEL-family needs EPEL for several of them.
+#EN:   - Items 4-6 deliberately only print instructions instead of installing.
+#EN:   - Invalid -c values fail fast, before any package operation, to protect remote runs.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#
 # HwScope — 环境安装工具
-# tools/install_tool.sh
-# 用法: sudo bash tools/install_tool.sh               # 交互菜单
-#       sudo bash tools/install_tool.sh -c 1,2 -y     # 非交互安装（远程自动安装用）
-# 功能: 安装 DCGM / MFT / 压测工具 / 推理引擎
+#
+# 默认交互菜单；`-c/-y` 切到非交互模式（`remote_collect --install` / `-InstallItems`
+# 远程冷启动就是用这一模式）。需要 root（会写系统），自动识别 apt-get / dnf / yum。
+#
+# 用法:
+#   sudo bash tools/install_tool.sh              # 交互菜单（选 1-9）
+#   sudo bash tools/install_tool.sh -c 1,2 -y    # 非交互安装（远程自动化）
+#   bash tools/install_tool.sh -h zh             # 中文帮助
+#
 # 选项:
-#   -c <1,2,...>  直接指定安装项（跳过菜单选择，逗号分隔）
-#   -y            跳过每项确认（配合 -c 用于 remote_collect --install 远程自动安装）
+#   -c <1,2,...>       直接指定安装项（逗号分隔，跳过菜单）
+#   -y                 每项都当作确认（配合 -c 使用）
+#   -h, --help [en|zh] 显示本帮助（默认英文）
+#
+# 安装项:
+#   1  基础采集工具   dmidecode pciutils ipmitool smartmontools lm-sensors
+#   2  压测工具       stress-ng sysbench fio iperf3 mtr
+#   3  IB 诊断工具    infiniband-diags perftest rdma-core
+#   4  DCGM 诊断      NVIDIA DCGM（手动：打印下载/安装步骤）
+#   5  MFT 固件工具   Mellanox Firmware Tools（手动）
+#   6  推理引擎       Triton / TensorRT-LLM（手动）
+#   7  DCGM 自动安装  实验性；命令默认注释，需在真机确认后启用
+#   8  MFT 自动安装   实验性；同 7
+#   9  厂商 RAID 工具 storcli / sas3ircu（实验性）
+#
+# 说明:
+#   - 1-3 走 apt-get/dnf/yum；RHEL 系多数包需先启用 EPEL 源。
+#   - 4-6 只打印安装步骤，刻意不做自动化。
+#   - -c 的非法项会**在任何软件包操作之前**快速失败，保护远程批量调用。
+#
+# 语言: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh。
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
