@@ -1,12 +1,43 @@
 #!/bin/bash
 # =============================================================================
-# HwScope — NVLink 完整性校验
-# tools/nvlink_verify.sh
-# 用法: bash tools/nvlink_verify.sh
-# 功能:
-#   1. 解析 nvidia-smi topo -m：找出非 NVLink 降级链路
-#   2. nvlink --status：CRC 错误 / 链路 down 检测
-#   3. 输出健康结论（解析逻辑在 lib/nvlink.sh，与 report.sh 共用）
+#EN: nvlink_verify.sh — NVLink integrity check
+#EN:
+#EN: Verifies the GPU interconnect from two angles and prints a health verdict:
+#EN:   1. Parse `nvidia-smi topo -m` and flag links that are degraded (not NVLink)
+#EN:   2. Parse `nvidia-smi nvlink --status` for CRC errors and down links
+#EN: The parsing logic lives in lib/nvlink.sh and is shared with the report generator,
+#EN: so this tool and the report always reach the same conclusion.
+#EN:
+#EN: Usage:
+#EN:   bash tools/nvlink_verify.sh          # check and print the verdict
+#EN:   bash tools/nvlink_verify.sh -h [zh]  # this help
+#EN:
+#EN: Notes:
+#EN:   - Read-only; needs nvidia-smi and a loaded NVIDIA driver.
+#EN:   - Platforms without discrete NVSwitch (B300, PCIe systems) still have per-GPU
+#EN:     NVLink ports; absence of a switch is normal, not a fault.
+#EN:   - Exit code 0 when no degraded link / no CRC error is found, non-zero otherwise.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#
+# nvlink_verify.sh — NVLink 完整性校验
+#
+# 从两个角度校验 GPU 互联并给出健康结论：
+#   1. 解析 `nvidia-smi topo -m`，找出非 NVLink 的降级链路
+#   2. 解析 `nvidia-smi nvlink --status`，检查 CRC 错误与链路 down
+# 解析逻辑在 lib/nvlink.sh，与报告端共用，故本工具与报告结论始终一致。
+#
+# 用法:
+#   bash tools/nvlink_verify.sh            # 校验并输出结论
+#   bash tools/nvlink_verify.sh -h zh      # 中文帮助
+#
+# 说明:
+#   - 只读；依赖 nvidia-smi 与已加载的 NVIDIA 驱动。
+#   - 无独立 NVSwitch 的平台（B300、PCIe 机型）仍各有 NVLink 端口，
+#     没有交换芯片属固有形态，不是故障。
+#   - 无降级链路 / 无 CRC 错误时退出码 0，否则非 0。
+#
+# 语言: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh。
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"

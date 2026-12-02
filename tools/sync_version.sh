@@ -1,5 +1,23 @@
 #!/bin/bash
 # =============================================================================
+#EN: sync_version.sh — propagate HWSCOPE_VERSION to the other places that carry it
+#EN:
+#EN: hwscope.sh's HWSCOPE_VERSION is the single source of truth. This script reads it and
+#EN: updates:
+#EN:   1. the `# Version : X.Y.Z` header comment inside hwscope.sh
+#EN:   2. the Version badge in README.md
+#EN: Run it after every version bump; nothing else needs editing.
+#EN:
+#EN: Usage:
+#EN:   bash tools/sync_version.sh
+#EN:   bash tools/sync_version.sh -h [zh]     # this help
+#EN:
+#EN: Notes:
+#EN:   - Idempotent: run it as often as you like.
+#EN:   - Prints the three verified locations so a mismatch is visible immediately.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # sync_version.sh — 从 hwscope.sh 读取版本号，同步到 hwscope.sh 注释 + README.md
 # 用法: bash tools/sync_version.sh
 # 原理: hwscope.sh 的 HWSCOPE_VERSION 是唯一权威来源，
@@ -8,15 +26,18 @@
 #       ② README.md 的 Version 徽章
 # =============================================================================
 
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+if [ -f "$(dirname "$0")/../lib/help.sh" ]; then
+    . "$(dirname "$0")/../lib/help.sh"
+    parse_help "$@"
+fi
+
 set -eo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 # ─── 帮助 ───
 case "${1:-}" in
-    -h|--help)
-        sed -n '2,/^[^#]/p' "$0" | sed 's/^# \?//' | sed '/^$/d'
-        echo ""
-        exit 0 ;;
+    -h|--help|--help=*|-help) parse_help "$@" ;;
 esac
 
 # ─── 从 hwscope.sh 读取版本号（只读）───

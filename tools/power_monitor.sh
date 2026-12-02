@@ -1,5 +1,32 @@
 #!/bin/bash
 # =============================================================================
+#EN: power_monitor.sh — continuous power sampling and energy accounting
+#EN:
+#EN: Samples whole-machine power in the background (DCMI first, Redfish as fallback) into a
+#EN: time-series CSV, then reports hourly/daily aggregates and cumulative energy (kWh via
+#EN: trapezoidal integration). Fills the gap left by the 16_power module's single snapshot.
+#EN:
+#EN: Usage:
+#EN:   bash tools/power_monitor.sh start  [options]   # start background sampling
+#EN:   bash tools/power_monitor.sh stop                # stop and print the summary
+#EN:   bash tools/power_monitor.sh status              # running state + CSV path
+#EN:   bash tools/power_monitor.sh -h [zh]             # this help
+#EN:
+#EN: Options:
+#EN:   --interval N       sampling interval in seconds (default 60)
+#EN:   --duration N       stop automatically after N seconds
+#EN:   --output <dir>     output directory for the CSV
+#EN:   --redfish          also read Redfish PowerConsumedWatts (needs BMC_IP in conf)
+#EN:   -h, --help [en|zh] this help (default English)
+#EN:
+#EN: Notes:
+#EN:   - Requires ipmitool (or curl + Redfish credentials); no new dependencies.
+#EN:   - The background worker re-executes this same script in sampler mode, so nothing is
+#EN:     left behind in the shell environment.
+#EN:   - Stop it before rebooting; the CSV keeps the whole series for later accounting.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # HwScope — 能耗持续采样
 # tools/power_monitor.sh
 # 用法: bash tools/power_monitor.sh start|stop|status [选项]
@@ -18,12 +45,14 @@
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "${SCRIPT_DIR}/lib/common.sh" 2>/dev/null || true
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）
+parse_help "$@"
 [ -f "${SCRIPT_DIR}/conf/hwscope.conf" ] && source "${SCRIPT_DIR}/conf/hwscope.conf"
 
 # v1.49.21：`-h`/`--help` 作为**首个参数**时原来会被当成动作名（ACTION="-h" → "未知动作: -h" + exit 1），
 #   只有"动作 + -h"（如 `status -h`）才被选项循环接住——与 tools/README「所有脚本支持 -h/--help」不符。
 case "${1:-}" in
-    -h|--help) ACTION="help" ;;
+    -h|--help|--help=*|-help) parse_help "$@" ;;
     *)         ACTION="${1:-help}" ;;
 esac
 shift 2>/dev/null || true
@@ -34,7 +63,7 @@ while [ $# -gt 0 ]; do
         --duration) [ $# -ge 2 ] || { echo "[ERROR] --duration 需要秒数" >&2; exit 1; }; DURATION="$2"; [[ "$DURATION" =~ ^[0-9]+$ ]] || { echo "[ERROR] --duration 需非负整数秒数（0=持续）"; exit 1; }; shift 2 ;;
         --output) [ $# -ge 2 ] || { echo "[ERROR] --output 需要目录" >&2; exit 1; }; OUT_DIR="$2"; shift 2 ;;
         --redfish) USE_REDFISH=1; shift ;;
-        -h|--help) ACTION="help"; shift ;;
+        -h|--help|--help=*|-help) parse_help "$@" ;;
         *) echo "[WARN] 未知参数: $1"; shift ;;
     esac
 done

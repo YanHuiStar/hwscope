@@ -1,5 +1,25 @@
 #!/bin/bash
 # =============================================================================
+#EN: redfish_fw_list.sh — collect firmware versions over Redfish, print "name=version" lines
+#EN:
+#EN: Internal helper used by the collection modules (not usually run by hand).
+#EN:
+#EN: Usage:
+#EN:   bash tools/redfish_fw_list.sh <BMC_IP> <NETRC_FILE>
+#EN:
+#EN:   The password is passed through a netrc file created by the caller with mode 600, so
+#EN:   it never appears on the command line or in `ps` output.
+#EN:
+#EN: Why a separate script:
+#EN:   Vendors expose firmware at different Redfish paths, so collection is layered and
+#EN:   "whatever can be read wins":
+#EN:     - Dell / AMI: /UpdateService/FirmwareInventory enumerates BIOS/BMC/CPLD/PSU
+#EN:     - NVIDIA DGX (Redfish UpdateService v1_5_0): that collection returns 404; the
+#EN:       versions live in /Managers/Self FirmwareVersion and /Systems/Self BiosVersion
+#EN:   Only when every path fails does it print nothing, which makes the report hide the row.
+#EN:
+#EN: Related: report section 80_fw_power_bmc_verify renders the collected values.
+#EN:
 # redfish_fw_list.sh — 从 Redfish 收集固件版本，输出「名字=版本」行
 #   用法: bash redfish_fw_list.sh <BMC_IP> <NETRC_FILE>
 #   密码经 netrc 文件传入（调用方用 mktemp 600 创建，命令行/ps 不出现密码）
@@ -11,19 +31,17 @@
 #       与 /Systems/Self 的 BiosVersion（1.13）
 #   故按「能取到哪个就取哪个」分层收集，全部失败才输出空（报告端据此隐藏该行）。
 # =============================================================================
+
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+if [ -f "$(dirname "$0")/../lib/help.sh" ]; then
+    . "$(dirname "$0")/../lib/help.sh"
+    parse_help "$@"
+fi
 set -u
 # v1.60.1：补 -h/--help —— 原来 `-h` 会被当成 BMC_IP 传下去，只在 stderr 打一行用法就退出 1，
 #   与其它 tools 脚本（source common.sh + parse_help）不一致。
 case "${1:-}" in
-    -h|--help|--help=*|-help)
-        awk '
-            /^#!/ { next }
-            /^# ====+$/ { if (started) exit; started = 1; next }
-            started && /^#/ { sub(/^# ?/, ""); print; next }
-            started { exit }
-        ' "$0"
-        echo ""
-        exit 0 ;;
+    -h|--help|--help=*|-help) parse_help "$@" ;;
 esac
 IP="${1:-}"; NETRC="${2:-}"
 [ -n "$IP" ] && [ -n "$NETRC" ] || { echo "用法: $0 <BMC_IP> <NETRC_FILE>" >&2; exit 1; }

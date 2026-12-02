@@ -1,5 +1,29 @@
 #!/bin/bash
 # =============================================================================
+#EN: fw_baseline_import.sh — generate the firmware baseline from a reference machine
+#EN:
+#EN: Turns a "golden" collection directory (or a hand-written table) into
+#EN: conf/fw_required.txt, replacing manual entry of recommended versions. All other
+#EN: machines are then judged 合规 / 落后 by the 15_firmware module against that baseline.
+#EN:
+#EN: Usage:
+#EN:   bash tools/fw_baseline_import.sh <reference-collection-dir> [--diff|--apply]
+#EN:   bash tools/fw_baseline_import.sh --file baseline.tsv [--diff|--apply]
+#EN:   bash tools/fw_baseline_import.sh -h [zh]
+#EN:
+#EN: Options:
+#EN:   --file <path>      read versions from a TSV/CSV table instead of a collection dir
+#EN:   --diff             show what would be added/changed (default)
+#EN:   --apply            write conf/fw_required.txt (a .bak backup is created)
+#EN:   -h, --help [en|zh] this help (default English)
+#EN:
+#EN: Workflow:
+#EN:   1. Collect one vendor-accepted machine with HwScope
+#EN:   2. --diff to review, then --apply to freeze its versions as the baseline
+#EN:   3. Other machines: 15_firmware compares against that file
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # HwScope — 固件基线自动导入
 # tools/fw_baseline_import.sh
 # 用法: bash tools/fw_baseline_import.sh <基准机采集目录> [--diff|--apply]
@@ -11,6 +35,12 @@
 # 模式: --diff  仅显示将生成/变化的条目（默认）
 #       --apply 写入 conf/fw_required.txt（自动备份 .bak）
 # =============================================================================
+
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+if [ -f "$(dirname "$0")/../lib/help.sh" ]; then
+    . "$(dirname "$0")/../lib/help.sh"
+    parse_help "$@"
+fi
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,7 +61,7 @@ while [ $# -gt 0 ]; do
         --file) SRC_FILE="$2"; shift 2 ;;
         --diff) MODE="diff"; shift ;;
         --apply) MODE="apply"; shift ;;
-        -h|--help) usage ;;
+        -h|--help|--help=*|-help) parse_help "$@" ;;
         *) [ -z "$SRC_DIR" ] && SRC_DIR="$1"; shift ;;
     esac
 done

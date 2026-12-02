@@ -1,14 +1,43 @@
 #!/bin/bash
 # shellcheck disable=SC2010  # /sys/class 接口名无空格，ls|grep 过滤安全
 # =============================================================================
-# HwScope — 线缆拓扑图（自动发现物理连线关系）
-# tools/cable_map.sh
-# 用法: sudo bash tools/cable_map.sh
-# 功能:
-#   1. BDF ↔ mlx5 映射（sysfs 权威）
-#   2. 线缆配对：两端 EEPROM serial 相同 = 物理相连
-#   3. 输出物理连线表（对线神器，不用拔线）
-# 注意: 无源铜缆(DAC)部分读不出 serial，会提示改用拔线法
+#EN: cable_map.sh — discover the physical cable wiring (which port links to which)
+#EN:
+#EN: Builds a port-level wiring table without unplugging anything:
+#EN:   1. PCI BDF <-> mlx5 device mapping, taken from sysfs (authoritative)
+#EN:   2. Cable pairing: two ports whose module EEPROM serial numbers match are the
+#EN:      two ends of the same physical cable
+#EN:   3. Output: physical connection table (source port -> peer port)
+#EN:
+#EN: Usage:
+#EN:   sudo bash tools/cable_map.sh         # scan and print the wiring table
+#EN:   bash tools/cable_map.sh -h [zh]      # this help
+#EN:
+#EN: Notes:
+#EN:   - Requires root (reads module EEPROM via mlxlink).
+#EN:   - Passive DAC cables usually expose no serial, so they cannot be paired this way;
+#EN:     for those, fall back to physically tracing or swapping one cable at a time.
+#EN:   - Pairs with the HwScope report's NIC table (physical slot + GPU-direct columns).
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#
+# cable_map.sh — 线缆拓扑图（自动发现物理连线关系，不用拔线）
+#
+# 生成端口级物理连线表：
+#   1. PCI BDF ↔ mlx5 设备映射（sysfs 权威）
+#   2. 线缆配对：两端光模块 EEPROM serial 相同 = 同一根线
+#   3. 输出物理连线表（源端口 → 对端端口）
+#
+# 用法:
+#   sudo bash tools/cable_map.sh           # 扫描并打印连线表
+#   bash tools/cable_map.sh -h zh          # 中文帮助
+#
+# 说明:
+#   - 需要 root（通过 mlxlink 读模块 EEPROM）。
+#   - 无源铜缆（DAC）多数读不出 serial，无法配对，只能拔线法或逐根替换确认。
+#   - 与 HwScope 报告的网络段（物理位置 / GPU 直连列）可对照使用。
+#
+# 语言: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh。
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"

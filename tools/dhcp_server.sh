@@ -1,5 +1,33 @@
 #!/bin/bash
 # =============================================================================
+#EN: dhcp_server.sh — DHCP server helper for freshly racked servers (dnsmasq wrapper)
+#EN:
+#EN: Gives new machines an IP without touching the console: installs dnsmasq, generates its
+#EN: config, then starts/stops it and inspects leases. The DHCP protocol itself is left to
+#EN: dnsmasq (a pure-shell implementation would not be reliable).
+#EN:
+#EN: Usage:
+#EN:   sudo bash tools/dhcp_server.sh <action> [options]
+#EN:
+#EN: Actions:
+#EN:   install                    install dnsmasq (apt/dnf auto-detected)
+#EN:   config                     write the dnsmasq config for the given range
+#EN:   status                     show service state and the generated config
+#EN:   leases                     list current leases
+#EN:   reconcile <dir...>         cross-check leases against report JSON (BMC IP/MAC)
+#EN:
+#EN: Options:
+#EN:   --interface <name>         service interface (default: auto-detected uplink)
+#EN:   --subnet <a.b.c>           subnet base (default 192.168.50)
+#EN:   --start / --end <n>        first / last host octet of the pool
+#EN:   --gateway <ip>             gateway handed out via DHCP option
+#EN:   --lease <time>             lease time (e.g. 12h)
+#EN:   --lease-file <path>        custom dnsmasq lease file
+#EN:   --dry-run                  print what would be done, change nothing
+#EN:   -h, --help [en|zh]         this help (default English)
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # HwScope — DHCP 服务器工具（dnsmasq 封装）
 # tools/dhcp_server.sh
 # 用法: sudo bash tools/dhcp_server.sh <动作> [选项]
@@ -29,6 +57,12 @@
 #   --dry-run            仅打印将生成的配置，不落盘
 # =============================================================================
 
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+if [ -f "$(dirname "$0")/../lib/help.sh" ]; then
+    . "$(dirname "$0")/../lib/help.sh"
+    parse_help "$@"
+fi
+
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -38,7 +72,7 @@ LEASE_RHEL="/var/lib/dnsmasq/dnsmasq.leases"
 
 # v1.49.21：同 power_monitor——`-h`/`--help` 作为首个参数时原来被当成动作名（"未知动作: -h" exit 1）。
 case "${1:-}" in
-    -h|--help) ACTION="help" ;;
+    -h|--help|--help=*|-help) parse_help "$@" ;;
     *)         ACTION="${1:-help}" ;;
 esac
 shift 2>/dev/null || shift   # 只移动作本身（shift 2 会吞掉动作后第一个选项，如 config --dry-run 的 --dry-run——v1.33.3 修复）

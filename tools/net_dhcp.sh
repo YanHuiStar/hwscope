@@ -1,5 +1,28 @@
 #!/bin/bash
 # =============================================================================
+#EN: net_dhcp.sh — switch a network port back to DHCP (Ubuntu 24.04 / netplan)
+#EN:
+#EN: For a server that has no network configured yet, or that must go back to automatic
+#EN: addressing: plug the cable into a switch and it gets an IP.
+#EN:
+#EN: Usage:
+#EN:   sudo bash tools/net_dhcp.sh            # auto-pick the port, ask if ambiguous
+#EN:   sudo bash tools/net_dhcp.sh <iface>    # configure a specific interface
+#EN:   bash tools/net_dhcp.sh -h [zh]         # this help
+#EN:
+#EN: What it does:
+#EN:   1. Lists physical ports (skips lo / docker / veth / br- and other virtual links)
+#EN:   2. Prefers a port that is both link-up and onboard; otherwise asks you to choose
+#EN:   3. Checks whether netplan already manages that interface
+#EN:   4. Backs up, writes a separate 99-hwscope-dhcp.yaml (netplan merges files),
+#EN:      validates with `netplan generate`, then applies
+#EN:
+#EN: Notes:
+#EN:   - Writes to /etc/netplan; the previous state is kept as a timestamped backup.
+#EN:   - A separate file is used so other netplan files are never rewritten.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # tools/net_dhcp.sh — 一键配置网口 DHCP 自动获取 IP（Ubuntu 24.04 / netplan）
 #
 # 场景：服务器没配网 / 要改回自动获取。网线插上交换机即可拿到 IP。
@@ -12,15 +35,17 @@
 # 用法: sudo bash net_dhcp.sh [接口名]
 # 安全：操作前备份全部 netplan 配置；generate 失败自动回滚
 # =============================================================================
+
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+if [ -f "$(dirname "$0")/../lib/help.sh" ]; then
+    . "$(dirname "$0")/../lib/help.sh"
+    parse_help "$@"
+fi
 set -u
 
 # ─── 帮助 ───
 case "${1:-}" in
-    -h|--help)
-        sed -n '2,/^[^#]/p' "$0" | sed 's/^# \?//' | sed '/^$/d'
-        echo ""
-        echo "用法: sudo bash tools/net_dhcp.sh    # 交互式选择网口配置 DHCP"
-        exit 0 ;;
+    -h|--help|--help=*|-help) parse_help "$@" ;;
 esac
 
 # ─── 检查 root ───

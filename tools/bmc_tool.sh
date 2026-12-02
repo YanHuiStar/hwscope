@@ -1,9 +1,57 @@
 #!/bin/bash
 # =============================================================================
-# HwScope — BMC 运维工具
-# tools/bmc_tool.sh
-# 用法: sudo bash tools/bmc_tool.sh
-# 功能: IPMI 日志清理/密码重置/状态查询
+#EN: bmc_tool.sh — BMC out-of-band maintenance (IPMI)
+#EN:
+#EN: Interactive menu; each item runs a single ipmitool command against the local BMC
+#EN: (KCS interface, i.e. the host must be able to reach /dev/ipmi0). Read-only items
+#EN: are marked; write items ask for confirmation and change the running BMC.
+#EN:
+#EN: Usage:
+#EN:   sudo bash tools/bmc_tool.sh          # menu (1-8, comma separated for several)
+#EN:   bash tools/bmc_tool.sh -h [zh]       # this help
+#EN:
+#EN: Items:
+#EN:   1  FRU               ipmitool fru print            (read-only)
+#EN:   2  sensors           ipmitool sensor list          (read-only)
+#EN:   3  SEL               ipmitool sel elist            (read-only)
+#EN:   4  clear SEL         ipmitool sel clear            (WRITE)
+#EN:   5  BMC info          ipmitool mc info              (read-only)
+#EN:   6  reset BMC         ipmitool mc reset cold        (WRITE, BMC reboots)
+#EN:   7  change password   ipmitool user set password 2  (WRITE, user ID 2)
+#EN:   8  network           ipmitool lan print 1          (read-only)
+#EN:
+#EN: Notes:
+#EN:   - Requires root; no BMC password is needed for in-band KCS access.
+#EN:   - Write items (4/6/7) prompt for confirmation before touching the BMC.
+#EN:   - For out-of-band access over the network use ipmitool -H with mc/ipmi_power.sh.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#
+# bmc_tool.sh — BMC 带外运维工具（IPMI）
+#
+# 交互式菜单：每项对应一条 ipmitool 命令，走**带内 KCS**（需要 /dev/ipmi0 可用）。
+# 只读项已标注；写入项执行前会二次确认，会改动正在运行的 BMC。
+#
+# 用法:
+#   sudo bash tools/bmc_tool.sh            # 菜单（1-8，可逗号多选）
+#   bash tools/bmc_tool.sh -h zh           # 中文帮助
+#
+# 功能项:
+#   1  查看 FRU          ipmitool fru print            （只读）
+#   2  查看传感器        ipmitool sensor list          （只读）
+#   3  查看 SEL          ipmitool sel elist            （只读）
+#   4  清空 SEL          ipmitool sel clear            （写入）
+#   5  查看 BMC 信息     ipmitool mc info              （只读）
+#   6  重启 BMC          ipmitool mc reset cold        （写入，BMC 会重启）
+#   7  修改密码          ipmitool user set password 2  （写入，用户 ID 2）
+#   8  查看网络配置      ipmitool lan print 1          （只读）
+#
+# 说明:
+#   - 需要 root；带内 KCS 不需要 BMC 密码。
+#   - 4/6/7 属写入操作，执行前都会提示确认。
+#   - 走网络做带外请用 `ipmitool -H` 或 tools/ipmi_power.sh。
+#
+# 语言: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh。
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"

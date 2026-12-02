@@ -1,10 +1,54 @@
 #!/bin/bash
 # =============================================================================
-# HwScope — AI 推理引擎环境安装
-# tools/install_ai.sh
-# 用法: bash tools/install_ai.sh
-# 功能: vLLM / SGLang / TensorRT-LLM / Ollama / llama.cpp 一键安装
-# 参考: 推理引擎部署对比（五引擎）
+#EN: install_ai.sh — install inference engines (vLLM / SGLang / TensorRT-LLM / Ollama / llama.cpp)
+#EN:
+#EN: Interactive menu that sets up one or more inference engines in isolated uv
+#EN: environments under a root directory you choose (default /opt/Projects).
+#EN: Writes to the filesystem and downloads packages; run it deliberately, not in bulk.
+#EN:
+#EN: Usage:
+#EN:   bash tools/install_ai.sh             # menu (1-6, comma separated)
+#EN:   bash tools/install_ai.sh -h [zh]     # this help
+#EN:
+#EN: Engines:
+#EN:   1  vLLM            high-throughput serving with an OpenAI-compatible API
+#EN:   2  SGLang          structured generation / high throughput
+#EN:   3  TensorRT-LLM    NVIDIA official (NGC container)
+#EN:   4  Ollama          minimal deployment (GGUF)
+#EN:   5  llama.cpp       edge / CPU deployment (GGUF)
+#EN:   6  all of the above
+#EN:
+#EN: Notes:
+#EN:   - Prompts for the uv environment root (default /opt/Projects); each engine gets
+#EN:     its own venv so versions never collide.
+#EN:   - ROCm platforms: pin the ROCm wheel index rather than PyPI (PyPI builds are CUDA).
+#EN:   - This tool installs software; it does not collect hardware data.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#
+# install_ai.sh — 推理引擎环境安装（vLLM / SGLang / TensorRT-LLM / Ollama / llama.cpp）
+#
+# 交互式菜单：在指定根目录（默认 /opt/Projects）下用 uv 建**独立环境**，逐个安装引擎。
+# 会写文件系统并联网下载，属"计划内操作"，不要在批量巡检里顺手跑。
+#
+# 用法:
+#   bash tools/install_ai.sh             # 菜单（1-6，逗号多选）
+#   bash tools/install_ai.sh -h zh       # 中文帮助
+#
+# 引擎:
+#   1  vLLM            高吞吐推理服务（OpenAI 兼容 API）
+#   2  SGLang          结构化生成 / 高吞吐
+#   3  TensorRT-LLM    NVIDIA 官方（NGC 容器）
+#   4  Ollama          极简部署（GGUF）
+#   5  llama.cpp       边缘 / CPU 部署（GGUF）
+#   6  全部安装
+#
+# 说明:
+#   - 会询问 uv 环境根目录（默认 /opt/Projects），每个引擎独立 venv，版本互不干扰。
+#   - ROCm 平台请钉 ROCm 专用 wheel 索引，别直接装 PyPI 版（PyPI 是 CUDA 构建）。
+#   - 本工具装软件，不采集硬件数据。
+#
+# 语言: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh。
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"

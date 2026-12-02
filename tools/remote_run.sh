@@ -1,5 +1,33 @@
 #!/bin/bash
 # =============================================================================
+#EN: remote_run.sh — run a command / push a file / run a local script on N hosts over SSH
+#EN:
+#EN: One command for the whole cluster: executes on every host, keeps per-host output and
+#EN: (optionally) pulls the logs the remote script produced.
+#EN:
+#EN: Usage:
+#EN:   bash tools/remote_run.sh -H "root@h1 root@h2" -c "dmidecode -t system | head -20"
+#EN:   bash tools/remote_run.sh -H root@h1 --push ./fixcrlf.sh /tmp/fixcrlf.sh
+#EN:   bash tools/remote_run.sh -H "root@h1 root@h2" --script ./diag.sh
+#EN:   bash tools/remote_run.sh -H root@h1 --script ./diag.sh --pull-logs /tmp/diag
+#EN:
+#EN: Options:
+#EN:   -H "<hosts>"        space separated user@host list (required)
+#EN:   -c "<command>"      command to run on each host
+#EN:   --push <local> <remote>   copy a local file to the hosts
+#EN:   --script <local>    push the script, run it, then delete the remote copy
+#EN:   --pull-logs <path>  pull that remote path back per host (tar over ssh)
+#EN:   -o <dir>            local output directory (default ./remote_run_out)
+#EN:   --interactive       accepted for compatibility (interactive password is the default)
+#EN:   -h, --help [en|zh]  this help (default English)
+#EN:
+#EN: Notes:
+#EN:   - SSH password is prompted once and reused through ControlMaster; never stored.
+#EN:   - Each host writes its own <host>.out file; --pull-logs creates <host>_logs/.
+#EN:   - root@ hosts skip sudo; other users run through sudo (needs a tty for the prompt).
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # HwScope — SSH 远程执行
 # tools/remote_run.sh
 # 用法:
@@ -18,6 +46,12 @@
 # 依赖: ssh/scp/tar（系统自带，零新依赖）
 # 输出: <outdir>/<host>.out（每机输出）+ <outdir>/<host>_logs/（--pull-logs 回拉的日志）+ summary.txt
 # =============================================================================
+
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+if [ -f "$(dirname "$0")/../lib/help.sh" ]; then
+    . "$(dirname "$0")/../lib/help.sh"
+    parse_help "$@"
+fi
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -52,7 +86,7 @@ while [ $# -gt 0 ]; do
         --pull-logs) [ $# -ge 2 ] || { echo -e "\033[0;31m[ERROR] --pull-logs 需要远端日志路径\033[0m"; exit 1; }; PULL_LOGS="$2"; shift 2 ;;
         -o) [ $# -ge 2 ] || { echo -e "\033[0;31m[ERROR] -o 缺少目录\033[0m"; exit 1; }; OUT_DIR="$2"; shift 2 ;;
         --interactive) : ;;   # 默认已支持交互式密码（v1.31.5 起），保留参数兼容
-        -h|--help) usage; exit 0 ;;
+        -h|--help|--help=*|-help) parse_help "$@" ;;
         *) echo "[WARN] 未知参数: $1"; shift ;;
     esac
 done

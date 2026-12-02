@@ -1,10 +1,47 @@
 #!/bin/bash
 # =============================================================================
-# HwScope — SEL 事件对比巡检
-# tools/sel_monitor.sh
-# 用法: sudo bash tools/sel_monitor.sh [--reset]
-# 功能: 记录 SEL 基线，后续运行只报告新增事件（故障定位关键）
-#   --reset  重新建立基线（忽略历史）
+#EN: sel_monitor.sh — SEL event baseline and new-event reporting
+#EN:
+#EN: Records the current SEL as a baseline; later runs print only events added since then,
+#EN: which is how a flapping or intermittent fault gets caught during a burn-in window.
+#EN:
+#EN: Usage:
+#EN:   sudo bash tools/sel_monitor.sh           # record baseline (first run) / show new events
+#EN:   sudo bash tools/sel_monitor.sh --reset   # discard the baseline and start over
+#EN:   bash tools/sel_monitor.sh -h [zh]        # this help
+#EN:
+#EN: Options:
+#EN:   --reset            rebuild the baseline, ignoring all history
+#EN:   -h, --help [en|zh] show this help (default English)
+#EN:
+#EN: Notes:
+#EN:   - Read-only against the BMC (ipmitool sel elist); it never clears the SEL.
+#EN:     To clear, use tools/bmc_tool.sh item 4.
+#EN:   - Deasserted events are not new faults: the SEL keeps both the assert and the
+#EN:     deassert record, so a recovered fan/PSU event shows up as a pair.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#
+# sel_monitor.sh — SEL 事件对比巡检
+#
+# 首次运行记录 SEL 基线；之后每次只报告新增事件——用于压测/烤机窗口内抓间歇性故障。
+#
+# 用法:
+#   sudo bash tools/sel_monitor.sh           # 首次建基线 / 之后只显示新增事件
+#   sudo bash tools/sel_monitor.sh --reset   # 丢弃基线重新开始
+#   bash tools/sel_monitor.sh -h zh          # 中文帮助
+#
+# 选项:
+#   --reset            重建基线，忽略全部历史
+#   -h, --help [en|zh] 显示本帮助（默认英文）
+#
+# 说明:
+#   - 对 BMC 只读（ipmitool sel elist），**从不**清空 SEL；
+#     需要清空请用 tools/bmc_tool.sh 的第 4 项。
+#   - Deasserted 事件不是新故障：同一次告警在 SEL 里会有 Asserted/Deasserted 两条，
+#     风扇/电源瞬时告警自愈后会成对出现。
+#
+# 语言: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh。
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"

@@ -1,10 +1,58 @@
 #!/bin/bash
 # shellcheck disable=SC2010  # /sys/class 接口名无空格，ls|grep 过滤安全
 # =============================================================================
-# HwScope — 网卡运维工具
-# tools/nic_tool.sh
-# 用法: sudo bash tools/nic_tool.sh
-# 功能: IB 端口状态/重置、固件查询、mlxconfig 配置查看
+#EN: nic_tool.sh — ConnectX NIC maintenance (mlxlink / mlxconfig / mlxfwmanager)
+#EN:
+#EN: Interactive menu over the Mellanox toolset. Read-only items just query; write items
+#EN: change the running port (reset / MTU / IB-ETH mode) and prompt for confirmation.
+#EN:
+#EN: Usage:
+#EN:   sudo bash tools/nic_tool.sh          # menu (1-7, comma separated)
+#EN:   bash tools/nic_tool.sh -h [zh]       # this help
+#EN:
+#EN: Items:
+#EN:   1  port status        mlxlink -d <dev>                       (read-only)
+#EN:   2  module/optics      mlxlink -d <dev> -m                    (read-only)
+#EN:   3  firmware versions   mlxfwmanager --query                  (read-only)
+#EN:   4  current config      mlxconfig -d <dev> query              (read-only)
+#EN:   5  reset port          mlxlink -d <dev> -r                  (WRITE)
+#EN:   6  set MTU 9000        ip link set <dev> mtu 9000            (WRITE)
+#EN:   7  switch IB <-> ETH   LINK_TYPE change via mlxconfig        (WRITE, needs reboot)
+#EN:
+#EN: Notes:
+#EN:   - Requires root; MFT tools (mlxlink/mlxconfig/mlxfwmanager) must be installed.
+#EN:   - Item 7 rewrites LINK_TYPE for both ports of the card and only takes effect after
+#EN:     a host reboot (or mlxfwreset), so it is planned work, not an on-the-fly toggle.
+#EN:   - mlxlink may fail on a few cards with "ICMD bad parameter" — a tool limitation of
+#EN:     that device, not a port fault; tools/nvlink_verify.sh and HwScope reports fall
+#EN:     back to sysfs/ethtool data.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#
+# nic_tool.sh — ConnectX 网卡运维工具（mlxlink / mlxconfig / mlxfwmanager）
+#
+# 交互式菜单。只读项仅查询；写入项会改动在线端口（复位 / MTU / IB↔ETH 模式），执行前二次确认。
+#
+# 用法:
+#   sudo bash tools/nic_tool.sh            # 菜单（1-7，逗号多选）
+#   bash tools/nic_tool.sh -h zh           # 中文帮助
+#
+# 功能项:
+#   1  查看所有设备状态   mlxlink -d <dev>                  （只读）
+#   2  查看光模块信息     mlxlink -d <dev> -m               （只读）
+#   3  查询固件版本       mlxfwmanager --query              （只读）
+#   4  查看当前配置       mlxconfig -d <dev> query          （只读）
+#   5  端口复位           mlxlink -d <dev> -r               （写入）
+#   6  设置 MTU 9000      ip link set <dev> mtu 9000        （写入）
+#   7  切换端口模式       mlxconfig 改 LINK_TYPE（IB↔ETH）  （写入，需重启生效）
+#
+# 说明:
+#   - 需要 root；依赖 MFT 工具集（mlxlink/mlxconfig/mlxfwmanager）。
+#   - 第 7 项会重写该卡双口的 LINK_TYPE，**重启（或 mlxfwreset）后才生效**，属计划内变更。
+#   - 个别卡 mlxlink 报 "ICMD bad parameter" 属工具限制，不代表端口故障；
+#     HwScope 报告会回退用 sysfs/ethtool 数据。
+#
+# 语言: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh。
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"

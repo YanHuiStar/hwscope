@@ -1,5 +1,32 @@
 #!/bin/bash
 # =============================================================================
+#EN: sync_time.sh — set target hosts' clocks from this machine (OS / RTC / BMC)
+#EN:
+#EN: Uses the operator machine as the time source and pushes it over SSH to three places:
+#EN:   1. OS system time (`date -s @epoch`) — the only step that decides success
+#EN:   2. Hardware clock (`hwclock --systohc`)
+#EN:   3. BMC time (best effort: `ipmitool sel time set`, local time format)
+#EN:
+#EN: Usage:
+#EN:   bash tools/sync_time.sh root@10.0.0.1 [root@10.0.0.2 ...]
+#EN:   bash tools/sync_time.sh --dry-run root@10.0.0.1     # probe only, change nothing
+#EN:   bash tools/sync_time.sh --bmc root@10.0.0.1         # force BMC sync
+#EN:   bash tools/sync_time.sh --no-bmc root@10.0.0.1      # skip BMC
+#EN:   bash tools/sync_time.sh -h [zh]                     # this help
+#EN:
+#EN: Options:
+#EN:   --dry-run          report the current offsets without writing anything
+#EN:   --bmc              force BMC time sync even if the BMC looks unreachable
+#EN:   --no-bmc           never touch the BMC
+#EN:   -h, --help [en|zh] this help (default English)
+#EN:
+#EN: Notes:
+#EN:   - BMC time uses the 12-hour AM/PM format some vendors require; a failed BMC step is
+#EN:     reported but does not fail the run (OS+RTC still count as done).
+#EN:   - Useful for offline racks without NTP; after this, enable NTP if available.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
 # HwScope — 通过 SSH 将本机时间同步到目标机（OS / RTC / BMC 三处）
 # tools/sync_time.sh
 # 用法: bash tools/sync_time.sh root@10.0.0.1 [root@10.0.0.2 ...]
@@ -32,6 +59,12 @@
 #       python3/ipmitool。**注意：Ubuntu 24.04 不预装 hwclock**（util-linux-extra）。
 # =============================================================================
 
+# 统一帮助（默认英文；`-h zh` / `--help=zh` / HWSCOPE_LANG=zh 切中文）——实现见 lib/help.sh
+if [ -f "$(dirname "$0")/../lib/help.sh" ]; then
+    . "$(dirname "$0")/../lib/help.sh"
+    parse_help "$@"
+fi
+
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -58,7 +91,7 @@ BMC_MODE="auto"     # auto | yes | no
 HOSTS=()
 for _arg in "$@"; do
     case "$_arg" in
-        -h|--help)   usage; exit 0 ;;
+        -h|--help|--help=*|-help) parse_help "$@" ;;
         --dry-run)   DRY_RUN=1 ;;
         --bmc)       BMC_MODE="yes" ;;
         --no-bmc)    BMC_MODE="no" ;;
