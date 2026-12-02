@@ -66,15 +66,26 @@ run_storage() {
 
                 # v1.62.5：**0B 设备不跑 smartctl** —— BMC 虚拟介质（Virtual HDisk/CDROM）
                 #   没有 SMART，旧实现照样采、照样记 WARN（实测 B300 上 sdb~sde 全 0B 各记 1 条）。
-                #   用 lsblk 的 SIZE 判断，0B 直接跳过并留一行说明。
-                local _sz
-                _sz=$(lsblk -dno SIZE "/dev/${dev_short}" 2>/dev/null | tr -d '[:space:]')
-                case "$_sz" in
-                    0B|0|"")
-                        { echo "# --- 跳过 ${dev_short}：容量 ${_sz:-未知}（BMC 虚拟介质/空设备，无 SMART）---"; } \
-                            > "${dir}/smart_${dev_short}.log"
-                        continue ;;
+                # v1.62.16 修正：只判**真正的 0B**，不能把「取不到 SIZE」当 0B ——
+                #   NVMe 控制器节点（/dev/nvme0）在 lsblk 里没有 SIZE（lsblk 只列命名空间 nvme0n1），
+                #   旧判据「空即跳过」会**整块跳过 NVMe**：实测某机三块 NVMe 全被跳过，
+                #   smart 日志只剩一行「跳过」，报告因此判「SMART 健康状态 N/A」。
+                #   故：NVMe 用命名空间容量判断，其它设备按 SIZE 判断，只有明确 0B 才跳过。
+                local _sz=""
+                case "$dev_short" in
+                    nvme*)
+                        local _ns
+                        _ns=$(lsblk -ln -o NAME,TYPE "/dev/${dev_short}" 2>/dev/null | awk '$2=="disk"{print $1; exit}')
+                        [ -n "$_ns" ] && _sz=$(lsblk -dno SIZE "/dev/${_ns}" 2>/dev/null | tr -d '[:space:]')
+                        ;;
+                    *)
+                        _sz=$(lsblk -dno SIZE "/dev/${dev_short}" 2>/dev/null | tr -d '[:space:]')
+                        ;;
                 esac
+                if [ "$_sz" = "0B" ] || [ "$_sz" = "0" ]; then
+                    { echo "# --- 跳过 ${dev_short}：容量 ${_sz}（BMC 虚拟介质/空设备，无 SMART）---"; } > "${dir}/smart_${dev_short}.log"
+                    continue
+                fi
 
                 case "$dev_short" in
                     nvme*)
