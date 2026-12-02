@@ -8,7 +8,9 @@ cd /d "%~dp0"
 rem -h cannot be bound by PowerShell itself: parameter names are case-insensitive and -H exists,
 rem so the launcher intercepts -h / --help / -? / (no args) and calls the ps1 with -Help.
 if "%~1"=="" goto noargs
-if /i "%~1"=="-h" goto showhelp
+rem IMPORTANT: -h must be compared CASE-SENSITIVELY. A case-insensitive match would
+rem   also catch "-H" (the SSH target flag) and print help instead of collecting.
+if "%~1"=="-h" goto showhelp
 if /i "%~1"=="--help" goto showhelp
 if /i "%~1"=="-help" goto showhelp
 if /i "%~1"=="-?" goto showhelp
