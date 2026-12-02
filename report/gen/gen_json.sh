@@ -208,8 +208,18 @@ gen_json() {
     "board_pn": "$(jesc "${BMC_BOARD_PN:-N/A}")",
     "board_sn_fru": "$(jesc "${BMC_BOARD_SN:-N/A}")",
     "product_pn": "$(jesc "${BMC_PRODUCT_PN:-N/A}")",
+    "board_model": "$(jesc "${MB_BOARD_MODEL:-N/A}")",
     "bios": "$(jesc "${BIOS_VERSION:-N/A}")",
+    "bios_release_date": "$(jesc "${BIOS_RELEASE_DATE:-N/A}")",
+    "bios_vendor": "$(jesc "${BIOS_VENDOR:-N/A}")",
+    "bios_revision": "$(jesc "${BIOS_REVISION:-}")",
+    "smbios_version": "$(jesc "${SMBIOS_VERSION:-N/A}")",
+    "system_uuid": "$(jesc "${SYSTEM_UUID:-N/A}")",
+    "system_family": "$(jesc "${SYSTEM_FAMILY:-N/A}")",
+    "asset_tag": "$(jesc "${MB_ASSET_TAG:-N/A}")",
+    "tpm": "$(jesc "${TPM_INFO:-平台未暴露}")",
     "chassis_sn": "$(jesc "${CHASSIS_SN:-N/A}")",
+    "chassis_type": "$(jesc "${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-N/A}}")",
     "fabric_switch": "$(jesc "${FABRIC_SW:-}")"
   },
   "pcie": {

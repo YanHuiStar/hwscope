@@ -205,6 +205,7 @@ load_manifest "${MB_DIR}" dmidecode_system "dmidecode_system.log"
 load_manifest "${MB_DIR}" dmidecode_bios "dmidecode_bios.log"
 load_manifest "${MB_DIR}" dmidecode_chassis "dmidecode_chassis.log"
 load_manifest "${MB_DIR}" baseboard_summary "baseboard_summary.log"
+load_manifest "${MB_DIR}" dmidecode_tpm "dmidecode_tpm.log"
 MB_MANUFACTURER=$(extract "Manufacturer" "${dmidecode_system}")
 MB_PRODUCT=$(extract "Product Name" "${dmidecode_system}" | sed 's/[[:space:]]*-/-/g; s/^[[:space:]]*//; s/[[:space:]]*$//')
 # v1.54.47：SMBIOS 原值可能带多余空格（实测 Supermicro 写成 "AS -4124GO-NART"），
@@ -218,6 +219,27 @@ MB_BOARD_SN=$(extract "Serial Number" "${baseboard_summary}")
 MB_BOARD_PRODUCT=$(extract "Product Name" "${baseboard_summary}")
 BIOS_VERSION=$(extract "Version" "${dmidecode_bios}" | head -c 80)
 CHASSIS_SN=$(extract "Serial Number" "${dmidecode_chassis}")
+# ─── v1.62.29：补齐「已采集但报告未用」的主板关键字段 ───────────────────────
+#   动机：报告里的「型号」其实是 SMBIOS Type 1 的 System Product Name（整机产品名），
+#   真正的主板型号（Baseboard Product Name，如 Z14PN-D32/N Series）从未展示；BIOS 也只有
+#   版本号，缺发布日期——而判「BIOS 新旧/是否含某修复」主要靠日期。
+MB_BOARD_MODEL="${MB_BOARD_PRODUCT}"                      # 主板型号（Baseboard Product Name）
+BIOS_RELEASE_DATE=$(extract "Release Date" "${dmidecode_bios}")
+BIOS_VENDOR=$(extract "Vendor" "${dmidecode_bios}")
+BIOS_REVISION=$(extract "BIOS Revision" "${dmidecode_bios}")
+# SMBIOS 版本决定哪些字段读得到（3.x 才有 TPM/Slot 的完整字段），取 dmidecode 头部那行
+SMBIOS_VERSION=$(grep -m1 -oE 'SMBIOS [0-9]+\.[0-9]+(\.[0-9]+)?' "${dmidecode_bios}" 2>/dev/null | awk '{print $2}')
+SYSTEM_UUID=$(extract "UUID" "${dmidecode_system}")
+SYSTEM_FAMILY=$(extract "Family" "${dmidecode_system}")
+MB_ASSET_TAG=$(extract "Asset Tag" "${baseboard_summary}")
+# 机箱：dmidecode 的 Type 作为 BMC 未提供时的兜底（BMC 侧更权威，优先）
+DMI_CHASSIS_TYPE=$(extract "Type" "${dmidecode_chassis}")
+# TPM：平台不暴露时 dmidecode -t tpm 只有头部两行（Getting SMBIOS data / SMBIOS x.y present）
+TPM_INFO=""
+if [ -s "${dmidecode_tpm}" ] && grep -qiE 'Specification Version|TPM Device' "${dmidecode_tpm}" 2>/dev/null; then
+    _tpm_spec=$(extract "Specification Version" "${dmidecode_tpm}")
+    TPM_INFO="${_tpm_spec:-已安装}"
+fi
 
 # ─── CPU ───
 CPU_DIR="${OUT}/cpu"

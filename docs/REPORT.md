@@ -50,7 +50,7 @@ Markdown 报告的章节顺序如下（`##` 级标题即 HTML 卡片与侧栏目
 | 环境 | 设备形态、OS、内核、驱动、CUDA、Compute Mode、ECC Mode、采集耗时 | 始终 |
 
 > **判定依据**：设备形态由 `classify_machine` 综合 chassis 类型、内存 ECC、BMC 是否存在、加速卡数量与模组形态判定。模组形态（`_SXM` / `_OAM`）或加速卡 ≥4 张属强信号，先于 chassis 与 BMC 生效——因此采集环境缺 `ipmitool`、或 BIOS 把 Chassis Type 填成 `Other` 时，不会把 GPU 服务器降级判成工作站；证据不足时该行末会附「判定依据不足：…」，说明结论主要由哪条信号得出。
-| 主板 | 制造商、型号、整机 SN、整机 P/N、主板 SN、主板 P/N、机箱 SN、机箱 P/N、机箱类型、BIOS、PCIe Fabric Switch | 始终（Fabric Switch 仅无本地 GPU 时展示） |
+| 主板 | **识别信息**：制造商、整机型号、整机 SN/P/N、主板型号、主板 SN/P/N、机箱类型/SN/P/N、UUID、资产标签（+ PCIe Fabric Switch，仅无本地 GPU 时展示）<br>**固件与安全**：BIOS 版本、BIOS 发布日期、BIOS 厂商（含 Revision）、SMBIOS 版本、TPM | 始终 |
 | PCIe 拓扑与链路 | Fabric Switch 型号与端口数、链路统计、降速/降宽异常表 | 始终（无 `pcie_full` 数据时给 N/A 说明） |
 | CPU | 型号、插槽数、核心数、Stepping、频率、频率策略、处理器明细 | 始终 |
 | 内存 | 总量、插槽（已插/总数）、类型、速率、DIMM 明细 | 始终 |
@@ -677,6 +677,7 @@ logs/remote_logs/                           # 远程采集归档（独立）
 | v1.62.19 | FRU 机箱区进报告（机箱 P/N、机箱 SN 并与 dmidecode 交叉）；JSON 增 `bmc.chassis_*` 与 `bmc.fru_devices[]`（逐设备可读性）；`ipmitool fru print` 并入共享快照，一次采集只执行一次 |
 | v1.62.20 | 主板段按「整机/主板/机箱/固件」重排并加机箱类型；CPU 明细最大频率在 SMBIOS 值不可信时回落 `lscpu`（标 `*`）；电源编号 0 基/1 基归一 + 逐颗功耗对齐；MST 提示按实测状态分级（`ℹ️`/`⚠️`）|
 | v1.62.23 | FRU 读取增加摘要回退（全量日志为空时用 `ipmi_fru_summary.log`，机箱 P/N、主板/整机字段不再丢）；判空改为「有非注释内容」而非文件大小 |
+| v1.62.29 | 主板段拆「识别信息 / 固件与安全」两段：新增**主板型号**（Baseboard Product Name，此前只显示整机产品名）、BIOS 发布日期/厂商/Revision、SMBIOS 版本、UUID、资产标签、TPM；JSON `motherboard` 同步新增对应字段 |
 
 ## 附录 B 验证状态
 

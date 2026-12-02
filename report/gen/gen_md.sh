@@ -372,18 +372,31 @@ gen_md() {
 | 采集耗时 | ${TIMING_TOTAL:-N/A} |
 
 ## 主板
+### 识别信息
 | 项 | 值 |
 |----|----|
 | 制造商 | ${MB_MANUFACTURER:-N/A} |
-| 型号 | ${MB_PRODUCT:-N/A} |
+| 整机型号 | ${MB_PRODUCT:-N/A} |
 | 整机 SN | ${MB_SN:-N/A} |
 | 整机 P/N | ${BMC_PRODUCT_PN:-N/A} |
+| 主板型号 | ${MB_BOARD_MODEL:-N/A} |
 | 主板 SN | ${MB_BOARD_SN_DISP:-N/A} |
 | 主板 P/N | ${BMC_BOARD_PN:-N/A} |
+| 机箱类型 | ${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-N/A}} |
 | 机箱 SN | ${CHASSIS_SN:-N/A}$(if [ -n "${BMC_CHASSIS_SN:-}" ] && [ "${BMC_CHASSIS_SN}" != "${CHASSIS_SN:-}" ]; then printf '（FRU: %s）' "${BMC_CHASSIS_SN}"; fi) |
 | 机箱 P/N | ${BMC_CHASSIS_PN:-N/A} |
-| 机箱类型 | ${BMC_CHASSIS_TYPE:-N/A} |
-| BIOS | ${BIOS_VERSION:-N/A} |
+| UUID | ${SYSTEM_UUID:-N/A} |
+| 资产标签 | ${MB_ASSET_TAG:-N/A} |
+$(if [ -n "$FABRIC_SW" ] && [ "$GPU_COUNT" -eq 0 ]; then echo "| PCIe Fabric Switch | ${FABRIC_SW}（模组互联通道，NVIDIA HGX 或 AMD OAM 通用） |"; fi)
+
+### 固件与安全
+| 项 | 值 |
+|----|----|
+| BIOS 版本 | ${BIOS_VERSION:-N/A} |
+| BIOS 发布日期 | ${BIOS_RELEASE_DATE:-N/A} |
+| BIOS 厂商 | ${BIOS_VENDOR:-N/A}${BIOS_REVISION:+（Revision ${BIOS_REVISION}）} |
+| SMBIOS 版本 | ${SMBIOS_VERSION:-N/A} |
+| TPM | ${TPM_INFO:-平台未暴露} |
 $(if [ -n "$FABRIC_SW" ] && [ "$GPU_COUNT" -eq 0 ]; then echo "| PCIe Fabric Switch | ${FABRIC_SW}（模组互联通道，NVIDIA HGX 或 AMD OAM 通用） |"; fi)
 $(# v1.62.5：来源与缺失口径统一放表下注释——单元格里只留值（客户不该在主表里读采集实现细节）
 if [ -n "${BMC_PRODUCT_PN:-}" ] || [ -n "${BMC_BOARD_PN:-}" ] || [ "${BMC_PN_PLACEHOLDER:-0}" = "1" ]; then
