@@ -643,7 +643,7 @@ gen_acceptance() {
         case "${GPU_ECC_VERDICT:-PASS}" in
             FAIL) add_item "GPU ECC" "FAIL" "${_ecc_desc}<br>⚠️ 本次运行检出不可纠正错误（volatile > 0），数据完整性受影响，需报修" ;;
             WARN) if [ "${GPU_ECC_CE_DRIVEN:-0}" = "1" ]; then
-                      add_item "GPU ECC" "WARN" "${_ecc_desc}<br>⚠️ **累计可纠正错误（CE）数量级异常**：GPU${GPU_ECC_CE_CARD:-?} 累计 ${GPU_ECC_CE_MAX:-?} 条（正常机为 0~数百）——错误已被 ECC 纠正、当前与退役行均无异常，但数量级说明该卡显存长期在纠错；建议跑 DCGM memtest/长时间压测复核是否继续增长，若增长应报修"
+                      add_item "GPU ECC" "WARN" "${_ecc_desc}<br>⚠️ **累计可纠正错误（CE）已达需确认的量级**：GPU${GPU_ECC_CE_CARD:-?} 累计 ${GPU_ECC_CE_MAX:-?} 条（正常机为 0~数百）——错误已被 ECC 纠正、当前与退役行均无异常，但数量级说明该卡显存长期在纠错；建议跑 DCGM memtest/长时间压测复核是否继续增长，若增长应报修"
                   else
                       add_item "GPU ECC" "WARN" "${_ecc_desc}<br>当前无正在发生的错误，仅历史记录；建议跑显存压力后复测是否增长"
                   fi ;;

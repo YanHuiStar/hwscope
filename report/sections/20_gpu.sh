@@ -325,16 +325,17 @@ if [ -f "$GPU_ECC_CSV" ]; then
             GPU_ECC="${GPU_ECC_MODE} · 本次 CE ${GPU_ECC_CORR_VOL}/UE ${GPU_ECC_UNCORR_VOL} · 累计 CE ${GPU_ECC_CORR_AGG}/UE ${GPU_ECC_UNCORR_AGG}" ;;
     esac
     [ "${_ecc_nbad:-0}" -gt 0 ] 2>/dev/null && GPU_ECC="${GPU_ECC} · ⚠️ UE 集中在 GPU${GPU_ECC_BADCARDS//,/,GPU}"
-    # v1.62.0：累计可纠正错误（aggregate CE）**单独分档**——旧判据只看 volatile 与 aggregate UE，
-    #   CE 累计再大也不参与判定：实测 8×H200 的 XE9680 上 GPU2 aggregate CE = 190,649,472（1.9 亿），
-    #   而 volatile CE/UE 与退役行均为 0 → 旧实现判 PASS（漏报方向，最危险）。
-    #   阈值依据（可调）：正常机单卡 aggregate CE 为 0~数百（同批样本 122）；
-    #     ≥ 100000（10 万）→ WARN 并点名卡；1000~99999 → 仅在说明里标注（不改变结论）。
+    # v1.62.35：**累计可纠正错误（aggregate CE）按 10 次分档**（用户口径）——
+    #   ≥10 次 → ⚠️ WARN（标黄，进「有条件通过」）；1~9 次 → ℹ️ 提示（标蓝，不影响结论）；
+    #   0 → 不出现该表。
+    #   背景：v1.62.0 曾用 10 万作报警线，依据是「正常机 0~122、异常机 1681 万~1.9 亿」的样本断档；
+    #   但该阈值是经验值、非厂商标准（NVIDIA 只看 volatile 增长与退役行/UE），
+    #   现场口径改为**宁多报不漏报**：只要累计 CE ≥10 就提示人工确认。
     GPU_ECC_CE_LEVEL="ok"; GPU_ECC_CE_DRIVEN=0
-    if [ "${GPU_ECC_CE_MAX:-0}" -ge 100000 ] 2>/dev/null; then
+    if [ "${GPU_ECC_CE_MAX:-0}" -ge 10 ] 2>/dev/null; then
         GPU_ECC_CE_LEVEL="high"
-    elif [ "${GPU_ECC_CE_MAX:-0}" -ge 1000 ] 2>/dev/null; then
-        GPU_ECC_CE_LEVEL="mid"
+    elif [ "${GPU_ECC_CE_MAX:-0}" -gt 0 ] 2>/dev/null; then
+        GPU_ECC_CE_LEVEL="low"
     fi
     [ "$GPU_ECC_CE_LEVEL" != "ok" ] && \
         GPU_ECC="${GPU_ECC} · 累计 CE 最高 GPU${GPU_ECC_CE_CARD:-?} ${GPU_ECC_CE_MAX}"
@@ -343,7 +344,7 @@ if [ -f "$GPU_ECC_CSV" ]; then
     #        ② 生成「逐卡 ECC 明细」小表，只列有计数的卡，交付时一眼看出是哪张卡。
     case "${GPU_ECC_CE_LEVEL}" in
         high) GPU_ECC="⚠️ ${GPU_ECC}" ;;
-        mid)  GPU_ECC="ℹ️ ${GPU_ECC}" ;;
+        low)  GPU_ECC="ℹ️ ${GPU_ECC}" ;;
     esac
     # v1.62.34：**只要有 CE 就标出来**（不再按数量分档决定"标不标"）——
     #   用户口径：可纠正错误即便少量也要在验收里可见；数量大小只决定级别（提示/警告）。
@@ -360,11 +361,10 @@ if [ -f "$GPU_ECC_CSV" ]; then
                 if (ce == 0 && ue == 0) next
                 why = ""
                 if (ue > 0)                     why = "存在不可纠正错误（UE），需处理"
-                else if (ce >= 100000)           why = "累计可纠正错误 ≥10 万，建议压测复测并联络厂商"
-                else if (ce >= 1000)             why = "累计可纠正错误偏高（≥1000），观察是否持续增长"
-                else                             why = "少量可纠正错误，属正常范围（持续观察）"
+                else if (ce >= 10)               why = "累计可纠正错误 ≥10 次，建议压测复测确认是否增长"
+                else                             why = "累计可纠正错误少于 10 次，观察即可"
                 # v1.62.34：**只要有 CE 就打标**——≥10 万或 UE>0 用 ⚠️（橙），其余用 ℹ️（蓝）
-                mark = (ue > 0 || ce >= 100000) ? "⚠️ " : "ℹ️ "
+                mark = (ue > 0 || ce >= 10) ? "⚠️ " : "ℹ️ "
                 printf "| GPU%s | %s%s | %s | %s |\n", idx, mark, ce, ue, why
             }')
     fi
