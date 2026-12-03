@@ -647,7 +647,11 @@ gen_acceptance() {
                   else
                       add_item "GPU ECC" "WARN" "${_ecc_desc}<br>当前无正在发生的错误，仅历史记录；建议跑显存压力后复测是否增长"
                   fi ;;
-            *)    # v1.54.28：全 0 时不必复述四组计数，一句话够用
+            *)    # v1.62.34：只要有 CE（任意数量）就先给蓝色「提示」，数量只决定级别
+                  if [ "${GPU_ECC_CE_ANY:-0}" = "1" ] 2>/dev/null; then
+                      add_item "GPU ECC" "INFO" "${_ecc_desc}<br>存在**可纠正错误（CE）**，已被 ECC 纠正、不影响数据完整性：${GPU_ECC_CE_LIST:-见报告逐卡明细}；建议压测后复测是否增长"
+                  elif true; then    # 保持原 PASS 分支结构
+                  # v1.54.28：全 0 时不必复述四组计数，一句话够用
                   # v1.56.13：有卡未被驱动接管时注明统计范围——否则「PASS」会被读成"整机 GPU 都健康"，
                   #   而掉卡那张根本没有读数（实测 A100 掉卡机 7/8 可用却全项 PASS）
                   _ecc_scope=""
@@ -668,6 +672,7 @@ gen_acceptance() {
                       add_item "GPU ECC" "PASS" "本次与累计均无错误（volatile 0 / aggregate 0）${_remap_tail}${_ecc_scope}"
                   else
                       add_item "GPU ECC" "PASS" "${_ecc_desc}${_ecc_scope}"
+                  fi
                   fi ;;
         esac
         fi

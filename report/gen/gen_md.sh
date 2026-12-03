@@ -607,9 +607,10 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
             echo ""
             # v1.62.33：只有达到告警级（UE>0 或累计 CE ≥1000）才用 ⚠️ 强调；
             #   少量可纠正错误（同批正常机 0~122）用中性「注：」，避免把正常机标成告警。
+            # v1.62.34：**只要有 CE 就标出来**；级别只决定图标与措辞
             case "${GPU_ECC_CE_LEVEL:-ok}" in
-                mid|high) echo "> ⚠️ 下列 GPU 存在 ECC 计数（累计/不可纠正），详见「验收清单 · GPU ECC」项" ;;
-                *)        echo "> 注：下列 GPU 有少量可纠正错误，属正常范围（持续观察即可）" ;;
+                high) echo "> ⚠️ 下列 GPU 存在 ECC 计数（累计可纠正 ≥10 万或存在不可纠正），详见「验收清单 · GPU ECC」项" ;;
+                *)    echo "> ℹ️ 下列 GPU 存在可纠正错误（CE，已被 ECC 纠正、不影响数据完整性），详见「验收清单 · GPU ECC」项" ;;
             esac
             echo ""
             echo "| 卡 | 累计 CE | 累计 UE | 说明 |"

@@ -345,6 +345,10 @@ if [ -f "$GPU_ECC_CSV" ]; then
         high) GPU_ECC="⚠️ ${GPU_ECC}" ;;
         mid)  GPU_ECC="ℹ️ ${GPU_ECC}" ;;
     esac
+    # v1.62.34：**只要有 CE 就标出来**（不再按数量分档决定"标不标"）——
+    #   用户口径：可纠正错误即便少量也要在验收里可见；数量大小只决定级别（提示/警告）。
+    GPU_ECC_CE_ANY=0
+    GPU_ECC_CE_LIST=""
     GPU_ECC_CARDS_MD=""
     _ecc_inv="${GPU_DIR}/gpu_ecc_inventory.csv"
     [ -f "$_ecc_inv" ] || _ecc_inv="$(ls "${GPU_DIR}"/gpu_ecc_inventory*.csv 2>/dev/null | head -1)"
@@ -359,9 +363,20 @@ if [ -f "$GPU_ECC_CSV" ]; then
                 else if (ce >= 100000)           why = "累计可纠正错误 ≥10 万，建议压测复测并联络厂商"
                 else if (ce >= 1000)             why = "累计可纠正错误偏高（≥1000），观察是否持续增长"
                 else                             why = "少量可纠正错误，属正常范围（持续观察）"
-                mark = (ue > 0 || ce >= 100000) ? "⚠️ " : (ce >= 1000 ? "⚠️ " : "")
+                # v1.62.34：**只要有 CE 就打标**——≥10 万或 UE>0 用 ⚠️（橙），其余用 ℹ️（蓝）
+                mark = (ue > 0 || ce >= 100000) ? "⚠️ " : "ℹ️ "
                 printf "| GPU%s | %s%s | %s | %s |\n", idx, mark, ce, ue, why
             }')
+    fi
+
+    if [ -n "${GPU_ECC_CARDS_MD:-}" ]; then
+        GPU_ECC_CE_ANY=1
+        GPU_ECC_CE_LIST=$(printf '%s\n' "$GPU_ECC_CARDS_MD" | awk -F'|' '
+            $2 ~ /GPU/ {
+                card=$2; ce=$3; sub(/^[ \t]+/, "", ce); sub(/[ \t]+$/, "", ce)
+                gsub(/⚠️|ℹ️/, "", ce); gsub(/[ \t]/, "", ce)
+                if (ce != "" && ce != "0") printf "%s CE %s、", card, ce
+            }' | sed 's/、$//')
     fi
     # 判定（供验收清单消费）
     if   [ "${GPU_ECC_UNCORR_VOL:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="FAIL"
