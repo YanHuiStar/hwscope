@@ -324,7 +324,7 @@ if [ -f "$GPU_ECC_CSV" ]; then
         *)
             GPU_ECC="${GPU_ECC_MODE} · 本次 CE ${GPU_ECC_CORR_VOL}/UE ${GPU_ECC_UNCORR_VOL} · 累计 CE ${GPU_ECC_CORR_AGG}/UE ${GPU_ECC_UNCORR_AGG}" ;;
     esac
-    [ "${_ecc_nbad:-0}" -gt 0 ] 2>/dev/null && GPU_ECC="${GPU_ECC} · ⚠️ UE 集中在 GPU${GPU_ECC_BADCARDS//,/,GPU}"
+    [ "${_ecc_nbad:-0}" -gt 0 ] 2>/dev/null && GPU_ECC="${GPU_ECC} · ❌ UE 集中在 GPU${GPU_ECC_BADCARDS//,/,GPU}"
     # v1.62.35：**累计可纠正错误（aggregate CE）按 10 次分档**（用户口径）——
     #   ≥10 次 → ⚠️ WARN（标黄，进「有条件通过」）；1~9 次 → ℹ️ 提示（标蓝，不影响结论）；
     #   0 → 不出现该表。
@@ -342,10 +342,15 @@ if [ -f "$GPU_ECC_CSV" ]; then
     # v1.62.33：**可纠正错误也要在报告里凸显**（原先只在验收项文字里出现，正文看不到）。
     #   做法：① ECC 环境行按级别加图标（high=⚠️ / mid=ℹ️），HTML 侧引用块与单元格会随之着色；
     #        ② 生成「逐卡 ECC 明细」小表，只列有计数的卡，交付时一眼看出是哪张卡。
-    case "${GPU_ECC_CE_LEVEL}" in
-        high) GPU_ECC="⚠️ ${GPU_ECC}" ;;
-        low)  GPU_ECC="ℹ️ ${GPU_ECC}" ;;
-    esac
+    # v1.62.36：不可纠正（本次或历史）→ ❌；CE ≥10 → ⚠️；CE 1~9 → ℹ️
+    if [ "${GPU_ECC_UNCORR_VOL:-0}" -gt 0 ] 2>/dev/null || [ "${GPU_ECC_UNCORR_AGG:-0}" -gt 0 ] 2>/dev/null; then
+        GPU_ECC="❌ ${GPU_ECC}"
+    else
+        case "${GPU_ECC_CE_LEVEL}" in
+            high) GPU_ECC="⚠️ ${GPU_ECC}" ;;
+            low)  GPU_ECC="ℹ️ ${GPU_ECC}" ;;
+        esac
+    fi
     # v1.62.34：**只要有 CE 就标出来**（不再按数量分档决定"标不标"）——
     #   用户口径：可纠正错误即便少量也要在验收里可见；数量大小只决定级别（提示/警告）。
     GPU_ECC_CE_ANY=0
@@ -360,12 +365,14 @@ if [ -f "$GPU_ECC_CSV" ]; then
                 idx=$1; ce=$6+0; ue=$7+0
                 if (ce == 0 && ue == 0) next
                 why = ""
-                if (ue > 0)                     why = "存在不可纠正错误（UE），需处理"
+                if (ue > 0)                     why = "存在**不可纠正错误（UE，历史累计）**，数据完整性受影响，需报修"
                 else if (ce >= 10)               why = "累计可纠正错误 ≥10 次，建议压测复测确认是否增长"
                 else                             why = "累计可纠正错误少于 10 次，观察即可"
                 # v1.62.34：**只要有 CE 就打标**——≥10 万或 UE>0 用 ⚠️（橙），其余用 ℹ️（蓝）
-                mark = (ue > 0 || ce >= 10) ? "⚠️ " : "ℹ️ "
-                printf "| GPU%s | %s%s | %s | %s |\n", idx, mark, ce, ue, why
+                # v1.62.36：CE 列按量级标（≥10 ⚠️ / 其余 ℹ️）；UE 列单独标 ❌（不可纠正）
+                ce_mark = (ce >= 10) ? "⚠️ " : "ℹ️ "
+                ue_mark = (ue > 0) ? "❌ " : ""
+                printf "| GPU%s | %s%s | %s%s | %s |\n", idx, ce_mark, ce, ue_mark, ue, why
             }')
     fi
 
@@ -381,7 +388,7 @@ if [ -f "$GPU_ECC_CSV" ]; then
     # 判定（供验收清单消费）
     if   [ "${GPU_ECC_UNCORR_VOL:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="FAIL"
     elif [ "${GPU_ECC_CORR_VOL:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="WARN"
-    elif [ "${GPU_ECC_UNCORR_AGG:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="WARN"
+    elif [ "${GPU_ECC_UNCORR_AGG:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="FAIL"   # v1.62.36：历史不可纠正也判 FAIL
     elif [ "$GPU_ECC_CE_LEVEL" = "high" ]; then GPU_ECC_VERDICT="WARN"; GPU_ECC_CE_DRIVEN=1
     else GPU_ECC_VERDICT="PASS"; fi
 fi

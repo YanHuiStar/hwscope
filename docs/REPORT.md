@@ -286,7 +286,7 @@ bash report/report.sh <采集目录> --acceptance     # 生成 hwscope_acceptanc
 | CPU 配置一致 | 默认 | 多颗 CPU 型号/Stepping/核数不一致判 FAIL；单颗判 N/A |
 | 内存容量一致 | 默认 | 容量混插判 WARN（空槽不参与统计） |
 | 内存 ECC | 默认 | 有 ECC 纠错 PASS；无 ECC / 类型未知判 WARN |
-| GPU ECC | 默认 | 分性质+时机判定：本次(volatile)不可纠正>0 → FAIL；可纠正>0 或 累计(aggregate)不可纠正>0 → WARN；**单卡累计可纠正 ≥ 10 → WARN**（v1.62.35 起门槛，原为 10 万；逐卡点名）｜**单卡累计可纠正 1~9 → ℹ️ 提示**（逐卡标注，不影响结论）；**退役行（remapped rows，永久记录、重启不清零）并入判定**：`Remapping Failure Occurred=Yes` → FAIL（厂商 RMA 条件）、`pending=Yes` → WARN（重启后复查）、UE>0 或 CE≥8 → WARN（曾发生并已遮蔽，记录并观察）；全 0 → PASS；ECC 被关闭(Mode=Disabled) → WARN（计数恒 0，无法反映显存健康）|
+| GPU ECC | 默认 | 分性质+时机判定：本次(volatile)不可纠正>0 → FAIL；累计(aggregate)不可纠正>0 → **FAIL（v1.62.36 起，原 WARN）**；本次可纠正>0 → WARN；**单卡累计可纠正 ≥ 10 → WARN**（v1.62.35 起门槛，原为 10 万；逐卡点名）｜**单卡累计可纠正 1~9 → ℹ️ 提示**（逐卡标注，不影响结论）；**退役行（remapped rows，永久记录、重启不清零）并入判定**：`Remapping Failure Occurred=Yes` → FAIL（厂商 RMA 条件）、`pending=Yes` → WARN（重启后复查）、UE>0 或 CE≥8 → WARN（曾发生并已遮蔽，记录并观察）；全 0 → PASS；ECC 被关闭(Mode=Disabled) → WARN（计数恒 0，无法反映显存健康）|
 | GPU 功耗上限 | 条件 | Current ≠ Default 时 WARN（见 §8.7） |
 | PCIe AER 错误 | 条件 | 可纠正 WARN，不可纠正 FAIL |
 | GPU XID 错误历史 | 条件 | 按码分档：硬件类（48/62/63/74/79/13/31）判 WARN；Fabric 与已纠正类（149/119/120/94/95/38）判「提示」，列出但不计入结论（见 §8.12） |
@@ -520,7 +520,7 @@ SMBIOS 中存在地址未填充的槽位记录时，BIOS 写 `0000:00:00.0`，�
 | **`ECC Mode = Disabled`** | **WARN（优先于下述各档）**：关闭后计数恒为 0，不可作为健康依据；数据中心卡应开启 ECC。恢复方式：`nvidia-smi -i <卡号> -e 1` 后重启并复采 |
 | `volatile 不可纠正 > 0` | FAIL（需报修） |
 | `volatile 可纠正 > 0` | WARN |
-| `aggregate 不可纠正 > 0` 且 `volatile 不可纠正 = 0` | WARN（历史记录，建议跑一轮显存压力后复测 volatile 是否增长） |
+| `aggregate 不可纠正 > 0`（历史累计） | **FAIL（v1.62.36 起，原 WARN）**——显存曾发生不可纠正错误，即使当前 volatile 已归零或计数被重置，也需报修确认；报告与验收均标 ❌ |
 | **`aggregate 可纠正 ≥ 10`（单卡）** | **WARN（v1.62.35 起门槛，原 v1.62.0 为 10 万）**——累计可纠正错误已达需确认量级，报告逐卡点名（如「GPU2 累计约 1.9 亿条」）。**可纠正错误虽已被 ECC 纠正、不直接损坏数据，但数量级远超正常机（0~数百），说明该卡 HBM 长期在纠错**；1000~99999 仅在说明里标注、不改变结论（避免正常老化被当故障） |
 | **退役行 `Remapping Failure Occurred = Yes`** | **FAIL**——显存行无法被遮蔽，属 NVIDIA 厂商 RMA 条件 |
 | **退役行 `pending = Yes`** | **WARN**——待处理的页/行重映射，重启后复查是否已处理；持续 pending 需报修 |
@@ -682,6 +682,7 @@ logs/remote_logs/                           # 远程采集归档（独立）
 | v1.62.33 | **可纠正错误（CE）在正文凸显**：ECC 行按级别加 ⚠️/ℹ️ 图标；GPU 段新增「逐卡 ECC 明细」小表（只列有计数的卡，≥10 万或 UE>0 标 ⚠️，少量 CE 用中性「注：」），HTML 侧随之着色 |
 | v1.62.34 | **只要有 CE 就标出来**：验收「GPU ECC」对任意 aggregate CE>0 给 `ℹ️ 提示`（蓝，计入提示数），≥10 万仍为 `⚠️ WARN`；报告逐卡 ECC 表的 CE 单元格一律带图标（≥10 万/UE→⚠️，其余→ℹ️） |
 | v1.62.35 | 单卡累计可纠正（aggregate CE）门槛由 **10 万** 下调为 **10**（用户口径）：≥10 → ⚠️ WARN（进「有条件通过」）；1~9 → ℹ️ 提示（蓝，不影响结论）；同机内逐卡可分别落档 |
+| v1.62.36 | **历史累计不可纠正（aggregate UE > 0）由 WARN 改为 FAIL**（用户口径）：验收判 FAIL、报告 ECC 行与逐卡 UE 列标 ❌；逐卡表 CE/UE 分列标注，UE>0 不再误标在 CE 列 |
 
 ## 附录 B 验证状态
 
