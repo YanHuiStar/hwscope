@@ -133,14 +133,6 @@ if (($H -notmatch '^[^@\s]+@[^@\s]+$') -and ($H -notmatch '^[A-Za-z0-9._-]+$')) 
     Show-Usage
     exit 1
 }
-# v1.62.17：回显「密码从哪来、多长」——参数拼错/环境变量没生效时能立刻看出来
-if ($BmcPassword -or $env:HWSCOPE_BMC_PASSWORD) {
-    $pwSrc = if ($BmcPassword) { "参数 -BmcPassword" } else { "环境变量 HWSCOPE_BMC_PASSWORD" }
-    $pwLen = if ($BmcPassword) { $BmcPassword.Length } else { $env:HWSCOPE_BMC_PASSWORD.Length }
-    Write-Host ("[INFO] BMC 密码已接收（来源: {0}，长度 {1}）" -f $pwSrc, $pwLen) -ForegroundColor Gray
-} else {
-    Write-Host "[INFO] 未收到 BMC 密码（参数与环境变量都为空）→ 本次只采带内（KCS）" -ForegroundColor Yellow
-}
 $ErrorActionPreference = "Stop"
 
 # ─── 依赖检查（Windows 自带） ───
@@ -393,6 +385,21 @@ function Invoke-SSHRetry {
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "  HwScope 远程采集 → $H (Windows)" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
+
+# v1.62.31：密码来源提示**移到 banner 之后**——原先打在 banner 之前，首屏第一行是配置细节，
+#   把「这是什么工具、连哪台机」挤到下面去，读起来别扭。同时不再例行打印长度：
+#   长度属于「收到什么样的密码」的细节，只在**看起来不对**（过短）时才提示，正常只报来源。
+if ($BmcPassword -or $env:HWSCOPE_BMC_PASSWORD) {
+    $pwSrc = if ($BmcPassword) { "参数 -BmcPassword" } else { "环境变量 HWSCOPE_BMC_PASSWORD" }
+    $pwLen = if ($BmcPassword) { $BmcPassword.Length } else { $env:HWSCOPE_BMC_PASSWORD.Length }
+    if ($pwLen -lt 4) {
+        Write-Host ("[WARN] BMC 密码来源: {0}，但长度只有 {1} 位 —— 可能没传全（检查引号/转义）" -f $pwSrc, $pwLen) -ForegroundColor Yellow
+    } else {
+        Write-Host ("[INFO] BMC 密码来源: {0}（已接收）" -f $pwSrc) -ForegroundColor Gray
+    }
+} else {
+    Write-Host "[INFO] 未收到 BMC 密码（参数与环境变量都为空）→ 本次只采带内（KCS）" -ForegroundColor Yellow
+}
 
 # v1.54.16：先问一次 SSH 密码，后续 ssh/scp 全靠 askpass 免交互（三步模式不再输 3 次）
 $UseAskPass = Initialize-SshAskPass
