@@ -601,6 +601,21 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
         if [ -n "$NV_LINK_SUMMARY" ] && [ "$NV_LINK_SUMMARY" != "N/A" ]; then
             echo "| NVLink | ${NV_LINK_SUMMARY} |"
         fi
+        # v1.62.33：**可纠正错误也凸显** —— 只列有计数的卡；⚠️ 前缀会让 HTML 单元格着色
+        #   （cell_class 认 ⚠），客户不会只看到「另有 1 项提示」却找不到是哪张卡。
+        if [ -n "${GPU_ECC_CARDS_MD:-}" ]; then
+            echo ""
+            # v1.62.33：只有达到告警级（UE>0 或累计 CE ≥1000）才用 ⚠️ 强调；
+            #   少量可纠正错误（同批正常机 0~122）用中性「注：」，避免把正常机标成告警。
+            case "${GPU_ECC_CE_LEVEL:-ok}" in
+                mid|high) echo "> ⚠️ 下列 GPU 存在 ECC 计数（累计/不可纠正），详见「验收清单 · GPU ECC」项" ;;
+                *)        echo "> 注：下列 GPU 有少量可纠正错误，属正常范围（持续观察即可）" ;;
+            esac
+            echo ""
+            echo "| 卡 | 累计 CE | 累计 UE | 说明 |"
+            echo "|----|---------|---------|------|"
+            printf '%s\n' "${GPU_ECC_CARDS_MD}"
+        fi
         if [ -n "${GPU_XGMI_SUMMARY:-}" ]; then
             echo "| xGMI | ${GPU_XGMI_SUMMARY} |"
         fi

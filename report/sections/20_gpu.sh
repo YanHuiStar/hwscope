@@ -338,6 +338,31 @@ if [ -f "$GPU_ECC_CSV" ]; then
     fi
     [ "$GPU_ECC_CE_LEVEL" != "ok" ] && \
         GPU_ECC="${GPU_ECC} · 累计 CE 最高 GPU${GPU_ECC_CE_CARD:-?} ${GPU_ECC_CE_MAX}"
+    # v1.62.33：**可纠正错误也要在报告里凸显**（原先只在验收项文字里出现，正文看不到）。
+    #   做法：① ECC 环境行按级别加图标（high=⚠️ / mid=ℹ️），HTML 侧引用块与单元格会随之着色；
+    #        ② 生成「逐卡 ECC 明细」小表，只列有计数的卡，交付时一眼看出是哪张卡。
+    case "${GPU_ECC_CE_LEVEL}" in
+        high) GPU_ECC="⚠️ ${GPU_ECC}" ;;
+        mid)  GPU_ECC="ℹ️ ${GPU_ECC}" ;;
+    esac
+    GPU_ECC_CARDS_MD=""
+    _ecc_inv="${GPU_DIR}/gpu_ecc_inventory.csv"
+    [ -f "$_ecc_inv" ] || _ecc_inv="$(ls "${GPU_DIR}"/gpu_ecc_inventory*.csv 2>/dev/null | head -1)"
+    if [ -n "${_ecc_inv:-}" ] && [ -f "$_ecc_inv" ]; then
+        GPU_ECC_CARDS_MD=$(grep -v '^#' "$_ecc_inv" 2>/dev/null | awk -F', *' '
+            NR==1 { next }                        # 表头
+            {
+                idx=$1; ce=$6+0; ue=$7+0
+                if (ce == 0 && ue == 0) next
+                why = ""
+                if (ue > 0)                     why = "存在不可纠正错误（UE），需处理"
+                else if (ce >= 100000)           why = "累计可纠正错误 ≥10 万，建议压测复测并联络厂商"
+                else if (ce >= 1000)             why = "累计可纠正错误偏高（≥1000），观察是否持续增长"
+                else                             why = "少量可纠正错误，属正常范围（持续观察）"
+                mark = (ue > 0 || ce >= 100000) ? "⚠️ " : (ce >= 1000 ? "⚠️ " : "")
+                printf "| GPU%s | %s%s | %s | %s |\n", idx, mark, ce, ue, why
+            }')
+    fi
     # 判定（供验收清单消费）
     if   [ "${GPU_ECC_UNCORR_VOL:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="FAIL"
     elif [ "${GPU_ECC_CORR_VOL:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="WARN"
