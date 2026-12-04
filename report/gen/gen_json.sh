@@ -262,6 +262,10 @@ ${dimms_json}
   },
   "gpu": {
     "count": "${GPU_COUNT:-0}",
+    "pci_present": "${GPU_PCI_N:-0}",
+    "nvml_present": "${GPU_NVML_N:-0}",
+    "missing_bdf": "$(jesc "${GPU_MISSING_BDFS:-}")",
+    "missing_cause": "$(jesc "${GPU_MISSING_CAUSE:-}")",
     "models": "$(jesc "${GPU_NAMES:-N/A}")",
     "memory_total": "$(jesc "${GPU_MEM:-N/A}")",
     "memory_spec": "$(jesc "${GPU_MEM_SPEC:-N/A}")",

@@ -548,11 +548,11 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
     else
         echo "| 项 | 值 |"
     echo "|----|----|"
-    echo "| 数量 | ${GPU_COUNT:-0} |"
+    echo "| GPU 数量 | 驱动可用 ${GPU_COUNT:-0}$([ "${GPU_PCI_N:-0}" -gt 0 ] 2>/dev/null && echo " / PCI 枚举 ${GPU_PCI_N}")$([ -n "${GPU_MISSING_BDFS:-}" ] && echo " ⚠️") |"
     # v1.56.12：PCI 枚举数与驱动可用数不一致时明确写出差额——实测 A100 掉卡机
     #   PCI 仍枚举 8 张、nvidia-smi 只有 7 张，报告只写 7 会让读者以为平台就是 7 卡。
     if [ "${GPU_PCI_PRESENT:-0}" -gt "${GPU_COUNT:-0}" ] 2>/dev/null; then
-        echo "| ⚠️ 数量差异 | PCI 枚举 ${GPU_PCI_PRESENT} 张，驱动可用 ${GPU_COUNT} 张——差额 $(( GPU_PCI_PRESENT - GPU_COUNT )) 张未接管（疑似掉卡/驱动未加载），见 XID 与 dmesg |"
+        echo "| ⚠️ 未接管 | BDF ${GPU_MISSING_BDFS:-未知}（PCI 有设备、驱动未接管${GPU_MISSING_CAUSE:+；dmesg: ${GPU_MISSING_CAUSE}}）——处置：重插该卡/查供电与固件，必要时 RMA |"
     fi
     echo "| 型号 | ${GPU_NAMES:-N/A} |"
     # v1.59.0：检测值与额定值分别标注单位，并说明 GiB/GB 是同一容量的两种口径——

@@ -392,6 +392,49 @@ if [ -f "$GPU_ECC_CSV" ]; then
     elif [ "$GPU_ECC_CE_LEVEL" = "high" ]; then GPU_ECC_VERDICT="WARN"; GPU_ECC_CE_DRIVEN=1
     else GPU_ECC_VERDICT="PASS"; fi
 fi
+# ─── v1.62.38：PCI 枚举 vs 驱动接管（分清「掉卡」与「平台无卡」）───────────────
+#   为什么要分两层：`lspci` 看到的是**物理在不在 PCI 总线上**，`nvidia-smi` 看到的是**驱动有没有接管**。
+#   实测一台 H100 SXM5 8 卡机：PCI 枚举 8 张、nvidia-smi 只认 7 张（缺 9a:00.0），
+#   dmesg 里 `nvidia 0000:9a:00.0: enabling device` 之后 `Failed to allocate NvKmsKapiDevice`——
+#   属"卡在、驱动起不来"；而 PCI 也看不到则是"物理不在/没插好/没上电"，两者处置完全不同。
+GPU_PCI_N=${GPU_PCI_PRESENT:-0}
+GPU_NVML_N=${GPU_COUNT:-0}
+GPU_MISSING_BDFS=""
+GPU_MISSING_CAUSE=""
+if [ "${GPU_PCI_N:-0}" -gt 0 ] 2>/dev/null && [ -f "${lspci_all:-/nonexistent}" ]; then
+    # 归一化：`00000000:18:00.0` / `0000:18:00.0` → `18:00.0`；本身就是 `18:00.0` 时**不能**再剥
+    #   （旧写法 sed '^[0-9a-f]+:' 会把 `18:` 当 domain 剥掉，剩 `00.0` → 全部误判为"缺卡"）
+    _norm_bdf() {
+        printf '%s' "$1" | tr 'A-F' 'a-f' | awk -F: '{ if (NF >= 3) print $(NF-1)":"$NF; else print $0 }'
+    }
+    _pci_bdfs=$(grep -iE '3D controller|Processing accelerators' "${lspci_all}" 2>/dev/null \
+                | awk '{print $1}' | while read -r b; do _norm_bdf "$b"; done | sort -u)
+    _nvml_bdfs=""
+    if [ -n "${GPU_CSV:-}" ] && [ -f "${GPU_CSV}" ]; then
+        _nvml_bdfs=$(grep -v '^#' "${GPU_CSV}" 2>/dev/null | awk -F', *' 'NR>1 {print $4}' \
+                     | while read -r b; do _norm_bdf "$b"; done | sort -u)
+    fi
+    if [ -n "$_pci_bdfs" ] && [ -n "$_nvml_bdfs" ]; then
+        GPU_MISSING_BDFS=$(comm -23 <(printf '%s\n' "$_pci_bdfs") <(printf '%s\n' "$_nvml_bdfs") | tr '\n' ' ' | sed 's/ $//')
+    fi
+    # 为缺失的卡抓一条 dmesg 线索（优先 ERROR/failed/Xid 行）
+    if [ -n "${GPU_MISSING_BDFS:-}" ]; then
+        _dl=""
+        for _f in "${OS_DIR:-/nonexistent}/dmesg_nvidia.log" "${OS_DIR:-/nonexistent}/dmesg_full.log"; do
+            [ -f "$_f" ] && [ -z "$_dl" ] && {
+                for _b in $GPU_MISSING_BDFS; do
+                    # dmesg 里的写法是 0000:9a:00.0
+                    _hit=$(grep -iE "0000:${_b}([^0-9a-f]|$)|${_b}" "$_f" 2>/dev/null \
+                           | grep -iE 'ERROR|fail|Xid|timeout|abort' | head -1 \
+                           | sed -E 's/^\[[^]]*\][[:space:]]*//' | cut -c1-110)
+                    [ -n "$_hit" ] && { _dl="$_hit"; break; }
+                done
+            }
+        done
+        GPU_MISSING_CAUSE="$_dl"
+    fi
+fi
+
 # GPU 序列号列表（资产追踪；消费卡 serial=0 时忽略）
 GPU_SERIALS=$(_gpu_csv_body "$GPU_CSV" | awk -F',' '{gsub(/^ +/,"",$3); gsub(/ +$/,"",$3); if($3!="" && $3!="0" && $3!="[N/A]") print $3}' | tr '\n' ',' | sed 's/,$//')
 

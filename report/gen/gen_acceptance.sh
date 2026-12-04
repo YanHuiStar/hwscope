@@ -699,6 +699,15 @@ gen_acceptance() {
         fi
     fi
 
+    # ── v1.62.38：GPU 数量完整性（仅 PCI>驱动 时追加，不改变默认项数）──
+    #   实测一台 H100 SXM5 8 卡机：lspci 枚举 8 张、nvidia-smi 只接管 7 张（缺 9a:00.0），
+    #   而其余项全部 PASS 或只报历史事件，整机仍判「有条件通过」——**掉一张卡不进结论**。
+    #   PCI 有设备但驱动没接管 = 卡在、初始化失败；PCI 也看不到 = 物理不在（另属配置问题）。
+    if [ "${GPU_PCI_N:-0}" -gt "${GPU_NVML_N:-0}" ] 2>/dev/null; then
+        _miss_n=$(( GPU_PCI_N - GPU_NVML_N ))
+        add_item "GPU 数量完整" "FAIL" "PCI 枚举 ${GPU_PCI_N} 张，驱动仅接管 ${GPU_NVML_N} 张——**${_miss_n} 张未接管**（BDF ${GPU_MISSING_BDFS:-未知}）${GPU_MISSING_CAUSE:+<br>dmesg: ${GPU_MISSING_CAUSE}}<br>处置：重插该卡 / 查供电与固件，必要时 RMA；此项反映「卡在但驱动起不来」，与「平台无卡」不同"
+    fi
+
     # ── v1.53.37：PCIe AER 错误（仅检出才追加项，不改变默认项数）──
     #   与「PCIe 链路完整」互补：后者只看 LnkCap vs LnkSta（速率/宽度），
     #   看不到 AER 计数——实测一台 8×MI300X 在 32:01.0 上持续 255 处可纠正接收错误，
