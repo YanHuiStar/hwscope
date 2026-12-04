@@ -706,6 +706,7 @@ logs/remote_logs/                           # 远程采集归档（独立）
 | v1.62.36 | **历史累计不可纠正（aggregate UE > 0）由 WARN 改为 FAIL**（用户口径）：验收判 FAIL、报告 ECC 行与逐卡 UE 列标 ❌；逐卡表 CE/UE 分列标注，UE>0 不再误标在 CE 列 |
 | v1.62.37 | **空电源位不再误判为故障**：`PS*_Status = Not Readable / na / ns` 归为「未装/不可读」（只有 `0x0` 才算坏）；SMBIOS Type 39 中容量 `0 W` 的记录在明细里标「—（空槽）」，平台注改为「共 N 条记录，实际在位 M 颗」 |
 | v1.62.38 | **GPU 数量分两层看**：报告 GPU 段常显「驱动可用 N / PCI 枚举 M」，不等时新增「⚠️ 未接管」行（**点名缺失 BDF** + 该 BDF 的 dmesg 线索）；验收新增条件项「GPU 数量完整」（仅 PCI>驱动 时出现，判 FAIL）；JSON 加 `pci_present / nvml_present / missing_bdf / missing_cause` |
+| v1.62.39 | 报告整理：GPU 段「数量」与「数量差异」合并为一行 `驱动可用 X / PCI 枚举 Y`（附未接管 BDF）；显存总量标注「N 张可用卡」并改口径说明（不再给 GiB↔GB 换算系数）；GPU 段内 XID 行去掉自指（「→ 处置见 GPU 段」）；验收「硬件概览」加**内存厂商**（如 `SK Hynix×32`）、GPU 行注明 PCI 枚举与未接管、电源数量改**实际在位**并注明空置电源位 |
 
 ## 附录 B 验证状态
 

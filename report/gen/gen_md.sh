@@ -559,11 +559,14 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
     #   原来「2149 GiB/2304GB」并排只标「检测/额定」，读者会以为检测比额定少了 155。
     #   注意**不要**把 GiB 换算成 GB 再摆一起：换算得 2307 GB（nvidia-smi 自身按 268.6 GiB/卡取整），
     #   与额定 2304 GB 差 3 GB，反而更像"容量不符"。
+    # v1.62.39：原注释写「1 GiB≈1.074 GB」会引导读者把 558 GiB 换算成 599 GB 再与额定 560 对比，
+    #   越看越像"容量不符"。实际口径是：检测=驱动可用显存（GiB），额定=厂商标称×可用卡数（GB 标法），
+    #   差额来自 ECC 与驱动保留显存。改为直接说明口径，不再给换算系数。
     _gm_unit=""
     case "${GPU_MEM:-}" in
-        *GiB*|*MiB*) case "${GPU_MEM_SPEC_TOTAL:-}" in *GB*|*"GB"*) _gm_unit="（GiB 与 GB 为同一容量的两种单位，1 GiB≈1.074 GB）" ;; esac ;;
+        *GiB*|*MiB*) case "${GPU_MEM_SPEC_TOTAL:-}" in *GB*) _gm_unit="（检测=驱动可用显存，额定=厂商标称×可用卡数；差额来自 ECC 与驱动保留显存）" ;; esac ;;
     esac
-    echo "| 显存总量 | 检测 ${GPU_MEM:-N/A} ｜ 额定 ${GPU_MEM_SPEC_TOTAL:-${GPU_MEM:-N/A}}${GPU_MEM_SPEC:+（${GPU_MEM_SPEC}）}${_gm_unit}${GPU_MEM_SPEC_NOTE:+ ${GPU_MEM_SPEC_NOTE}} |"
+    echo "| 显存总量 | 检测 ${GPU_MEM:-N/A}（${GPU_COUNT:-0} 张可用卡） ｜ 额定 ${GPU_MEM_SPEC_TOTAL:-${GPU_MEM:-N/A}}${GPU_MEM_SPEC:+（${GPU_MEM_SPEC}）}${_gm_unit}${GPU_MEM_SPEC_NOTE:+ ${GPU_MEM_SPEC_NOTE}} |"
     if [ -n "${GPU_AMD_SUSPECT:-}" ]; then
         echo "| 显存异常 | ⚠️ ${GPU_AMD_SUSPECT%, }（疑似显存魔改或伪装，需核实） |"
     fi
@@ -625,7 +628,8 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
         fi
         if [ -n "${GPU_XID:-}" ]; then
             _xl=$(xid_level "${GPU_XID_CODES:-}")
-            echo "| XID 错误 | $([ "$_xl" = "info" ] && echo "ℹ️" || echo "⚠️") XID ${GPU_XID_CODES:-?} × ${GPU_XID_TOTAL:-?} 条（${GPU_XID_DEVS:-?} 张卡 · ${GPU_XID_SRC}）→ 处置见 GPU 段 |"
+            # v1.62.39：此行**就在 GPU 段里**，原来写「→ 处置见 GPU 段」是自指；改为指向本段内的 XID 明细
+            echo "| XID 错误 | $([ "$_xl" = "info" ] && echo "ℹ️" || echo "⚠️") XID ${GPU_XID_CODES:-?} × ${GPU_XID_TOTAL:-?} 条（${GPU_XID_DEVS:-?} 张卡 · ${GPU_XID_SRC}）——逐条见本段「GPU XID 事件」，原始行见日志 |"
         fi
     fi
 fi)

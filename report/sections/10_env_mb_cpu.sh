@@ -515,6 +515,42 @@ if [ -f "${dmidecode_memory_full}" ]; then
         }
     ' "${dmidecode_memory_full}" 2>/dev/null)
 fi
+# v1.62.39：内存厂商（配置单要显示，实测客户会问"这 32 条是谁家的"）
+#   取已插 DIMM 的 Manufacturer，按出现次数聚合为「Samsung×32」/「Samsung×16 / SK hynix×16」。
+MEM_VENDORS=""
+if [ -n "${MEM_DIMMS:-}" ]; then
+    MEM_VENDORS=$(printf '%s\n' "$MEM_DIMMS" | awk -F'|' '
+        $2 != "EMPTY_SLOT" && $3 != "" && $3 != "—" && $3 != "N/A" { c[$3]++ }
+        END {
+            n = 0
+            for (k in c) { printf "%s%s×%d", (n++ ? " / " : ""), k, c[k] }
+        }')
+fi
+
+# v1.62.39：内存厂商（配置单要显示，实测客户会问"这 32 条是谁家的"）
+#   取已插 DIMM 的 Manufacturer，按出现次数聚合为「Samsung×32」/「Samsung×16 / SK hynix×16」。
+MEM_VENDORS=""
+if [ -n "${MEM_DIMMS:-}" ]; then
+    MEM_VENDORS=$(printf '%s\n' "$MEM_DIMMS" | awk -F'|' '
+        $2 != "EMPTY_SLOT" && $3 != "" && $3 != "—" && $3 != "N/A" { c[$3]++ }
+        END {
+            n = 0
+            for (k in c) { printf "%s%s×%d", (n++ ? " / " : ""), k, c[k] }
+        }')
+fi
+
+# v1.62.39：内存厂商（配置单要显示，实测客户会问"这 32 条是谁家的"）
+#   取已插 DIMM 的 Manufacturer，按出现次数聚合为「Samsung×32」/「Samsung×16 / SK hynix×16」。
+MEM_VENDORS=""
+if [ -n "${MEM_DIMMS:-}" ]; then
+    MEM_VENDORS=$(printf '%s\n' "$MEM_DIMMS" | awk -F'|' '
+        $2 != "EMPTY_SLOT" && $3 != "" && $3 != "—" && $3 != "N/A" { c[$3]++ }
+        END {
+            n = 0
+            for (k in c) { printf "%s%s×%d", (n++ ? " / " : ""), k, c[k] }
+        }')
+fi
+
 # 部件号 → 芯片位宽推断（v1.45.13：x4/x8；未知=空——报告整列全空时动态隐藏该列）
 # 仅可靠模式（行业确认）；Samsung DDR5 M321R 编码存疑、Hynix x4 模式不确定 → 不推断宁缺
 mem_dimm_width() {

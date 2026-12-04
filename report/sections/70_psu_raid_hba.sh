@@ -157,21 +157,6 @@ if [ -f "${dmidecode_psu:-/nonexistent}" ]; then
     _ph=$(grep -v '^#' "${dmidecode_psu}" 2>/dev/null | awk '
         /System Power Supply/ { loc=""; cap="" }
         /Location:/ { loc=$NF; gsub(/^[A-Za-z]+_/, "", loc) }
-        /Max Power Capacity:/ { cap=$NF; gsub(/[^0-9]/, "", cap) }
-        /^$/ { if (loc != "" && cap == "0") print loc; loc=""; cap="" }
-        END  { if (loc != "" && cap == "0") print loc }')
-    PSU_PH_N=$(printf '%s\n' "$_ph" | grep -c .)
-    PSU_PH_LIST=$(printf '%s\n' "$_ph" | sort -V | tr '\n' ' ' | sed 's/ $//')
-fi
-# v1.62.37：**空电源位**识别——SMBIOS Type 39 会给未装电源的槽位留一条记录（型号不同、容量 0 W），
-#   实测 Supermicro 8U（6 电源位机箱）报了 8 条：PSU1-5/PSU8 是 3000 W 真电源，PSU6/PSU7 是
-#   `PWS-DF009-2F / 0 W`（blanks）。旧实现把它们当"在位电源"，导致
-#   ① PSU 明细列 8 行、② 平台注写"确认 8 颗在位"（与实际 6 颗不符）、③ 传感器 Not Readable 被判故障。
-PSU_PH_N=0; PSU_PH_LIST=""
-if [ -f "${dmidecode_psu:-/nonexistent}" ]; then
-    _ph=$(grep -v '^#' "${dmidecode_psu}" 2>/dev/null | awk '
-        /System Power Supply/ { loc=""; cap="" }
-        /Location:/ { loc=$NF; gsub(/^[A-Za-z]+_/, "", loc) }
         /Max Power Capacity:/ { cap=$0; sub(/.*:[ \t]*/, "", cap); gsub(/[^0-9]/, "", cap) }
         /^$/ { if (loc != "" && cap == "0") print loc; loc=""; cap="" }
         END  { if (loc != "" && cap == "0") print loc }')

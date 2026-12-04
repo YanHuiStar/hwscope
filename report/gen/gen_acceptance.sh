@@ -781,6 +781,8 @@ gen_acceptance() {
         ACC_PSU_SPEC=$(printf '%s\n' "$PSU_DETAILS" | awk -F'|' '
             NF >= 4 {
                 m = $2; c = (NF >= 5 ? $5 : "")
+                # v1.62.39：空槽占位行（容量标「—（空槽）」）不参与规格聚合——数量已按在位计
+                if (c ~ /空槽/) next
                 gsub(/^[ \t]+|[ \t]+$/, "", m); gsub(/^[ \t]+|[ \t]+$/, "", c)
                 # 容量列可能带成因说明（如「N/A（该机 SMBIOS 无 Type 39 记录…）」）→ 归成空
                 if (c ~ /^N\/A/ || c == "—") c = ""
@@ -864,7 +866,7 @@ gen_acceptance() {
         echo "|------|------------------------|------|------|"
         echo "| 准系统 | ${MB_MANUFACTURER:-N/A} ${MB_PRODUCT:-N/A}（系统 SN: ${MB_SN:-N/A}，机箱 SN: ${CHASSIS_SN:-N/A}，BIOS: ${BIOS_VERSION:-N/A}） | 台 | 1 |"
         echo "| CPU | ${CPU_MODEL:-N/A}（${CPU_CORES:-0} 核/颗，${CPU_MAX_SPEED:-N/A}MHz） | 颗 | ${CPU_SOCKETS:-0} |"
-        echo "| 内存 | ${MEM_TYPE:-DDR} ${ACC_MEM_DIMM:-N/A} ECC RDIMM（额定 ${MEM_NOM:-N/A}，实际 ${MEM_SPEED:-N/A}；合计 ${MEM_TOTAL:-N/A}） | 条 | ${MEM_POPULATED:-0} |"
+        echo "| 内存 | ${MEM_VENDORS:+${MEM_VENDORS} }${MEM_TYPE:-DDR} ${ACC_MEM_DIMM:-N/A} ECC RDIMM（额定 ${MEM_NOM:-N/A}，实际 ${MEM_SPEED:-N/A}；合计 ${MEM_TOTAL:-N/A}） | 条 | ${MEM_POPULATED:-0} |"
         # GPU 显存类型（数据中心 HBM / 消费与专业 GDDR；未识别型号不标注，避免误导）
         ACC_GPU_MEMTYPE=""
         if [ "${GPU_COUNT:-0}" -gt 0 ] 2>/dev/null; then
@@ -875,7 +877,12 @@ gen_acceptance() {
             fi
         fi
         if [ "${GPU_COUNT:-0}" -gt 0 ] 2>/dev/null; then
-            echo "| GPU | ${GPU_NAMES:-N/A}（${GPU_MEM_SPEC:-N/A}${ACC_GPU_MEMTYPE:+ ${ACC_GPU_MEMTYPE}}） | 张 | ${GPU_COUNT} |"
+            # v1.62.39：数量列只写「驱动可用」，PCI 枚举数与未接管数放进描述——两者不同时最容易被读成矛盾
+            _acc_gpu_note=""
+            if [ "${GPU_PCI_N:-0}" -gt "${GPU_COUNT:-0}" ] 2>/dev/null; then
+                _acc_gpu_note="；PCI 枚举 ${GPU_PCI_N} 张，$(( GPU_PCI_N - GPU_COUNT )) 张未接管（${GPU_MISSING_BDFS:-BDF 未知}）"
+            fi
+            echo "| GPU | ${GPU_NAMES:-N/A}（${GPU_MEM_SPEC:-N/A}${ACC_GPU_MEMTYPE:+ ${ACC_GPU_MEMTYPE}}${_acc_gpu_note}） | 张 | ${GPU_COUNT} |"
         elif [ "${GPU_PCI_PRESENT:-0}" -gt 0 ] 2>/dev/null; then
             echo "| GPU | 检测到 ${GPU_PCI_PRESENT} 个 ${GPU_PCI_VENDOR:-} 加速卡（无对应管理工具，仅 PCI 存在性） | 张 | ${GPU_PCI_PRESENT} |"
         elif [ "${GPU_MODULE_STATE:-present}" = "unknown" ] 2>/dev/null; then
@@ -943,15 +950,23 @@ gen_acceptance() {
                 echo "| 硬盘 | ${ACC_DISK_MODEL:-N/A}（${STORAGE_TOTAL:-0}） | 块 | ${STORAGE_COUNT:-0} |"
             fi
         fi
+        # v1.62.39：数量按「实际在位」计（空槽占位记录不算电源），三个分支统一
+        _acc_psu_inplace=${ACC_PSU_COUNT:-0}
+        [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && _acc_psu_inplace=$(( ACC_PSU_COUNT - PSU_PH_N ))
+        _psu_ph_note=""
+        [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && _psu_ph_note="（另 ${PSU_PH_N} 个电源位空置：${PSU_PH_LIST:-}）"
         # v1.61.2：多规格时列全（型号（容量）×N），单规格保持原来的简洁写法
         _psu_specs=$(printf '%s' "${ACC_PSU_SPEC:-}" | grep -o '×[0-9]*' | wc -l)
         if [ "${_psu_specs:-0}" -ge 2 ] 2>/dev/null; then
-            echo "| 电源 | ${ACC_PSU_SPEC} | 个 | ${ACC_PSU_COUNT:-0} |"
+            # v1.62.39：数量按「实际在位」计——空槽占位记录（0 W）不算电源，数量改为 在位颗数
+            _acc_psu_inplace=${ACC_PSU_COUNT:-0}
+            [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && _acc_psu_inplace=$(( ACC_PSU_COUNT - PSU_PH_N ))
+            echo "| 电源 | ${ACC_PSU_SPEC}${_psu_ph_note} | 个 | ${_acc_psu_inplace} |"
         elif [ -n "${ACC_PSU_SPEC:-}" ]; then
             # 单一规格：去掉尾部「×N」（数量列已有颗数），型号缺失时也不会出现「N/A（3315W）」这种写法
-            echo "| 电源 | $(printf '%s' "${ACC_PSU_SPEC}" | sed 's/×[0-9][0-9]*$//') | 个 | ${ACC_PSU_COUNT:-0} |"
+            echo "| 电源 | $(printf '%s' "${ACC_PSU_SPEC}" | sed 's/×[0-9][0-9]*$//')${_psu_ph_note} | 个 | ${_acc_psu_inplace} |"
         else
-            echo "| 电源 | ${ACC_PSU_MODEL:-N/A}（${ACC_PSU_CAP:-N/A}） | 个 | ${ACC_PSU_COUNT:-0} |"
+            echo "| 电源 | ${ACC_PSU_MODEL:-N/A}（${ACC_PSU_CAP:-N/A}）${_psu_ph_note} | 个 | ${_acc_psu_inplace} |"
         fi
         # v1.54.12：风扇补进概览——原来只在正文有，配置单/交接单上看不到。
         #   （阵列不进概览：硬件概览只列硬件部件，阵列属 RAID 段，有阵列卡时在 RAID 控制器段呈现。）
