@@ -643,6 +643,13 @@ logs/remote_logs/                           # 远程采集归档（独立）
 
 报告末尾附术语表（IB、额定/实际速率、GPU 直连、NVLink、NVSwitch、DCGM、SEL、SXM、PSID、退役行、CE/UE、volatile/aggregate、标识（DMI）、2DPC），存在 Mellanox 网卡时另附 MT 编号与型号对照表；未确认的型号编号不猜，避免误标。
 
+
+**电源「空槽」口径（v1.62.37）**：部分平台（实测 Supermicro 8U，6 个电源位机箱）的 SMBIOS Type 39 会给
+**未装电源的槽位**留一条记录——型号不同、`Max Power Capacity: 0 W`、对应 IPMI 传感器报 `Not Readable / ns`。
+这类记录：① 明细表「额定容量」列显示 `—（空槽）`；② 不参与「实际在位颗数」；③ 不计入电源状态异常。
+`PS*_Status` 只有明确 `0x0`（或 `fail/error/cr`）才判异常；`Not Readable / na / ns` 表示该位没有电源或读不到，
+不是故障。
+
 ## 附录 A 近期变更要点
 
 | 版本 | 变更 |
@@ -683,6 +690,7 @@ logs/remote_logs/                           # 远程采集归档（独立）
 | v1.62.34 | **只要有 CE 就标出来**：验收「GPU ECC」对任意 aggregate CE>0 给 `ℹ️ 提示`（蓝，计入提示数），≥10 万仍为 `⚠️ WARN`；报告逐卡 ECC 表的 CE 单元格一律带图标（≥10 万/UE→⚠️，其余→ℹ️） |
 | v1.62.35 | 单卡累计可纠正（aggregate CE）门槛由 **10 万** 下调为 **10**（用户口径）：≥10 → ⚠️ WARN（进「有条件通过」）；1~9 → ℹ️ 提示（蓝，不影响结论）；同机内逐卡可分别落档 |
 | v1.62.36 | **历史累计不可纠正（aggregate UE > 0）由 WARN 改为 FAIL**（用户口径）：验收判 FAIL、报告 ECC 行与逐卡 UE 列标 ❌；逐卡表 CE/UE 分列标注，UE>0 不再误标在 CE 列 |
+| v1.62.37 | **空电源位不再误判为故障**：`PS*_Status = Not Readable / na / ns` 归为「未装/不可读」（只有 `0x0` 才算坏）；SMBIOS Type 39 中容量 `0 W` 的记录在明细里标「—（空槽）」，平台注改为「共 N 条记录，实际在位 M 颗」 |
 
 ## 附录 B 验证状态
 

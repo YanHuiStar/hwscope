@@ -87,6 +87,8 @@ fi
 PSU_STATUS_OK=0
 PSU_STATUS_BAD=0
 PSU_STATUS_BAD_D=""
+PSU_STATUS_UNK=0
+PSU_STATUS_UNK_D=""
 PSU_STATUS_TEMP=""
 PSU_STATUS_PWR=""
 _psu_st_src=""
@@ -102,7 +104,12 @@ if [ -n "$_psu_st_src" ]; then
             v=$2; gsub(/^[ \t]+|[ \t]+$/, "", v); vv=tolower(v)
             s=$3; gsub(/^[ \t]+|[ \t]+$/, "", s); ss=tolower(s)
             if (vv ~ /^0x[0-9a-f]+$/) { ok = (vv == "0x1" || vv == "0x01") }
-            else if (vv == "")        { ok = (ss ~ /ok/) ? 1 : ((ss ~ /^(nc|cr|nr)$/) ? 0 : -1) }
+            # v1.62.37：`na` / `Not Readable` / `ns`（No State）**不是故障**——实测 Supermicro 8U 机上
+            #   空电源位的占位传感器就是 `Not Readable | ns`，被判成「2 颗电源异常」直接 FAIL（误报）。
+            #   这类归为 -1（无法判定/未装），只有明确 0x0 / fail / error 才算 BAD。
+            else if (vv == "" || vv ~ /^(na|n\/a|ns|no[ _]?state|not[ _]?readable|unknown|disabled)$/) {
+                ok = (ss ~ /ok/) ? 1 : -1
+            }
             else                      { ok = (vv ~ /^ok$/) ? 1 : 0 }
             # 同一颗电源在同一份日志里出现多行时（sdr list 与 sensor list 混排等）**坏值优先**：
             # 健康判定宁可报不可漏；ok=1 只在从未见过坏值时成立，ok=-1（无法判定）不覆盖已知结果。
@@ -114,13 +121,17 @@ if [ -n "$_psu_st_src" ]; then
                 n = seq[i]; k = st[n]
                 if (k == 1) o++
                 else if (k == 0) { b++; bd = bd (bd ? " " : "") "PS" n }
+                else { u++; ud = ud (ud ? " " : "") "PS" n }
             }
-            printf "%d|%d|%s\n", o+0, b+0, bd
+            printf "%d|%d|%s|%d|%s\n", o+0, b+0, bd, u+0, ud
         }
     ')
     PSU_STATUS_OK=$(printf '%s' "$_psu_st_out" | cut -d'|' -f1)
     PSU_STATUS_BAD=$(printf '%s' "$_psu_st_out" | cut -d'|' -f2)
     PSU_STATUS_BAD_D=$(printf '%s' "$_psu_st_out" | cut -d'|' -f3)
+    PSU_STATUS_UNK=$(printf '%s' "$_psu_st_out" | cut -d'|' -f4)
+    PSU_STATUS_UNK_D=$(printf '%s' "$_psu_st_out" | cut -d'|' -f5)
+    [ -n "$PSU_STATUS_UNK" ] || PSU_STATUS_UNK=0
     [ -n "$PSU_STATUS_OK" ] || PSU_STATUS_OK=0
     [ -n "$PSU_STATUS_BAD" ] || PSU_STATUS_BAD=0
     # 温度佐证（PS*_Temp 最高值）；功耗佐证（PSU* Power In / PS*_Pin / PWR_PSU* 合计）
@@ -137,6 +148,36 @@ fi
 #   PS1..PS6 Status=0x01 → 6 颗电源在位且正常。把「没采到明细」说成「可能没数据」会让客户
 #   以为平台无电源或采集坏了。这里给出在位颗数，供生成器在无明细时改用如实文案。
 PSU_SENSOR_SEEN=$(( ${PSU_STATUS_OK:-0} + ${PSU_STATUS_BAD:-0} ))
+# v1.62.37：**空电源位**识别——SMBIOS Type 39 会给未装电源的槽位留一条记录（型号不同、容量 0 W），
+#   实测 Supermicro 8U（6 电源位机箱）报了 8 条：PSU1-5/PSU8 是 3000 W 真电源，PSU6/PSU7 是
+#   `PWS-DF009-2F / 0 W`（blanks）。旧实现把它们当"在位电源"，导致
+#   ① PSU 明细列 8 行、② 平台注写"确认 8 颗在位"（与实际 6 颗不符）、③ 传感器 Not Readable 被判故障。
+PSU_PH_N=0; PSU_PH_LIST=""
+if [ -f "${dmidecode_psu:-/nonexistent}" ]; then
+    _ph=$(grep -v '^#' "${dmidecode_psu}" 2>/dev/null | awk '
+        /System Power Supply/ { loc=""; cap="" }
+        /Location:/ { loc=$NF; gsub(/^[A-Za-z]+_/, "", loc) }
+        /Max Power Capacity:/ { cap=$NF; gsub(/[^0-9]/, "", cap) }
+        /^$/ { if (loc != "" && cap == "0") print loc; loc=""; cap="" }
+        END  { if (loc != "" && cap == "0") print loc }')
+    PSU_PH_N=$(printf '%s\n' "$_ph" | grep -c .)
+    PSU_PH_LIST=$(printf '%s\n' "$_ph" | sort -V | tr '\n' ' ' | sed 's/ $//')
+fi
+# v1.62.37：**空电源位**识别——SMBIOS Type 39 会给未装电源的槽位留一条记录（型号不同、容量 0 W），
+#   实测 Supermicro 8U（6 电源位机箱）报了 8 条：PSU1-5/PSU8 是 3000 W 真电源，PSU6/PSU7 是
+#   `PWS-DF009-2F / 0 W`（blanks）。旧实现把它们当"在位电源"，导致
+#   ① PSU 明细列 8 行、② 平台注写"确认 8 颗在位"（与实际 6 颗不符）、③ 传感器 Not Readable 被判故障。
+PSU_PH_N=0; PSU_PH_LIST=""
+if [ -f "${dmidecode_psu:-/nonexistent}" ]; then
+    _ph=$(grep -v '^#' "${dmidecode_psu}" 2>/dev/null | awk '
+        /System Power Supply/ { loc=""; cap="" }
+        /Location:/ { loc=$NF; gsub(/^[A-Za-z]+_/, "", loc) }
+        /Max Power Capacity:/ { cap=$0; sub(/.*:[ \t]*/, "", cap); gsub(/[^0-9]/, "", cap) }
+        /^$/ { if (loc != "" && cap == "0") print loc; loc=""; cap="" }
+        END  { if (loc != "" && cap == "0") print loc }')
+    PSU_PH_N=$(printf '%s\n' "$_ph" | grep -c .)
+    PSU_PH_LIST=$(printf '%s\n' "$_ph" | sort -V | tr '\n' ' ' | sed 's/ $//')
+fi
 if [ -z "$PSU_DETAILS" ] && [ "${PSU_SENSOR_SEEN:-0}" -gt 0 ] 2>/dev/null; then
     PSU_PLATFORM_NOTE="未取到单电源 FRU 与 SMBIOS Type 39 明细（型号/SN/额定容量缺），但 IPMI 电源状态传感器可见 ${PSU_SENSOR_SEEN} 颗在位${PSU_STATUS_BAD:+（其中 ${PSU_STATUS_BAD} 颗异常）}"
 fi
@@ -456,6 +497,22 @@ if [ -f "$_fru_src" ]; then
         fi
     fi
 
+    # v1.62.37：0 W 记录 = 空电源位 → 容量列标「—（空槽）」，不参与"在位颗数"的表述
+    if [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && [ -n "${PSU_DETAILS:-}" ]; then
+        PSU_DETAILS=$(printf '%s\n' "$PSU_DETAILS" | awk -F'|' 'BEGIN{OFS="|"} {
+            c=$5; gsub(/[ \t]/,"",c)
+            if (c == "0W" || c == "0" || c == "") { $5 = "—（空槽）" }
+            print }')
+    fi
+
+    # v1.62.37：0 W 记录 = 空电源位 → 容量列标「—（空槽）」，不参与"在位颗数"的表述
+    if [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && [ -n "${PSU_DETAILS:-}" ]; then
+        PSU_DETAILS=$(printf '%s\n' "$PSU_DETAILS" | awk -F'|' 'BEGIN{OFS="|"} {
+            c=$5; gsub(/[ \t]/,"",c)
+            if (c == "0W" || c == "0" || c == "") { $5 = "—（空槽）" }
+            print }')
+    fi
+
     # 平台限制标注：说明 PSU 明细的实际来源，避免客户误以为漏采（v1.44.0 立；v1.48.97 按 _psu_src 分类）
     #   v1.48.97：本块原先嵌在 `if [ -z "$PSU_DETAILS" ]` 内；dmidecode 补充块移出该分支后，
     #   「FRU 非空但只列部分电源」的机器不再进入该分支，提示整条丢失
@@ -470,7 +527,7 @@ if [ -f "$_fru_src" ]; then
                 #   现改用上面真正统计出的 PSU_STATUS_OK（>0 才写），数值来源于同一份日志。
                 [ "${PSU_STATUS_OK:-0}" -gt 0 ] 2>/dev/null && _ps_st_note="；PS 状态传感器 ${PSU_STATUS_OK} 颗均 ok" || _ps_st_note=""
                 if [ "${_psu_dmi_added:-0}" -gt 0 ] 2>/dev/null; then
-                PSU_PLATFORM_NOTE="部分 PSU 未暴露单电源 FRU（SMBIOS Type 39 确认 ${PSU_COUNT_DMI} 颗在位，其中 ${_psu_dmi_added:-?} 颗的型号/SN/额定容量取自 dmidecode${_ps_st_note}）"
+                PSU_PLATFORM_NOTE="部分 PSU 未暴露单电源 FRU（SMBIOS Type 39 共 ${PSU_COUNT_DMI} 条记录，实际在位 $(( ${PSU_COUNT_DMI} - ${PSU_PH_N:-0} )) 颗$([ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && echo "（${PSU_PH_LIST} 为空槽）")，其中 ${_psu_dmi_added:-?} 颗的型号/SN/额定容量取自 dmidecode${_ps_st_note}）"
             else
                 # v1.62.20：FRU 已覆盖全部电源（编号归一后不再缺号）——此时 dmidecode 只用于
                 #   补额定容量等字段，「部分 PSU 未暴露单电源 FRU」这句话就不成立了（实测 10 颗全在 FRU 里）。
@@ -483,7 +540,7 @@ if [ -f "$_fru_src" ]; then
                 ;;
             *)
                 [ "${PSU_STATUS_OK:-0}" -gt 0 ] 2>/dev/null && _ps_st_note="，PS 状态传感器 ${PSU_STATUS_OK} 颗均 ok" || _ps_st_note=""
-                PSU_PLATFORM_NOTE="平台未暴露单电源 FRU 与单 PSU 功率传感器（SMBIOS Type 39 确认 ${PSU_COUNT_DMI} 颗在位${PSU_EMPTY_FRU:+，其中 ${PSU_EMPTY_FRU} 条记录的 FRU 字段未填充（BIOS 未读到该颗 PSU 的型号/SN，供电状态不受影响）}，型号/SN/额定容量为 dmidecode 数据${_ps_st_note})"
+                PSU_PLATFORM_NOTE="平台未暴露单电源 FRU 与单 PSU 功率传感器（SMBIOS Type 39 共 ${PSU_COUNT_DMI} 条记录，实际在位 $(( ${PSU_COUNT_DMI} - ${PSU_PH_N:-0} )) 颗$([ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && echo "（${PSU_PH_LIST} 为空槽占位 0 W）")${PSU_EMPTY_FRU:+，其中 ${PSU_EMPTY_FRU} 条记录的 FRU 字段未填充（BIOS 未读到该颗 PSU 的型号/SN，供电状态不受影响）}，型号/SN/额定容量为 dmidecode 数据${_ps_st_note})"
                 ;;
         esac
         # v1.49.0：PSU「当前功耗」列的 N/A 说明（区别于「平台无该传感器」）。

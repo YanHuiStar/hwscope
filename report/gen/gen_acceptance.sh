@@ -374,7 +374,11 @@ gen_acceptance() {
     if [ "${PSU_STATUS_BAD:-0}" -gt 0 ] 2>/dev/null; then
         add_item "电源状态" "FAIL" "检测到 ${PSU_STATUS_BAD} 颗电源状态异常（IPMI PS*_Status 非 0x1）${PSU_STATUS_BAD_D:+：${PSU_STATUS_BAD_D}}${_pwr_slot}${_pwr_red}"
     elif [ "${PSU_STATUS_OK:-0}" -gt 0 ] 2>/dev/null; then
-        add_item "电源状态" "PASS" "${PSU_STATUS_OK} 颗电源状态正常（IPMI PS*_Status=0x1${PSU_STATUS_TEMP:+；温度 ${PSU_STATUS_TEMP}}${PSU_STATUS_PWR:+；功耗 ${PSU_STATUS_PWR}}）${_pwr_slot}${_pwr_red}"
+        # v1.62.37：空电源位（na/Not Readable）单独说明，不再并入"异常"
+        _psu_unk_note=""
+        [ "${PSU_STATUS_UNK:-0}" -gt 0 ] 2>/dev/null && \
+            _psu_unk_note="；另有 ${PSU_STATUS_UNK} 个空电源位（${PSU_STATUS_UNK_D}，传感器 Not Readable，SMBIOS 占位 0 W）"
+        add_item "电源状态" "PASS" "${PSU_STATUS_OK} 颗在位电源状态正常（IPMI PS*_Status=0x1${_psu_unk_note}${PSU_STATUS_TEMP:+；温度 ${PSU_STATUS_TEMP}}${PSU_STATUS_PWR:+；功耗 ${PSU_STATUS_PWR}}）${_pwr_slot}${_pwr_red}"
     elif [ "${PSU_COUNT_DMI:-0}" -ge 2 ] 2>/dev/null; then
         add_item "电源状态" "PASS" "SMBIOS 确认 ${PSU_COUNT_DMI} 颗电源在位（该平台 IPMI 未暴露电源状态传感器，按在位数量判定）${_pwr_slot}${_pwr_red}"
     elif [ -n "${PSU_DETAILS:-}" ]; then
