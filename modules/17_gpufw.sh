@@ -226,6 +226,20 @@ run_gpufw() {
 
     # ⑥ 设备清单
     timeout 120 "$nvf" --list 2>&1 | tr -d '\r' > "${dir}/nvflash_list.log"
+    # nvflash 版本与芯片代际绑定：新版向后兼容老卡（实测 5.871 能列 A100），
+    # 老版未必认识新卡。--list 空但 PCI 上有 NVIDIA 设备 → 多半是版本不匹配。
+    if ! grep -qE '^<[0-9]+>' "${dir}/nvflash_list.log" 2>/dev/null; then
+        _pci_n=$(lspci 2>/dev/null | grep -c 'NVIDIA')
+        {
+            echo "nvflash --list 未列出任何设备（PCI 上 NVIDIA 设备 ${_pci_n} 个）"
+            echo "多半是 nvflash 版本不认识本机芯片：请改用**该平台 FLD 包自带的 nvflash**"
+            echo "  export NVFLASH_BIN=<FLD包>/nvflash   或   bash modules/17_gpufw.sh <dir> --nvflash <path>"
+            echo "已知对应关系：A100→5.815 / H100→5.80x / B200(hgx-8-gpu)→5.866 / B300 NVL8→5.871"
+        } >> "${dir}/nvflash_audit.log"
+        echo -e "${YELLOW:-}[WARN] nvflash 未识别到设备（版本可能不匹配本机芯片），详见 nvflash_audit.log${NC:-}"
+        module_end "$MODULE_NAME"
+        return 0
+    fi
     timeout 120 "$nvf" --lspci 2>&1 | tr -d '\r' > "${dir}/nvflash_lspci.log"
 
     # ⑦ 逐设备读版本（GPU + NVSwitch + PEX）
