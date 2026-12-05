@@ -53,9 +53,17 @@ _gpufw_find_nvflash() {
         command -v nvflash; return 0
     fi
     local c
-    for c in /tools/nvidia/*/nvflash /tools/nvidia/*/*/nvflash /opt/nvidia/*/nvflash; do
+    # 依次探测：FLD 包解包后的常见位置 → FLD 包内的相对路径 dgx/tests/tools/nvflash.<ver>/nvflash
+    for c in /tools/nvidia/*/nvflash /tools/nvidia/*/*/nvflash /opt/nvidia/*/nvflash \
+             /tools/nvidia/*/dgx/tests/tools/nvflash.*/nvflash \
+             /tools/nvidia/*/*/dgx/tests/tools/nvflash.*/nvflash \
+             /opt/nvidia/*/dgx/tests/tools/nvflash.*/nvflash \
+             /opt/nvidia/*/*/dgx/tests/tools/nvflash.*/nvflash; do
         [ -x "$c" ] && { printf '%s' "$c"; return 0; }
     done
+    # 最后兜底：在常见根目录下浅层搜一次（FLD 包版本号多，穷举不现实）
+    c=$(find /tools/nvidia /opt/nvidia -maxdepth 6 -type f -name nvflash -perm -u+x 2>/dev/null | head -1)
+    [ -n "$c" ] && { printf '%s' "$c"; return 0; }
     return 1
 }
 

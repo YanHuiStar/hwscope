@@ -194,6 +194,19 @@ bash report/report.sh <采集目录> --json                   # 仅生成 json�
 
 验收清单的判定项最多 17 项（按平台能力裁剪，无数据项不渲染），平台固有 N/A 折叠到表尾汇总且不计入「数据不足」；GPU XID 错误历史、CPU MCE、RAID 缓存电池等 6 项仅在检出时追加，不改变默认项数。
 
+### GPU 驱动异常时的修复（FLD 卡死后）
+
+FLD 跑卡住 → 重启 → 驱动坏（`nvidia-smi` 失败）时，用修复助手再跑一次 FLD 包并重启：
+
+```bash
+sudo bash tools/gpu_driver_recover.sh --check                  # 先确认确实是驱动坏了
+sudo bash tools/gpu_driver_recover.sh -p /tools/nvidia/A100-Diag/<FLD包> --yes
+sudo reboot                                                    # 重启后 nvidia-smi -L 自检
+```
+
+日志落在 `logs/driver_recover/<时间戳>/`（含跑前/跑后快照、FLD 原始输出、汇总结论），
+下次再遇到可直接对照上次记录。详见 `tools/README.md`。
+
 ## 远程采集与多机对比
 
 ### 远程采集（Linux / WSL）

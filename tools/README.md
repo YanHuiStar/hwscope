@@ -108,6 +108,25 @@ bash tools/power_monitor.sh stop
 取数路径：DCMI 优先，Redfish 兜底。产物：`power_samples.csv`（时间序列）、`power_aggregate.txt`
 （小时 / 日聚合 + 梯形积分累计 kWh）、`power_monitor.pid`、`power_monitor.log`。
 
+### `gpu_driver_recover.sh` — FLD 卡死后的驱动修复助手
+
+FLD（fieldiag）跑卡住后重启，NVIDIA 驱动常处于坏状态（`nvidia-smi` 失败、`/dev/nvidia*` 缺失）。
+现场既有做法是**再跑一次同一个 FLD 包（不看 PASS/FAIL）然后重启**即恢复。本工具把这套动作固化，
+并把每一步写成日志，便于事后追溯。
+
+```bash
+sudo bash tools/gpu_driver_recover.sh --check                      # 只看现状，不改任何东西
+sudo bash tools/gpu_driver_recover.sh -p <FLD包目录> --yes          # 跑一次 FLD（默认整包 run）
+sudo bash tools/gpu_driver_recover.sh -p <FLD包目录> --mode setup --yes   # 只跑「卸驱动+环境准备」阶段（更快）
+sudo bash tools/gpu_driver_recover.sh -p <FLD包目录> --yes --reboot      # 跑完自动重启
+```
+
+- 包定位：`-p` 指定，或自动探测 `/tools/nvidia/*`、`/opt/nvidia/*`（兼容 `fdmain.sh` / `run-fld.sh` / `fieldiag.sh` 三种入口）
+- 防重复：检测到已有 `fieldiag` / `fdmain` 进程在跑则拒绝执行（避免两个实例抢设备）
+- 超时：默认 2400s，超时中止并标注「这就是 FLD 卡住的情形」（`exit=124`）
+- 日志：`logs/driver_recover/<时间戳>/{before.txt,fld_run.log,after.txt,summary.txt,fld/}`
+- 结束时提示重启（`--reboot` 才自动重启）
+
 ### `sync_version.sh` — 版本号同步
 
 ```bash
