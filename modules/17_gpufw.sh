@@ -47,31 +47,14 @@ parse_help "$@"
 
 # 找 nvflash：显式指定 > PATH > FLD 包内的副本
 _gpufw_find_nvflash() {
-    if [ -n "${NVFLASH_BIN:-}" ] && [ -x "${NVFLASH_BIN}" ]; then
-        printf '%s' "${NVFLASH_BIN}"; return 0
-    fi
-    if command -v nvflash >/dev/null 2>&1; then
-        command -v nvflash; return 0
-    fi
-    local c
-    # ⓪ 项目本地缓存（tools/nvflash_extract.sh 提取，gitignore）：取版本号**最高**的一个。
-    #   理由：新版向后兼容老卡（实测 5.871 能列 A100），比本机 FLD 包里的旧版更保险。
-    local _cache_root="${SCRIPT_DIR}/../tools/bin/nvflash"
-    if [ -d "$_cache_root" ]; then
-        c=$(ls -d "${_cache_root}"/*/nvflash 2>/dev/null | sort -V | tail -1)
-        [ -n "$c" ] && [ -x "$c" ] && { printf '%s' "$c"; return 0; }
-    fi
-    # 依次探测：FLD 包解包后的常见位置 → FLD 包内的相对路径 dgx/tests/tools/nvflash.<ver>/nvflash
-    for c in /tools/nvidia/*/nvflash /tools/nvidia/*/*/nvflash /opt/nvidia/*/nvflash \
-             /tools/nvidia/*/dgx/tests/tools/nvflash.*/nvflash \
-             /tools/nvidia/*/*/dgx/tests/tools/nvflash.*/nvflash \
-             /opt/nvidia/*/dgx/tests/tools/nvflash.*/nvflash \
-             /opt/nvidia/*/*/dgx/tests/tools/nvflash.*/nvflash; do
-        [ -x "$c" ] && { printf '%s' "$c"; return 0; }
-    done
-    # 最后兜底：在常见根目录下浅层搜一次（FLD 包版本号多，穷举不现实）
-    c=$(find /tools/nvidia /opt/nvidia -maxdepth 6 -type f -name nvflash -perm -u+x 2>/dev/null | head -1)
-    [ -n "$c" ] && { printf '%s' "$c"; return 0; }
+    # v1.65.10：初始选择与运行期重试共用同一份候选表（_gpufw_candidates）：
+    #   NVFLASH_BIN（人工/远程推送指定）→ 项目缓存 → PATH → /tools,/opt 下各 FLD 包副本，
+    #   同一优先级内**按版本号从高到低**（新版向后兼容老卡，实测 5.871 能读 A100）。
+    #   原来 PATH 排在缓存之前、FLD 副本按 glob 字母序，可能先挑到旧版（如 A100 包里的 5.815），
+    #   要等 --list 为空再重试才换到新版。
+    local first
+    first="$(_gpufw_candidates 2>/dev/null | head -1)"
+    [ -n "$first" ] && [ -x "$first" ] && { printf '%s' "$first"; return 0; }
     return 1
 }
 
