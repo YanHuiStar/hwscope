@@ -15,7 +15,8 @@ HwScope (Hardware Scope) — 服务器硬件一键巡检采集系统。逐件、
 - `lib/common.sh` — 公共函数：run_and_log / run_and_log_parallel / write_manifest / check_cmd / module_start / WARN 计数
 - `lib/platform.sh` — 平台检测：detect_machine_id / detect_platform / ipmi_preheat
 - `lib/nvlink.sh` — NVLink 拓扑解析库（纯解析，不执行命令；供 nvlink_verify.sh / report.sh 调用）
-- `modules/*.sh` — 17 个采集模块（01_motherboard … 16_power，99_os），每个一物理组件
+- `modules/*.sh` — 18 个采集模块（01_motherboard … 17_gpufw，99_os），每个一物理组件；
+  其中 `17_gpufw.sh` **默认关闭**（nvflash 读 GPU/NVSwitch/PEX 固件需停 GPU 服务卸驱动，见 docs/REPORT.md 1c）
 - `modules/gpu/` — 显卡多厂商适配器框架（`lib.sh` 统一接口 + 10 个 `adapter_<vendor>.sh`：nvidia / amd / intel / ascend / cambricon / metax / moorethreads / iluvatar / biren / generic）；由 `04_gpu.sh` 按 `detect_gpu_vendors` 结果 source，**非独立采集模块**（不在 MODULES 注册表，`--modules gpu` 走 04_gpu.sh）
 - `report/` — **报告模块（交付物本体，v1.35.0 自 tools/report.sh 拆分）**：`report.sh` 薄入口 + `lib/`（report_common 解析辅助 / gpu_spec 显存规格库 / md2html.awk）+ `sections/`（数据解析×9，source 顺序=原行序勿乱）+ `gen/`（生成器×7）+ `tools/`（batch_compare 多机对比 / report_server 在线预览）
 - `conf/hwscope.conf` — 模块开关、BMC 凭据、输出目录配置

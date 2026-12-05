@@ -106,7 +106,7 @@ run_gpufw() {
         module_end "$MODULE_NAME"
         return 0
     fi
-    run_and_log "${nvf} --list 2>&1 | head -1" "${dir}/nvflash_version.log"
+    run_and_log "${nvf} --version 2>&1 | head -3" "${dir}/nvflash_version.log"
 
     # ③ 记录环境基线（用于恢复校验）
     #   ★必须是模块级变量：restore 由 trap 在函数返回后触发，local 变量此时已销毁
@@ -163,6 +163,9 @@ run_gpufw() {
             for s in $_retry; do systemctl restart "$s" >/dev/null 2>&1; done
             sleep 6
         fi
+        if [ "${GPUFW_STOP_UDEV:-0}" = "1" ]; then
+            systemctl start systemd-udevd systemd-udevd-kernel.socket systemd-udevd-control.socket >/dev/null 2>&1
+        fi
         gpu_after=$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | grep -c .)
         ns_after=$(ls /dev/nvidia-nvswitch* 2>/dev/null | wc -l)
         {
@@ -190,6 +193,11 @@ run_gpufw() {
     } > "${dir}/nvflash_audit.log"
 
     local s m _try
+    # GPUFW_STOP_UDEV=1：先停 udevd，避免 rmmod 后 udev 立刻把驱动拉回来（FLD 的做法；默认不启用）
+    if [ "${GPUFW_STOP_UDEV:-0}" = "1" ]; then
+        systemctl stop systemd-udevd systemd-udevd-kernel.socket systemd-udevd-control.socket >/dev/null 2>&1
+        echo "已停止 systemd-udevd 及其 sockets（GPUFW_STOP_UDEV=1）" >> "${dir}/nvflash_audit.log"
+    fi
     # 只对 active 的服务动手；停完复查（FLD 也是 stop → is-active 复查，最多 10 次）
     for s in ${GPUFW_SVC_LIST:-}; do
         [ "$(systemctl is-active "$s" 2>/dev/null)" = "active" ] || continue
@@ -217,10 +225,10 @@ run_gpufw() {
     if [ -n "$(lsmod 2>/dev/null | awk '/^nvidia/ {print $1}')" ]; then
         echo "注意：卸载后 nvidia 模块被自动重新加载（多半是 udev 规则 systemd-udevd 触发）" >> "${dir}/nvflash_audit.log"
         if [ "${GPUFW_STOP_UDEV:-0}" = "1" ]; then
-            systemctl stop systemd-udevd systemd-udevd-kernel.socket systemd-udevd-control.socket >/dev/null 2>&1
-            sleep 2
+            # udevd 在「停服务」阶段已停；这里只做二次卸载（udevd 恢复在 restore 里）
             for m in nvidia_uvm nvidia_drm nvidia_modeset nvidia; do rmmod "$m" 2>/dev/null; done
-            systemctl start systemd-udevd systemd-udevd-kernel.socket systemd-udevd-control.socket >/dev/null 2>&1
+            sleep 2
+            echo "已按 GPUFW_STOP_UDEV=1 重试卸载（udevd 保持停止直到恢复阶段）" >> "${dir}/nvflash_audit.log"
         fi
     fi
     if [ -n "$(lsmod 2>/dev/null | awk '/^nvidia/ {print $1}')" ]; then
@@ -229,6 +237,7 @@ run_gpufw() {
             echo "常见原因：仍有进程持有 /dev/nvidia*（docker 容器、自定义服务）；用 fuser -v /dev/nvidia* 排查"
         } >> "${dir}/nvflash_audit.log"
         echo -e "${YELLOW:-}[WARN] 驱动未能完全卸载，深度固件采集放弃（已恢复服务）${NC:-}"
+        _gpufw_restore
         module_end "$MODULE_NAME"
         return 0
     fi
@@ -246,6 +255,7 @@ run_gpufw() {
             echo "已知对应关系：A100→5.815 / H100→5.80x / B200(hgx-8-gpu)→5.866 / B300 NVL8→5.871"
         } >> "${dir}/nvflash_audit.log"
         echo -e "${YELLOW:-}[WARN] nvflash 未识别到设备（版本可能不匹配本机芯片），详见 nvflash_audit.log${NC:-}"
+        _gpufw_restore
         module_end "$MODULE_NAME"
         return 0
     fi
@@ -298,7 +308,8 @@ run_gpufw() {
                 }
             }
             type = "Other"
-            if ($0 ~ /1AF1|1AF2|22A3|22A4/)        type = "NVSwitch"
+            # 精确匹配 device id（$4 形如 (10DE,1AF1,10DE,13B8)），不用整行子串匹配，防止 BDF/子系统串误命中
+            if ($4 ~ /,1AF1,|,1AF2,|,22A3,|,22A4,/)  type = "NVSwitch"
             else if (model ~ /^PEX/)                type = "PEX"
             else if (model == "Graphics")           type = "GPU"
             printf "%s|%s|%s|%s\n", idx, type, bdf, model
@@ -324,6 +335,10 @@ run_gpufw() {
         "gpufw_list" "nvflash_list.log" \
         "gpufw_lspci" "nvflash_lspci.log" \
         "gpufw_audit" "nvflash_audit.log"
+
+    # 显式恢复（trap 只是兜底）：被 hwscope.sh source 时 EXIT trap 会拖到整轮采集结束才触发，
+    #   那样后续模块会在驱动卸载状态下运行。
+    _gpufw_restore
 
     module_end "$MODULE_NAME"
 }

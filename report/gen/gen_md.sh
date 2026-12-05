@@ -1187,6 +1187,7 @@ $(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
     if [ -n "${GPUFW_DETAIL:-}" ]; then
         case "${GPUFW_VERDICT:-}" in
             WARN) echo "> ⚠️ ${GPUFW_DETAIL}" ;;
+            INFO) echo "> ℹ️ ${GPUFW_DETAIL}" ;;
             *)    echo "> ✅ ${GPUFW_DETAIL}" ;;
         esac
     fi

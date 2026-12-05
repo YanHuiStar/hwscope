@@ -7,7 +7,7 @@
 ```
 hwscope.sh ─ 参数解析 → 机器 ID → 平台检测（SXM / OAM / PCIe / head / none）
      │
-     ├─ 并行执行 17 个采集模块（每模块独立进程、每命令一个日志）
+     ├─ 并行执行 18 个采集模块（含默认关闭的 17_gpufw）（每模块独立进程、每命令一个日志）
      │      │  write_manifest 声明本次输出
      │      ▼
      │   output/<机器ID>/        各模块子目录 + manifest.txt
@@ -69,7 +69,7 @@ hwscope/
 │   ├── common.sh       # 公共执行层：run_and_log / 并行执行 / IPMI 共享快照 / check_cmd / manifest / 模块调度
 │   ├── platform.sh     # 平台检测：detect_machine_id / detect_platform / detect_gpu_vendors / classify_machine / ipmi_preheat
 │   └── nvlink.sh       # NVLink 拓扑纯解析库（不执行命令）
-├── modules/            # 17 个采集模块（01_motherboard … 16_power，99_os），每模块对应一个物理组件
+├── modules/            # 18 个采集模块（01_motherboard … 17_gpufw，99_os），每模块对应一个物理组件
 │   └── gpu/            # GPU 多厂商适配器层：lib.sh + 10 个 adapter_<vendor>.sh
 ├── report/             # 报告模块（交付物本体）：report.sh + lib（解析辅助/规格库/md2html）
 │                       #   + sections（数据解析 ×10）+ gen（生成器 ×7）+ tools（多机对比/在线预览）
@@ -143,7 +143,7 @@ hwscope/
 | `lib/common.sh` | 公共执行层：`run_and_log(_parallel)` 命令执行与日志落盘、WARN 计数（`.warn_count` 跨进程传递）、`check_cmd` 工具探测、IPMI 共享快照（mkdir 锁 + `.tmp` 原子发布）、manifest 写入 | `run_and_log` · `ipmi_snapshot` · `module_start` / `module_end` |；快照种类：`sensors` / `sdr` / `fru`（`fru print` 一次采集只跑一次）
 | `lib/platform.sh` | 平台检测：`detect_machine_id`（四层兜底）、`detect_platform`（SXM / OAM / PCIe / head / none）、`detect_gpu_vendors`（lspci 厂商识别，设 `GPU_PLATFORM`）、`classify_machine`（设备形态）、`ipmi_preheat` 预热；采集端执行命令，报告端可传日志只读复用 | `detect_platform` · `detect_gpu_vendors` · `classify_machine` |
 | `lib/nvlink.sh` | NVLink 拓扑**纯解析**库（不执行命令）：解析 topo 矩阵与 nvlink status 文本，输出降级链路 / CRC 非零 / down 链路，设 `NVLINK_*` 全局变量；由 `tools/nvlink_verify.sh` 与 `report/report.sh` 调用 | `nvlink_parse_topo` · `nvlink_parse_crc` · `nvlink_load_from_logs` |
-| `modules/*.sh` | 17 个采集模块，每模块对应一个物理组件、每命令一个日志；`module_start` / `module_end` 成对调用，工具缺失时 `check_cmd` 后 `[SKIP]`；单模块可独立执行调试 | `bash modules/<NN>_<id>.sh <out_dir>` |
+| `modules/*.sh` | 18 个采集模块（17_gpufw 默认关），每模块对应一个物理组件、每命令一个日志；`module_start` / `module_end` 成对调用，工具缺失时 `check_cmd` 后 `[SKIP]`；单模块可独立执行调试 | `bash modules/<NN>_<id>.sh <out_dir>` |
 | `modules/gpu/` | GPU 适配器框架：`lib.sh` 统一接口（CSV 列定义 / 合并 / manifest）+ 10 个 `adapter_<vendor>.sh`；由 `04_gpu.sh` 按 `GPU_PLATFORM` 分发，非独立模块 | `run_gpu_<vendor>` · `gpu_merge_inventory` |
 | `report/report.sh` | 报告装配入口：参数解析 → source lib + sections + gen → 按格式分发；只读日志不重新采集 | `report.sh` → sections → gen |
 

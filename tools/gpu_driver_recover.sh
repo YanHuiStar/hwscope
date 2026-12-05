@@ -188,18 +188,27 @@ chmod +x ./fdmain.sh ./fieldiag.sh 2>/dev/null
 ENTRY="$(pick_entry "$PKG_DIR")" || { echo "❌ 该目录找不到 fdmain.sh / run-fld.sh / fieldiag.sh"; exit 1; }
 echo "入口脚本: ${PKG_DIR}/${ENTRY}"
 
+# --log 不是所有 FLD 版本都支持（老包会把它当未知参数报错中断）——先看 usage 里有没有
+LOG_ARG=""
+if grep -qs -- '--log' "${PKG_DIR}/fieldiag.sh" "${PKG_DIR}/${ENTRY}" 2>/dev/null; then
+    LOG_ARG="--log=${OUT}/fld"
+    echo "日志参数: ${LOG_ARG}"
+else
+    echo "日志参数: 该包不支持 --log，日志将由 FLD 自行放到其默认目录（跑完会一并收拢）"
+fi
+
 t_start=$(date +%s)
 RC=0
 if [ "$MODE" = "setup" ] && [ -f "${PKG_DIR}/fieldiag.sh" ]; then
-    timeout "$TIMEOUT_S" sudo ./fieldiag.sh --setup_env_only --log="${OUT}/fld" > "${OUT}/fld_run.log" 2>&1
+    timeout "$TIMEOUT_S" sudo ./fieldiag.sh --setup_env_only ${LOG_ARG} > "${OUT}/fld_run.log" 2>&1
     RC=$?
     if [ "$RC" -ne 0 ]; then
         echo "  setup 阶段失败/不支持（exit=$RC），回退到整包 run 模式…"
-        timeout "$TIMEOUT_S" sudo "./${ENTRY}" --log="${OUT}/fld" >> "${OUT}/fld_run.log" 2>&1
+        timeout "$TIMEOUT_S" sudo "./${ENTRY}" ${LOG_ARG} >> "${OUT}/fld_run.log" 2>&1
         RC=$?
     fi
 else
-    timeout "$TIMEOUT_S" sudo "./${ENTRY}" --log="${OUT}/fld" > "${OUT}/fld_run.log" 2>&1
+    timeout "$TIMEOUT_S" sudo "./${ENTRY}" ${LOG_ARG} > "${OUT}/fld_run.log" 2>&1
     RC=$?
 fi
 t_end=$(date +%s)

@@ -713,11 +713,11 @@ add_item "GPU 数量完整" "FAIL" "PCI 枚举 ${GPU_PCI_N} 张，驱动仅接�
 
     # v1.64.0：深度固件（仅当采集时开了 --gpu-fw 才有数据；无数据不加项，避免把 N/A 计入「数据不足」）
     if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
-        if [ "${GPUFW_VERDICT:-PASS}" = "WARN" ]; then
-            add_item "GPU 固件一致" "WARN" "${GPUFW_DETAIL}"
-        else
-            add_item "GPU 固件一致" "PASS" "${GPUFW_DETAIL}"
-        fi
+        case "${GPUFW_VERDICT:-PASS}" in
+            WARN) add_item "GPU 固件一致" "WARN" "${GPUFW_DETAIL}" ;;
+            INFO) : ;;   # 没有 GPU 侧数据时不加项（不加 N/A，也不计入数据不足）
+            *)    add_item "GPU 固件一致" "PASS" "${GPUFW_DETAIL}" ;;
+        esac
     fi
     fi
 

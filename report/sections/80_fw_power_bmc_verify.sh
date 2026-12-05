@@ -191,7 +191,13 @@ load_manifest "${FW_DIR}" gpufw_devices "nvflash_devices.csv"
 load_manifest "${FW_DIR}" gpufw_nvswitch "nvswitch_fw.csv"
 load_manifest "${FW_DIR}" gpufw_pex "pex_fw.csv"
 
-if [ -f "${gpufw_devices:-/nonexistent}" ] && grep -qv '^#' "${gpufw_devices}" 2>/dev/null; then
+# 注意：文件存在且有表头 ≠ 有数据 —— 判据必须是「表头之外还有行」（原实现只 grep -qv '^#'，
+#   CSV 只有表头时会误判为已采集，报告出空表 + 判定 PASS）
+_gpufw_data_n=0
+if [ -f "${gpufw_devices:-/nonexistent}" ]; then
+    _gpufw_data_n=$(grep -vcE '^(idx,|#|$)' "${gpufw_devices}" 2>/dev/null)
+fi
+if [ "${_gpufw_data_n:-0}" -gt 0 ] 2>/dev/null; then
     GPUFW_ACTIVE=1
     # GPU 逐卡（一致性问题最常出在这里）
     GPUFW_DEV_ROWS=$(grep -v '^idx,' "${gpufw_devices}" 2>/dev/null | awk -F, '
@@ -211,7 +217,10 @@ if [ -f "${gpufw_devices:-/nonexistent}" ] && grep -qv '^#' "${gpufw_devices}" 2
     _ns_n=$(grep -v '^index,' "${gpufw_nvswitch:-/nonexistent}" 2>/dev/null | awk -F, 'NF>=3 {print $3}' | sort -u | grep -c .)
     _ns_list=$(grep -v '^index,' "${gpufw_nvswitch:-/nonexistent}" 2>/dev/null | awk -F, 'NF>=3 {c[$3]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
 
-    if [ "${_g_rom_n:-0}" -gt 1 ] || [ "${_g_inf_n:-0}" -gt 1 ]; then
+    if [ "${_g_rom_n:-0}" -eq 0 ] 2>/dev/null; then
+        GPUFW_VERDICT="INFO"
+        GPUFW_DETAIL="本次未读到 GPU 侧固件（只有 NVSwitch/PEX），不做「固件一致」判定"
+    elif [ "${_g_rom_n:-0}" -gt 1 ] || [ "${_g_inf_n:-0}" -gt 1 ]; then
         GPUFW_VERDICT="WARN"
         GPUFW_DETAIL="同机 GPU 固件不一致 —— VBIOS：${_g_rom_list:-—}；InfoROM：${_g_inf_list:-—}（建议统一刷到同版本后再交付）"
     else
