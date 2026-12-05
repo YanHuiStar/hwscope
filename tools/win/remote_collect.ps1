@@ -22,6 +22,11 @@ param(
     #   （ParameterNameConflictsWithAlias）。`-h` 由 remote_collect.bat 拦下并转成 -Help。
     [switch]$Help = $false,                            # -Help：只打印用法，不执行采集
     [string]$Modules = "",                             # 可选: gpu,cpu 只采部分
+    # v1.65.4：深度固件（GPU/NVSwitch/PEX，nvflash）与任意额外 hwscope 参数
+    #   -GpuFw  = 等价 Linux --gpu-fw；会停 GPU 服务卸驱动 1–2 分钟，验收时用
+    #   -HwArgs = 其余 hwscope 参数原样透传（如 "-ModuleTimeout 1200 --serial"）
+    [switch]$GpuFw = $false,
+    [string]$HwArgs = "",
     [string]$OutDir = "",                              # 本地回拉目录（默认脚本同级的 output\）
     [switch]$NoSudo = $false,                          # 远端以当前用户执行（默认 sudo）
     [string]$InstallItems = "",                        # 可选: 1,2 推送后先远端非交互装依赖（install_tool -c/-y）再采集
@@ -109,7 +114,11 @@ HwScope 远程采集（Windows / PowerShell）
   logs\remote_logs\<SN>-<时间戳>.tar.gz
 
 说明:
-  - 不带外采集＝不给密码；日志会出现「本次未提供密码——带外未采（仅带内 KCS）」
+  - 深度固件：-GpuFw（等价 Linux --gpu-fw）—— 会停 nvidia-dcgm/fabricmanager/persistenced 并卸驱动 1–2 分钟，
+   务必在机器空闲时用；远端需有 nvflash（通常其 FLD 包内自带，模块会自动探测）
+- 其它参数：-HwArgs "-ModuleTimeout 1200 --serial" 原样透传给远端 hwscope.sh
+
+- 不带外采集＝不给密码；日志会出现「本次未提供密码——带外未采（仅带内 KCS）」
   - 密码允许明文参数（与官方 ipmitool -P 一致），但不得进入任何日志/报告/归档
 '@
     Write-Host $usage
@@ -415,6 +424,8 @@ try {
     $pushFile = Join-Path $env:TEMP "hwscope_push_$TS.tgz"
     $hwArgs = ""
     if ($Modules) { $hwArgs = " --modules $Modules" }
+    if ($GpuFw)   { $hwArgs += " --gpu-fw" }        # v1.65.4 深度固件
+    if ($HwArgs)  { $hwArgs += " $HwArgs" }         # v1.65.4 其余参数透传
     # v1.54.4：BMC 参数透传（与 Linux 版同形）。密码不在此处，运行时提示后经 stdin 送远端。
     if ($BmcIp)    { $hwArgs += " --bmc-ip $BmcIp --bmc-user $BmcUser" }
     if ($BmcPassword)     { $hwArgs += " --bmc-pass " + (ConvertTo-ShQuoted $BmcPassword) }
