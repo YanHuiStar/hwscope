@@ -196,7 +196,7 @@ echo -e "\033[0;33m[INFO] 推送项目到远端 ${REMOTE_DIR} ...\033[0m"
 #   深度固件模块「项目里有就用」。
 tar czf - --warning=no-timestamp --exclude=output --exclude=logs --exclude=.git --exclude='*.tmp' \
     -C "${SCRIPT_DIR}" . \
-    | ssh $SSH_OPTS "$HOST" "mkdir -p ${REMOTE_DIR} && tar xzf - -C ${REMOTE_DIR} 2>/dev/null" \
+    | ssh $SSH_OPTS "$HOST" "mkdir -p ${REMOTE_DIR} && tar xzf - -C ${REMOTE_DIR} 2>/dev/null && cd ${REMOTE_DIR} && find . -type f \\( -name '*.sh' -o -name '*.conf' -o -name '*.awk' \\) -exec sed -i 's/\r$//' {} + 2>/dev/null; find . -type f -name '*.sh' -exec chmod +x {} + 2>/dev/null; chmod +x tools/bin/nvflash/*/nvflash 2>/dev/null; true" \
     || { echo -e "\033[0;31m[ERROR] 项目推送失败\033[0m"; exit 1; }
 
 

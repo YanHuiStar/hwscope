@@ -71,8 +71,14 @@ _gpufw_candidates() {
     #   项目里 = tools/bin/nvflash/<版本>/nvflash（自己放进去的那份）。
     #   不再扫描 PATH 与 /tools,/opt 下的 FLD 包副本 —— 那些属于「项目外」的额外查找。
     for c in "${SCRIPT_DIR}/../tools/bin/nvflash"/*/nvflash; do
-        [ -x "$c" ] && found+=("$c")
+        # v1.66.6：Windows 侧打包会丢执行位（实测解出来是 666）——不是 -x 就先补一次 chmod +x
+        if [ -f "$c" ]; then
+            [ -x "$c" ] || chmod +x "$c" 2>/dev/null
+            [ -x "$c" ] && found+=("$c")
+        fi
     done
+    # 一个都没找到就直接返回（否则下面的 awk -F/ 对空输入会报 "access field -1"，看得人一头雾水）
+    [ ${#found[@]} -eq 0 ] && return 1
     # 去重 + 按路径里的版本号排序（5.871 > 5.866 > 5.815 ...），同版本保持原序
     # 排序键 = 版本目录名（路径倒数第二段），版本号降序；sort 的 rV 必须写在 key 上
     #   （实测 `-k1,1V -r` 不反向，`-k1,1rV` 才正确）

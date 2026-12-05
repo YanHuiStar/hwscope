@@ -490,7 +490,8 @@ try {
         #   原写法 `-C $RemoteDir/output . -C $RemoteDir logs` 在 GNU tar 下报
         #   "-C ... has no effect / Exiting with failure status"（exit=2），**logs/ 根本没进包**
         #   （实测 291KB vs 607KB），而单次认证模式用 `exit $rc` 吞掉了这个错误码 → 静默丢日志包。
-        $rs = "cd /tmp; rm -rf $RemoteDir; mkdir -p $RemoteDir; tar xzf - -C $RemoteDir 2>/dev/null; cd $RemoteDir; ${preCmd}bash hwscope.sh$hwArgStr >&2; rc=`$?; if [ `$rc -eq 0 ]; then mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf - --warning=no-timestamp -C $RemoteDir/.pack .; fi; rm -rf $RemoteDir; exit `$rc"
+        $rs = "cd /tmp; rm -rf $RemoteDir; mkdir -p $RemoteDir; tar xzf - -C $RemoteDir 2>/dev/null; cd $RemoteDir; find . -type f \( -name '*.sh' -o -name '*.conf' -o -name '*.awk' \) -exec sed -i 's/\r$//' {} + 2>/dev/null; find . -type f -name '*.sh' -exec chmod +x {} + 2>/dev/null; chmod +x tools/bin/nvflash/*/nvflash 2>/dev/null; # ^ v1.66.6：把推过去的脚本行尾归一为 LF（Windows 工作区可能是 CRLF；CRLF 会让 bash 续行/awk 失效 → 模块静默取不到数据）
+ ${preCmd}bash hwscope.sh$hwArgStr >&2; rc=`$?; if [ `$rc -eq 0 ]; then mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf - --warning=no-timestamp -C $RemoteDir/.pack .; fi; rm -rf $RemoteDir; exit `$rc"
         $rc = Invoke-SSHRetry "远程采集" { & cmd /c ("ssh $SSHOpts -T $H `"$rs`" < `"$pushFile`" > `"$pullFile`"") } -HostName $H
         if ($rc -ne 0) {
             if ($InstallItems) { Write-Host "[ERROR] 远端安装/采集失败 (exit=$rc；安装失败请检查目标机包源可达性)" -ForegroundColor Red }
@@ -510,7 +511,7 @@ try {
             $installCmd = "$Sudo bash tools/install_tool.sh -c $InstallItems -y && "
         }
         Write-Host "[INFO] 远端执行: $Sudo bash hwscope.sh$hwArgStr（默认输出 output/<MACHINE_ID>/）" -ForegroundColor Yellow
-        $remoteRun = "mkdir -p $RemoteDir && tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null && rm -f ${RemoteDir}.tgz && cd $RemoteDir && $installCmd$Sudo bash hwscope.sh$hwArgStr"
+        $remoteRun = "mkdir -p $RemoteDir && tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null && rm -f ${RemoteDir}.tgz && cd $RemoteDir && find . -type f \( -name '*.sh' -o -name '*.conf' -o -name '*.awk' \) -exec sed -i 's/\r$//' {} + 2>/dev/null; find . -type f -name '*.sh' -exec chmod +x {} + 2>/dev/null; chmod +x tools/bin/nvflash/*/nvflash 2>/dev/null; $installCmd$Sudo bash hwscope.sh$hwArgStr"
         if ($NeedBmcPipe) {
             # v1.54.4：BMC 密码通道（与 Linux 版同构）——密码只经 stdin 进远端 read，随后 export 给模块。
             #   远端命令用 ; 连接（cmd 不当分隔符），read 用 -r 防反斜杠被吃掉。
@@ -560,7 +561,7 @@ try {
             #   回拉改用 scp（与推送同一命令族，Windows 上已证明稳定），
             #   避免原来那条「ssh + cmd 重定向」的回拉调用（实测第 3 次 ssh 认证被接受但客户端立刻 255、
             #   远端命令根本没执行 → 远端临时目录残留、结果没拉回）。
-            $remoteRun = "mkdir -p $RemoteDir; tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null; rm -f ${RemoteDir}.tgz; cd $RemoteDir; ${reads}$installCmd$Sudo bash hwscope.sh$hwArgStr; rc=`$?; mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf ${RemoteDir}.pull.tgz --warning=no-timestamp -C $RemoteDir/.pack .; rm -rf $RemoteDir/.pack; exit `$rc"
+            $remoteRun = "mkdir -p $RemoteDir; tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null; rm -f ${RemoteDir}.tgz; cd $RemoteDir; find . -type f \( -name '*.sh' -o -name '*.conf' -o -name '*.awk' \) -exec sed -i 's/\r$//' {} + 2>/dev/null; find . -type f -name '*.sh' -exec chmod +x {} + 2>/dev/null; chmod +x tools/bin/nvflash/*/nvflash 2>/dev/null; ${reads}$installCmd$Sudo bash hwscope.sh$hwArgStr; rc=`$?; mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf ${RemoteDir}.pull.tgz --warning=no-timestamp -C $RemoteDir/.pack .; rm -rf $RemoteDir/.pack; exit `$rc"
             $pwPayload = ($pwLines -join "`n") + "`n"
             Write-Host "[INFO] BMC 密码经 stdin 送入远端（不落盘、不进命令行）" -ForegroundColor Gray
             $rc = Invoke-SSHRetry "远端执行" { $pwPayload | & ssh ($SSHOpts + $TtyOpt).Split(" ") $H $remoteRun } -HostName $H
