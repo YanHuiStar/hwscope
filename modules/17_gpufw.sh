@@ -88,7 +88,7 @@ _gpufw_candidates() {
 }
 
 # 从 --version 输出里取字段
-_gpufw_field() { grep -m1 -E "^$2" "$1" 2>/dev/null | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r'; }
+_gpufw_field() { grep -a -m1 -E "^$2" "$1" 2>/dev/null | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r\000'; }
 
 run_gpufw() {
     local output_dir="$1"
@@ -256,7 +256,7 @@ run_gpufw() {
     fi
 
     # ⑥ 设备清单
-    timeout 120 "$nvf" --list 2>&1 | tr -d '\r' > "${dir}/nvflash_list.log"
+    timeout 120 "$nvf" --list 2>&1 | tr -d '\r\000' > "${dir}/nvflash_list.log"
     # nvflash 版本与芯片代际绑定：新版向后兼容老卡（实测 5.871 能列 A100），
     # 老版未必认识新卡。--list 空 → **先自动换本机其它 nvflash 重试**（实测 Gigabyte G894 上只有 A100 版 5.815，
     #   换新版就能读），全都读不出才放弃。
@@ -289,7 +289,7 @@ run_gpufw() {
         module_end "$MODULE_NAME"
         return 0
     fi
-    timeout 120 "$nvf" --lspci 2>&1 | tr -d '\r' > "${dir}/nvflash_lspci.log"
+    timeout 120 "$nvf" --lspci 2>&1 | tr -d '\r\000' > "${dir}/nvflash_lspci.log"
 
     # ⑦ 逐设备读版本（GPU + NVSwitch + PEX）
     : > "${dir}/nvflash_devices.csv"
@@ -300,7 +300,8 @@ run_gpufw() {
     local idx dtype tbdf dmodel dver dinf duef dguid dnum ddate did
     while read -r idx dtype tbdf dmodel; do
         [ -z "$idx" ] && continue
-        timeout 90 "$nvf" -i "$idx" --version 2>&1 | tr -d '\r' > "${dir}/nvflash_idx_${idx}.log"
+        # v1.66.9：Blackwell（B200/B300）的 --version 输出夹着 component 二进制块（含 NUL），带 NUL 的文件会被 grep 判为 binary → 字段解析全空（实测 B300 上 8 张卡版本全显示 "—"）
+        timeout 90 "$nvf" -i "$idx" --version 2>&1 | tr -d '\r\000' > "${dir}/nvflash_idx_${idx}.log"
         local f="${dir}/nvflash_idx_${idx}.log"
         dver=$(_gpufw_field "$f" "Version")
         dinf=$(_gpufw_field "$f" "InfoROM Version")
