@@ -1,0 +1,323 @@
+#!/bin/bash
+# =============================================================================
+# HwScope - 硬件信息清单生成器 gen_hwinfo（v1.63.0）
+# report/gen/gen_hwinfo.sh
+#
+# 定位：交付件「硬件信息清单」——面向复制（进配置单 / 资产台账 / 验收单）的**纯数据**版本。
+#   与验收清单里的「硬件概览」刻意区分：
+#     验收清单概览 = 带口径解释（额定/实际、合计容量、来源说明）＋ 判定线索，供核对与判定；
+#     本清单预览   = 只写「型号 + 数量」，不加括号解释，避免复制时把解释文字一并带进台账。
+#   零新采集：全部复用 report/sections/*.sh 已解析变量（MB_*/MEM_DIMMS/GPU_DETAILS/
+#   NIC_DETAILS/DISK_DETAILS/PSU_DETAILS/FAN_DETAILS）。
+# 产出：hwscope_hwinfo.md / .html / .csv（CSV = UTF-8 BOM + CRLF，Excel 双击不乱码）
+# =============================================================================
+
+# 去掉「括号解释」，但保留功率这类真数据：`（3000W）` → ` 3000W`，其余 `（…）` 整个删除
+hw_clean_spec() {
+    printf '%s' "$1" \
+        | sed -e 's/（\([0-9][0-9.,]*W\)）/ \1/g' \
+              -e 's/（[^）]*）//g' \
+              -e 's/[[:space:]]\{1,\}/ /g' \
+              -e 's/^ //; s/ $//'
+}
+
+# 空值统一为 —
+hw_v() {
+    case "${1:-}" in ""|N/A|n/a|NONE|None|"Not Specified") printf '—' ;; *) printf '%s' "$1" ;; esac
+}
+
+# Markdown 竖线转义（型号里偶见 `|`）
+hw_md() { printf '%s' "$1" | sed 's/|/\\|/g'; }
+
+gen_hwinfo() {
+    local f="${OUT}/hwscope_hwinfo.md"
+    # 调试用：HWINFO_DEBUG=1 时把入参明细落盘，便于核字段序（不影响正常产出）
+    if [ "${HWINFO_DEBUG:-0}" = "1" ]; then
+        printf '%s\n' "${DISK_DETAILS:-}" > "${OUT}/.hwinfo_debug_disk.txt"
+        printf '%s\n' "${NIC_DETAILS:-}"  > "${OUT}/.hwinfo_debug_nic.txt"
+        printf '%s\n' "${GPU_DETAILS:-}"  > "${OUT}/.hwinfo_debug_gpu.txt"
+    fi
+
+    # ── 本地派生（不跨函数依赖 gen_acceptance 的 ACC_* 变量）──
+    local _ts _mem_mod _psu_n _psu_spec _dmi_cpu
+    _ts=$(grep -m1 -i '^Timestamp' "${OUT}/summary.txt" 2>/dev/null | sed 's/^[^0-9]*//')
+    [ -z "$_ts" ] && _ts=$(stat -c '%y' "${OUT}" 2>/dev/null | cut -c1-19)
+    _mem_mod=$(printf '%s\n' "${MEM_DIMMS:-}" | awk -F'|' '$2 != "" && $2 != "EMPTY_SLOT" {print $2; exit}')
+    _psu_n=$(printf '%s\n' "${PSU_DETAILS:-}" | grep -c .)
+    _psu_spec=$(printf '%s\n' "${PSU_DETAILS:-}" | awk -F'|' '
+        { m=$2; c=$5; gsub(/^[ \t]+|[ \t]+$/,"",m); gsub(/^[ \t]+|[ \t]+$/,"",c)
+          if (m == "" || m == "N/A" || m == "n/a") next
+          gsub(/[ \t]+N\/A$/, "", m)          # 型号尾巴上的 N/A（实测 AMD 平台「ACBEL R1CA2202E N/A」）
+          if (c ~ /^N\/A/ || c ~ /^n\/a/ || c == "" || c == "—") c = ""   # 容量常带成因说明（N/A（该机无 Type 39…））
+          k = (c == "" ? m : m " " c); n[k]++ }
+        END { i=0; for (k in n) { printf "%s%s ×%d", (i++ ? " + " : ""), k, n[k] } }')
+    _dmi_cpu="${dmidecode_processor:-}"
+
+    # ── 预览行数据 ──
+    local p_sys p_cpu p_mem p_gpu p_nic_c p_nic_o p_disk p_psu p_fan
+    p_sys="$(hw_v "${MB_MANUFACTURER}") $(hw_v "${MB_PRODUCT}")"
+    p_cpu="$(hw_v "${CPU_MODEL}")"
+    local _nom_c _mod_c
+    _nom_c=$(printf '%s' "${MEM_NOM:-}" | sed 's/[[:space:]]*MT\/s//I; s/[[:space:]]\{1,\}//g; s/ $//')
+    _mod_c=$(printf '%s' "${_mem_mod:-}" | sed 's/[[:space:]]\{1,\}//g')
+    p_mem="${MEM_VENDORS:+${MEM_VENDORS} }$(hw_v "${MEM_TYPE}")-$(hw_v "$_nom_c") $(hw_v "$_mod_c") ECC RDIMM"
+    p_mem=$(printf '%s' "$p_mem" | sed 's/-—/ /g; s/[[:space:]]\{1,\}/ /g; s/^ //; s/ $//')
+    p_gpu="$(hw_v "${GPU_NAMES}")"
+    [ -n "${ACC_GPU_MEMTYPE:-}" ] && p_gpu="${p_gpu} ${ACC_GPU_MEMTYPE}"
+    p_nic_c="$(hw_clean_spec "$(hw_v "${ACC_NIC_IB}")")"
+    p_nic_o="$(hw_clean_spec "$(hw_v "${ACC_NIC_ETH}")")"
+    p_psu="$(hw_clean_spec "${_psu_spec:-—}")"
+
+    # 硬盘：按 型号+容量 聚合（不复用验收版描述，那里含（共 x GiB）这类解释）
+    p_disk=""
+    if [ -n "${DISK_DETAILS:-}" ]; then
+        p_disk=$(printf '%s\n' "$DISK_DETAILS" | awk -F'|' '
+            { m=$4; t=$2; sz=$3
+              gsub(/^[ \t]+|[ \t]+$/,"",m); gsub(/^[ \t]+|[ \t]+$/,"",t); gsub(/^[ \t]+|[ \t]+$/,"",sz)
+              if (m == "" || m == "N/A") next
+              # 精确容量：字段形如「额定7.68TB」——取其中数值部分（7T 是取整值，台账要精确值）
+              for (i = 10; i <= NF; i++) {
+                  v = $i; gsub(/^[ \t]+|[ \t]+$/,"",v)
+                  if (match(v, /[0-9]+(\.[0-9]+)? ?(TB|GB)/)) { sz = substr(v, RSTART, RLENGTH); break }
+              }
+              k = m " " t " " sz; c[k]++ }
+            END { n=0
+                  for (k in c) { printf "%s%s ×%d", (n++ ? " + " : ""), k, c[k] } }')
+    fi
+
+    {
+        echo "# 硬件信息清单"
+        echo
+        echo "| 项 | 值 |"
+        echo "|----|----|"
+        echo "| 机器 | $(hw_md "$p_sys") |"
+        echo "| 整机 SN | $(hw_v "${MB_SN}") |"
+        echo "| 采集时间 | $(hw_v "$_ts") |"
+        echo "| 生成版本 | ${REPORT_VERSION:-unknown} |"
+        echo
+        echo "## 硬件预览"
+        echo
+        echo "| 项目 | 型号/规格 | 单位 | 数量 |"
+        echo "|------|-----------|------|------|"
+        echo "| 准系统 | $(hw_md "$p_sys") | 台 | 1 |"
+        echo "| CPU | $(hw_md "$p_cpu") | 颗 | ${CPU_SOCKETS:-0} |"
+        echo "| 内存 | $(hw_md "$p_mem") | 条 | ${MEM_POPULATED:-0} |"
+        if [ "${GPU_COUNT:-0}" -gt 0 ] 2>/dev/null || [ "${GPU_PCI_PRESENT:-0}" -gt 0 ] 2>/dev/null; then
+            local _gn=${GPU_COUNT:-0}
+            [ "${GPU_PCI_N:-0}" -gt "${GPU_COUNT:-0}" ] 2>/dev/null && _gn=${GPU_PCI_N}
+            echo "| GPU | $(hw_md "$p_gpu") | 张 | ${_gn} |"
+        fi
+        [ -n "${ACC_NIC_IB_COUNT:-}" ] && [ "${ACC_NIC_IB_COUNT:-0}" -gt 0 ] 2>/dev/null \
+            && echo "| 计算网卡 | $(hw_md "$p_nic_c") | 张 | ${ACC_NIC_IB_COUNT} |"
+        [ -n "${ACC_NIC_ETH_COUNT:-}" ] && [ "${ACC_NIC_ETH_COUNT:-0}" -gt 0 ] 2>/dev/null \
+            && echo "| 网卡 | $(hw_md "$p_nic_o") | 张 | ${ACC_NIC_ETH_COUNT} |"
+        echo "| 硬盘 | $(hw_md "${p_disk:-—}") | 块 | ${STORAGE_COUNT:-0} |"
+        echo "| 电源 | $(hw_md "$p_psu") | 个 | ${_psu_n:-0} |"
+        echo "| 风扇 | 系统风扇 | 个 | ${FAN_COUNT:-0} |"
+        echo
+        echo "## 整机与主板"
+        echo
+        echo "| 项 | 值 |"
+        echo "|----|----|"
+        echo "| 制造商 | $(hw_v "${MB_MANUFACTURER}") |"
+        echo "| 整机型号 | $(hw_v "${MB_PRODUCT}") |"
+        echo "| 整机 SN | $(hw_v "${MB_SN}") |"
+        echo "| 整机 P/N | $(hw_v "${BMC_PRODUCT_PN}") |"
+        echo "| 主板型号 | $(hw_v "${MB_BOARD_MODEL}") |"
+        echo "| 主板 SN | $(hw_v "${MB_BOARD_SN_DISP}") |"
+        echo "| 主板 P/N | $(hw_v "${BMC_BOARD_PN}") |"
+        echo "| 机箱类型 | $(hw_v "${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE}}") |"
+        echo "| 机箱 SN | $(hw_v "${CHASSIS_SN}") |"
+        echo "| 机箱 P/N | $(hw_v "${BMC_CHASSIS_PN}") |"
+        echo "| UUID | $(hw_v "${SYSTEM_UUID}") |"
+        echo "| BIOS | $(hw_v "${BIOS_VERSION}") |"
+        echo "| BMC IP | $(hw_v "${BMC_IP}") |"
+        echo "| BMC MAC | $(hw_v "${BMC_MAC}") |"
+
+        # ── CPU ──
+        if [ -n "$_dmi_cpu" ] && [ -f "$_dmi_cpu" ]; then
+            echo
+            echo "## CPU"
+            echo
+            echo "| 位置 | 型号 | 核数 | 颗序列号 |"
+            echo "|------|------|------|----------|"
+            grep -v '^#' "$_dmi_cpu" 2>/dev/null | awk -F'\t' '
+                /Socket Designation:/ { gsub(/.*: /,""); sok=$0; next }
+                /Version:/ { gsub(/.*: /,""); ver=$0; next }
+                /Serial Number:/ { gsub(/.*: /,""); ser=$0; next }
+                /Core Count:/ { gsub(/.*: /,""); cc=$0
+                    gsub(/^ +| +$/,"",sok); gsub(/^ +| +$/,"",ver); gsub(/^ +| +$/,"",ser); gsub(/^ +| +$/,"",cc)
+                    printf "| %s | %s | %s | %s |\n", sok, ver, cc, ser
+                    sok=""; ver=""; ser=""; cc="" }'
+        fi
+
+        # ── 内存逐条 ──
+        if [ -n "${MEM_DIMMS:-}" ]; then
+            echo
+            echo "## 内存"
+            echo
+            echo "| 序号 | 位置 | 容量 | 厂商 | 部件号 | 序列号 | 额定 | 实际 | Rank |"
+            echo "|------|------|------|------|--------|--------|------|------|------|"
+            printf '%s\n' "$MEM_DIMMS" | awk -F'|' '
+                { if ($1 == "") next
+                  n++
+                  if ($2 == "EMPTY_SLOT") next          # 空槽不进 SN 清单（没有件可对）
+                  printf "| %d | %s | %s | %s | %s | %s | %s | %s | %s |\n", n, $1, $2, $3, $5, $4, $6, $7, $8 }'
+        fi
+
+        # ── GPU 逐卡 ──
+        if [ -n "${GPU_DETAILS:-}" ]; then
+            echo
+            echo "## GPU"
+            echo
+            echo "| 序号 | 型号 | 序列号 | 板号 | PCI ID | BDF | 显存 | VBIOS |"
+            echo "|------|------|--------|------|--------|-----|------|-------|"
+            printf '%s\n' "$GPU_DETAILS" | awk -F'|' '
+                { if ($1 == "") next
+                  printf "| %s | %s | %s | %s | %s | %s | %s | %s |\n", $1, $2, $3, $14, $15, $4, $5, $13 }'
+            # v1.63.0：PCI 枚举多于驱动可用的卡也要占一行（清单件数必须与物理插卡数一致）
+            if [ "${GPU_PCI_N:-0}" -gt "${GPU_COUNT:-0}" ] 2>/dev/null; then
+                local _k _b
+                for _b in ${GPU_MISSING_BDFS:-}; do
+                    _k=$(( ${_k:-0} + 1 ))
+                    printf '| — | （PCI 枚举，驱动未接管） | — | — | — | %s | — | — |\n' "$_b"
+                done
+            fi
+        fi
+
+        # ── 网卡（端口级，一行一口）──
+        if [ -n "${NIC_DETAILS:-}" ]; then
+            echo
+            echo "## 网卡"
+            echo
+            echo "| 序号 | 接口 | BDF | 型号 | 芯片 | 序列号 | MAC | PSID | 固件 | 位置 |"
+            echo "|------|------|-----|------|------|--------|-----|------|------|------|"
+            printf '%s\n' "$NIC_DETAILS" | awk -F'|' '
+                { if ($1 == "") next
+                  m = $5; i = index(m, "（"); if (i > 0) m = substr(m, 1, i - 1)
+                  printf "| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", NR, $1, $2, m, $10, $4, $3, $8, $6, $13 }'
+        fi
+
+        # ── 硬盘逐块 ──
+        if [ -n "${DISK_DETAILS:-}" ]; then
+            echo
+            echo "## 硬盘"
+            echo
+            echo "| 序号 | 设备 | 型号 | 序列号 | 容量 | 类型 | BDF | 固件 |"
+            echo "|------|------|------|--------|------|------|-----|------|"
+            printf '%s\n' "$DISK_DETAILS" | awk -F'|' '
+                { if ($1 == "") next
+                  sz = $3
+                  for (i = 10; i <= NF; i++) { v = $i; gsub(/^[ \t]+|[ \t]+$/,"",v)
+                      if (match(v, /[0-9]+(\.[0-9]+)? ?(TB|GB)/)) { sz = substr(v, RSTART, RLENGTH); break } }
+                  printf "| %d | %s | %s | %s | %s | %s | %s | %s |\n", NR, $1, $4, $5, sz, $2, $7, $6 }'
+        fi
+
+        # ── 电源逐颗 ──
+        if [ -n "${PSU_DETAILS:-}" ]; then
+            echo
+            echo "## 电源"
+            echo
+            echo "| 序号 | 位置 | 型号 | 部件号 | 序列号 | 额定功率 |"
+            echo "|------|------|------|--------|--------|----------|"
+            printf '%s\n' "$PSU_DETAILS" | awk -F'|' '
+                { if ($1 == "") next
+                  cap = $5; if (cap == "" || cap == "N/A" || cap == "n/a") cap = "—"
+                  printf "| %d | %s | %s | %s | %s | %s |\n", NR, $1, $2, $3, $4, cap }'
+        fi
+
+        # ── 风扇（名称/转速）──
+        if [ -n "${FAN_DETAILS:-}" ]; then
+            echo
+            echo "## 风扇"
+            echo
+            echo "| 名称 | 转速 | 状态 |"
+            echo "|------|------|------|"
+            printf '%s\n' "$FAN_DETAILS" | awk -F'|' '{ if ($1 == "") next; printf "| %s | %s | %s |\n", $1, $2, ($3 == "" ? "—" : $3) }'
+        fi
+    } > "$f"
+
+    awk -f "${SCRIPT_DIR}/report/lib/md2html.awk" "$f" > "${OUT}/hwscope_hwinfo.html" 2>/dev/null || true
+    echo -e "${GREEN:-}[REPORT] 硬件信息清单: ${f}${NC:-}"
+}
+
+# CSV = 全机 SN 总表（一行一件，方便复制进 Excel / 台账）
+gen_hwinfo_csv() {
+    local f="${OUT}/hwscope_hwinfo.csv"
+    local _dmi_cpu="${dmidecode_processor:-}"
+
+    # CSV 字段加引号（内部引号双写），空值留空
+    _csv_row() {
+        local a b c d e
+        a=$(printf '%s' "$1" | sed 's/"/""/g'); b=$(printf '%s' "$2" | sed 's/"/""/g')
+        c=$(printf '%s' "$3" | sed 's/"/""/g'); d=$(printf '%s' "$4" | sed 's/"/""/g')
+        e=$(printf '%s' "$5" | sed 's/"/""/g')
+        printf '"%s","%s","%s","%s","%s"\r\n' "$a" "$b" "$c" "$d" "$e"
+    }
+
+    {
+        printf '\xEF\xBB\xBF'
+        _csv_row "类别" "位置/序号" "型号/名称" "SN" "补充信息"
+
+        _csv_row "整机" "机箱" "$(hw_v "${MB_MANUFACTURER}") $(hw_v "${MB_PRODUCT}")" "$(hw_v "${MB_SN}")" "BIOS $(hw_v "${BIOS_VERSION}")；整机P/N $(hw_v "${BMC_PRODUCT_PN}")；UUID $(hw_v "${SYSTEM_UUID}")"
+        _csv_row "主板" "主板" "$(hw_v "${MB_BOARD_MODEL}")" "$(hw_v "${MB_BOARD_SN_DISP}")" "主板P/N $(hw_v "${BMC_BOARD_PN}")"
+        _csv_row "机箱" "机箱" "$(hw_v "${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE}}")" "$(hw_v "${CHASSIS_SN}")" "机箱P/N $(hw_v "${BMC_CHASSIS_PN}")"
+        _csv_row "BMC" "$(hw_v "${BMC_IP}")" "BMC 管理口" "$(hw_v "${BMC_MAC}")" ""
+
+        # CPU
+        if [ -n "$_dmi_cpu" ] && [ -f "$_dmi_cpu" ]; then
+            while IFS='|' read -r sok ver ser; do
+                [ -z "$sok" ] && continue
+                _csv_row "CPU" "$sok" "$(hw_v "$ver")" "$(hw_v "$ser")" ""
+            done < <(grep -v '^#' "$_dmi_cpu" 2>/dev/null | awk -F'\t' '
+                /Socket Designation:/ { gsub(/.*: /,""); sok=$0; next }
+                /Version:/ { gsub(/.*: /,""); ver=$0; next }
+                /Serial Number:/ { gsub(/.*: /,""); ser=$0
+                    gsub(/^ +| +$/,"",sok); gsub(/^ +| +$/,"",ver); gsub(/^ +| +$/,"",ser)
+                    printf "%s|%s|%s\n", sok, ver, ser; sok=""; ver=""; ser="" }')
+        fi
+
+        # 内存
+        if [ -n "${MEM_DIMMS:-}" ]; then
+            while IFS='|' read -r slot size mfr sn pn nom cur rank rest; do
+                [ -z "$slot" ] && continue
+                [ "$size" = "EMPTY_SLOT" ] && continue
+                _csv_row "内存" "$slot" "$(hw_v "$mfr") $(hw_v "$size") $(hw_v "$nom")" "$(hw_v "$sn")" "部件号 $(hw_v "$pn")；实际 $(hw_v "$cur")；Rank $(hw_v "$rank")"
+            done < <(printf '%s\n' "$MEM_DIMMS")
+        fi
+
+        # GPU
+        if [ -n "${GPU_DETAILS:-}" ]; then
+            while IFS='|' read -r gidx gname gsn gbdf gmem gdraw gtemp gutil gpcie gmax gused glimit gvb gifo gdev; do
+                [ -z "$gidx" ] && continue
+                _csv_row "GPU" "GPU${gidx}" "$(hw_v "$gname")" "$(hw_v "$gsn")" "UUID $(hw_v "$gifo")；BDF $(hw_v "$gbdf")；显存 $(hw_v "$gmem")；VBIOS $(hw_v "$gvb")"
+            done < <(printf '%s\n' "$GPU_DETAILS")
+        fi
+
+        # 网卡（逐口）
+        if [ -n "${NIC_DETAILS:-}" ]; then
+            while IFS='|' read -r iface bdf mac sn model fw fw2 psid p9 chip rest loc; do
+                [ -z "$iface" ] && continue
+                _csv_row "网卡" "$iface" "$(hw_v "$model")" "$(hw_v "$sn")" "MAC $(hw_v "$mac")；BDF $(hw_v "$bdf")；芯片 $(hw_v "$chip")；PSID $(hw_v "$psid")；固件 $(hw_v "$fw")；位置 $(hw_v "$loc")"
+            done < <(printf '%s\n' "$NIC_DETAILS")
+        fi
+
+        # 硬盘
+        if [ -n "${DISK_DETAILS:-}" ]; then
+            while IFS='|' read -r dname dtype dsize dmodel dsn dfw dbdf dpo dpc dspare dspec dhealth; do
+                [ -z "$dname" ] && continue
+                _csv_row "硬盘" "$(hw_v "$dname")" "$(hw_v "$dmodel")" "$(hw_v "$dsn")" "容量 $(hw_v "$dsize")；类型 $(hw_v "$dtype")；BDF $(hw_v "$dbdf")；固件 $(hw_v "$dfw")"
+            done < <(printf '%s\n' "$DISK_DETAILS")
+        fi
+
+        # 电源
+        if [ -n "${PSU_DETAILS:-}" ]; then
+            while IFS='|' read -r pdesc pmodel ppn psn pcap ppower; do
+                [ -z "$pdesc" ] && continue
+                _csv_row "电源" "$pdesc" "$(hw_v "$pmodel")" "$(hw_v "$psn")" "部件号 $(hw_v "$ppn")；额定 $(hw_v "$pcap")"
+            done < <(printf '%s\n' "$PSU_DETAILS")
+        fi
+    } > "$f"
+
+    echo -e "${GREEN:-}[REPORT] 硬件信息 CSV: ${f}${NC:-}"
+}

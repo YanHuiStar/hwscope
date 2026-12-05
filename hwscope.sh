@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.62.44 (2026-10)
+# Version : 1.63.0 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -85,7 +85,7 @@ MODULE_SWITCH[nvsm]="${MODULE_NVSM:-1}"; MODULE_SWITCH[dcgm]="${MODULE_DCGM:-1}"
 MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_POWER:-1}"
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.62.44"
+HWSCOPE_VERSION="v1.63.0"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -947,6 +947,10 @@ if check_cmd tar; then
         [ -f "${OUTPUT_BASE}/hwscope_report.html" ] && REPORT_FILES="${REPORT_FILES} hwscope_report.html"
         [ -f "${OUTPUT_BASE}/hwscope_acceptance.md" ] && REPORT_FILES="${REPORT_FILES} hwscope_acceptance.md"
         [ -f "${OUTPUT_BASE}/hwscope_acceptance.html" ] && REPORT_FILES="${REPORT_FILES} hwscope_acceptance.html"
+        # v1.63.0：硬件信息清单（第 5 件产出物）也随报告归档
+        [ -f "${OUTPUT_BASE}/hwscope_hwinfo.md" ] && REPORT_FILES="${REPORT_FILES} hwscope_hwinfo.md"
+        [ -f "${OUTPUT_BASE}/hwscope_hwinfo.html" ] && REPORT_FILES="${REPORT_FILES} hwscope_hwinfo.html"
+        [ -f "${OUTPUT_BASE}/hwscope_hwinfo.csv" ] && REPORT_FILES="${REPORT_FILES} hwscope_hwinfo.csv"
         tar czf "$REPORT_ARCHIVE" -C "$OUTPUT_BASE" $REPORT_FILES
         echo -e "${GREEN}[ARCHIVE]${NC} 报告包: ${REPORT_ARCHIVE}"
     fi

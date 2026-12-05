@@ -73,7 +73,7 @@ OUT=""; FORMAT=""; TEST_DIR=""; BASELINE_DIR=""; FLD_DIR=""
 BMC_VERIFY=0   # OS-BMC 一致性校验默认关闭（对比项/单侧数据判定仍在完善；需用时 --bmc-verify 开启）
 while [ $# -gt 0 ]; do
     case "$1" in
-        --json|--md|--txt|--both|--acceptance) FORMAT="$1"; shift ;;
+        --json|--md|--txt|--both|--acceptance|--hwinfo) FORMAT="$1"; shift ;;
         --bmc-verify) BMC_VERIFY=1; shift ;;
         --test-dir)
             TEST_DIR="$2"
@@ -121,7 +121,7 @@ unset _s
 if command -v classify_machine >/dev/null 2>&1; then
     classify_machine "$OUT"
 fi
-for _g in gen_common gen_json gen_md gen_txt gen_html gen_acceptance gen_bmc_verify; do
+for _g in gen_common gen_json gen_md gen_txt gen_html gen_acceptance gen_bmc_verify gen_hwinfo; do
     source "${REPORT_DIR}/gen/${_g}.sh"
 done
 unset _g
@@ -132,7 +132,8 @@ case "$FORMAT" in
     --md)   gen_md; gen_html ;;
     --txt)  gen_txt ;;
     --acceptance) gen_acceptance ;;
-    *)      gen_json; gen_md; gen_txt; gen_html ;;
+    --hwinfo) gen_hwinfo; gen_hwinfo_csv ;;
+    *)      gen_json; gen_md; gen_txt; gen_html; gen_hwinfo; gen_hwinfo_csv ;;
 esac
 [ "$BMC_VERIFY" -eq 1 ] && gen_bmc_verify
 

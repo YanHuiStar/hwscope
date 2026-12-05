@@ -113,6 +113,8 @@ build_web() {
             [ -f "${d}/hwscope_report.md" ] && html="${html} <a href='${name}/hwscope_report.md'>MD</a>"
             [ -f "${d}/hwscope_acceptance.html" ] && acc="<a href='${name}/hwscope_acceptance.html'>HTML</a>"
             [ -f "${d}/hwscope_acceptance.md" ] && acc="${acc} <a href='${name}/hwscope_acceptance.md'>MD</a>"
+            # v1.63.0：硬件信息清单入口
+            [ -f "${d}/hwscope_hwinfo.html" ] && acc="${acc} <a href='${name}/hwscope_hwinfo.html'>HW</a>"
             echo "<tr><td>${sn}</td><td>${html}</td><td>${acc}</td></tr>"
         done
         echo "</table></body></html>"
