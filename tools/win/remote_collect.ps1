@@ -116,7 +116,9 @@ HwScope 远程采集（Windows / PowerShell）
 
 说明:
   - 深度固件：-GpuFw（等价 Linux --gpu-fw）—— 会停 nvidia-dcgm/fabricmanager/persistenced 并卸驱动 1–2 分钟，
-   务必在机器空闲时用；远端需有 nvflash（通常其 FLD 包内自带，模块会自动探测）
+   务必在机器空闲时用；远端项目里需有 nvflash（toolsin
+vflash\<版本>\ 或 export NVFLASH_BIN），
+   否则该模块提示「项目里没有 nvflash」并跳过（推送包只含脚本，不含二进制）
 - 其它参数：-HwArgs "-ModuleTimeout 1200 --serial" 原样透传给远端 hwscope.sh
 
 - 不带外采集＝不给密码；日志会出现「本次未提供密码——带外未采（仅带内 KCS）」
@@ -456,22 +458,9 @@ try {
     # 注意：**不要**给本地打包加 --warning=no-timestamp——Windows 自带的是 bsdtar(tar.exe)，
     #   不认这个 GNU tar 选项，会报 "Option --warning=no-timestamp is not supported" 直接中断打包（v1.56.3 实测）。
     #   时间戳噪音来自**远端 GNU tar 解包**，已在那条命令上 2>/dev/null 抑制；远端打包仍可保留该选项。
-    # v1.66.3：项目里有 nvflash 就把**最高版本那一个**随包带过去（远程时"项目里"= 推送后的项目目录；
-    #   不带上目标机就永远 SKIP）。bsdtar 不支持多个 -C，所以用「其余版本逐个 exclude」的方式。
-    $nvRoot = Join-Path $ProjectDir "tools\bin\nvflash"
-    $nvVers = @()
-    if (Test-Path $nvRoot) {
-        $nvVers = @(Get-ChildItem $nvRoot -Directory | Where-Object { $_.Name -match '^[0-9]' } | Select-Object -ExpandProperty Name)
-    }
-    if ($nvVers.Count -gt 0) {
-        $nvTop = ($nvVers | Sort-Object { [version]($_ -replace '[^0-9.]','') } -Descending | Select-Object -First 1)
-        $nvExcl = @()
-        foreach ($v in $nvVers) { if ($v -ne $nvTop) { $nvExcl += "--exclude=./tools/bin/nvflash/$v" } }
-        Write-Host ("[INFO] 随包带上 nvflash {0}（项目里最高版本；其它版本排除）" -f $nvTop) -ForegroundColor Yellow
-        $rcTar = Invoke-Native { & $TarExe czf $pushFile -C $ProjectDir --exclude=output --exclude=logs --exclude=.git --exclude=*.tmp @nvExcl . }
-    } else {
-        $rcTar = Invoke-Native { & $TarExe czf $pushFile -C $ProjectDir --exclude=output --exclude=logs --exclude=.git --exclude=*.tmp --exclude=tools/bin . }
-    }
+    # 只推脚本/项目文件：nvflash 属机器上的外部工具，不随包推（每次多 7MB 二进制没意义）。
+    #   目标机项目里没有 nvflash → 深度固件模块提示并跳过。
+    $rcTar = Invoke-Native { & $TarExe czf $pushFile -C $ProjectDir --exclude=output --exclude=logs --exclude=.git --exclude=*.tmp --exclude=tools/bin . }
     if ($rcTar -ne 0) { Write-Host "[ERROR] 本地打包失败" -ForegroundColor Red; exit 1 }
 
     # ─── 2~4. 推送 + 远端执行 + 回拉（v1.48.63：root/免 sudo 走单次认证模式；普通用户 + sudo 保留原三步） ───

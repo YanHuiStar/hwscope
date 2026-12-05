@@ -208,9 +208,6 @@ sudo reboot                                                    # 重启后 nvidi
 下次再遇到可直接对照上次记录。详见 `tools/README.md`。
 
 
-> 远程采集会把项目里 `tools/bin/nvflash/` 的**最高版本**随包带上（约 +7MB），目标机项目里就有 nvflash；
-> 项目里没有则不带，目标机会提示并跳过深度固件。
-
 ## 远程采集与多机对比
 
 ### 远程采集（Linux / WSL）

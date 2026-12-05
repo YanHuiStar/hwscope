@@ -193,28 +193,14 @@ echo -e "\033[0;33m[INFO] 推送项目到远端 ${REMOTE_DIR} ...\033[0m"
 # --warning=no-timestamp：运维机时钟偏差时文件 mtime 未来会刷屏（无害警告，与回拉一致静默；v1.48.10）
 # v1.65.3：排除 tools/bin —— 那里是本地 nvflash 缓存（NVIDIA 专有二进制，~55MB/多版本）。
 #   既拖慢推送，也不该把专有二进制传到目标机；远端自带 FLD 包副本即可（模块会自动探测）。
-# v1.66.3：把项目里的 nvflash（**最高版本那一个**）随包带过去 —— "项目里有就用，没有就跳过"在远程场景下，
-#   「项目里」指推送后的目标机项目目录，不带上就永远 SKIP。其余版本排除，包体约多 7MB；
-#   项目里没有 nvflash → 不带（目标机会提示并跳过）。
-_nv_top=$(ls -d "${SCRIPT_DIR}/tools/bin/nvflash"/*/ 2>/dev/null | sed 's:/$::' | xargs -r -n1 basename | sort -V | tail -1)
-_nv_stage=""
-if [ -n "${_nv_top:-}" ] && [ -x "${SCRIPT_DIR}/tools/bin/nvflash/${_nv_top}/nvflash" ]; then
-    echo -e "\033[0;33m[INFO] 随包带上 nvflash ${_nv_top}（项目里最高版本；其它版本排除）\033[0m"
-    _nv_stage=$(mktemp -d)
-    mkdir -p "${_nv_stage}/tools/bin/nvflash/${_nv_top}"
-    cp "${SCRIPT_DIR}/tools/bin/nvflash/${_nv_top}/nvflash" "${_nv_stage}/tools/bin/nvflash/${_nv_top}/nvflash"
-    trap '[ -n "${_nv_stage:-}" ] && rm -rf "${_nv_stage}"' EXIT
-    tar czf - --warning=no-timestamp --exclude=output --exclude=logs --exclude=.git --exclude='*.tmp' \
-        -C "${SCRIPT_DIR}" --exclude=./tools/bin . \
-        -C "${_nv_stage}" "tools/bin/nvflash/${_nv_top}/nvflash" \
-        | ssh $SSH_OPTS "$HOST" "mkdir -p ${REMOTE_DIR} && tar xzf - -C ${REMOTE_DIR} 2>/dev/null" \
-        || { echo -e "\033[0;31m[ERROR] 项目推送失败\033[0m"; exit 1; }
-else
-    tar czf - --warning=no-timestamp --exclude=output --exclude=logs --exclude=.git --exclude='*.tmp' \
-        --exclude=tools/bin -C "${SCRIPT_DIR}" . \
-        | ssh $SSH_OPTS "$HOST" "mkdir -p ${REMOTE_DIR} && tar xzf - -C ${REMOTE_DIR} 2>/dev/null" \
-        || { echo -e "\033[0;31m[ERROR] 项目推送失败\033[0m"; exit 1; }
-fi
+# 只推脚本/项目文件：nvflash 是机器上的外部工具，不随包推（每次推 7MB 二进制没意义）。
+#   目标机项目里没有 nvflash → 深度固件模块提示并跳过；要采就在那台机上放一份（tools/bin/nvflash/<版本>/）
+#   或临时 export NVFLASH_BIN=/path/to/nvflash。
+tar czf - --warning=no-timestamp --exclude=output --exclude=logs --exclude=.git --exclude='*.tmp' \
+    --exclude=tools/bin -C "${SCRIPT_DIR}" . \
+    | ssh $SSH_OPTS "$HOST" "mkdir -p ${REMOTE_DIR} && tar xzf - -C ${REMOTE_DIR} 2>/dev/null" \
+    || { echo -e "\033[0;31m[ERROR] 项目推送失败\033[0m"; exit 1; }
+
 
 # ─── 3. 远端安装依赖（--install 时）+ 执行采集 ───
 # --install：推送后先跑 install_tool -c/-y 非交互装依赖，再采集。

@@ -224,12 +224,6 @@ bash tools/remote_collect.sh -H root@<host> --bmc-ip <BMC-IP> --bmc-user admin -
 - **输出**：`output/remote_output/<机器ID>/`（对标本地 `output/<SN>/`）；归档包 `logs/remote_logs/<机器ID>-<时间戳>.tar.gz`。
 - **Windows 版**：`tools/win/remote_collect.ps1` / `.bat`，长参数命名与 Linux 版一致（`--BmcIp` / `--BmcUser` / `--HgxBmcIp` / `--HgxBmcUser`；单横线 `-BmcIp` 等价可用）。
 
-#### 远程采集时的 nvflash（v1.66.3）
-
-推送项目时会把**项目里 `tools/bin/nvflash/` 的最高版本那一份**一起带过去（其余版本排除，包体多约 7MB）；
-目标机项目里因此就有 nvflash，深度固件模块可以直接用。
-如果项目里没有 nvflash → 不带 → 目标机提示「项目里没有 nvflash…本次跳过」。
-
 ### `remote_run.sh` — 多机远程执行
 
 ```bash
