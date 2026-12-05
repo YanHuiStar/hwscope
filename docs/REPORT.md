@@ -82,7 +82,7 @@ CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、�
 - 何时用：**验收时开，交付时一般不开**（到货点亮、业务未上线，或刷固件前后做对比）。
 - **nvflash 选择**（v1.66.1）：只认**项目里**的那份 —— `NVFLASH_BIN`（推送时设置）与 `tools/bin/nvflash/<版本>/nvflash`
   （多版本按版本号从高到低取）；**项目里没有就跳过**（写 `00_skip_gpufw_no_nvflash.log`），不再扫描 PATH 与 `/tools`、`/opt`。
-  远程采集要采深度固件：加 `--with-nvflash`（Windows `-WithNvflash`），脚本会把选中的那一份放进目标机的项目目录。
+  远程采集同理：把 nvflash 放进目标机的项目目录（`tools/bin/nvflash/<版本>/`）就能采；没放就跳过并留日志。
 - 产出：`gpufw/nvflash_devices.csv`（v1.65.7 起；旧采集在 `firmware/` 下，报告端两种都能读）（逐设备）、`nvswitch_fw.csv`、`pex_fw.csv`、`nvflash_consistency.txt`、
   `nvflash_list.log` / `nvflash_lspci.log`（全量兜底）、`nvflash_audit.log`（停机起止与恢复结果）。
 - 报告：有数据才出「深度固件（nvflash）」段（GPU / NVSwitch / PEX 三张表）；

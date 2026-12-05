@@ -97,7 +97,7 @@ ENEOF
     echo "  bash $0 -H root@10.0.0.1 --install 1,2         # 先装基础+压测依赖再采集"
 }
 
-HOST=""; SUDO="sudo"; LOCAL_OUT=""; INSTALL_ITEMS=""; WITH_NVFLASH=""; NVFLASH_VER=""; SSH_OPTS="-o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ControlMaster=auto -o ControlPath=/tmp/ssh_hwscope_mux_%r@%h -o ControlPersist=300"
+HOST=""; SUDO="sudo"; LOCAL_OUT=""; INSTALL_ITEMS=""; SSH_OPTS="-o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ControlMaster=auto -o ControlPath=/tmp/ssh_hwscope_mux_%r@%h -o ControlPersist=300"
 # 清理残留 ControlMaster socket：上次运行 ssh -O exit 后 socket 文件可能残留，
 # 新 ssh 尝试复用已死 master → "Shared connection closed" / 回拉非 gzip（v1.43.4 实测）
 # v1.52.2（E6）：只删本目标的 socket。原 `rm -f /tmp/ssh_hwscope_mux_*` 会把**其它实例**
@@ -121,13 +121,6 @@ while [ $# -gt 0 ]; do
             LOCAL_OUT="$2"; shift 2 ;;
         --install) [ -n "${2:-}" ] || { echo -e "\033[0;31m[ERROR] --install 需要安装项列表（如 --install 1,2）\033[0m"; exit 1; }
                    INSTALL_ITEMS="$2"; shift 2 ;;   # 注意：必须在 *) 透传之前匹配，否则会被当 hwscope 参数
-        # v1.65.9：把运维机 nvflash 缓存随包推给目标机（目标机没有 nvflash / 只有旧版不认识本机芯片时用）
-        #   --with-nvflash          用缓存里版本最高的
-        #   --with-nvflash 5.871.0  指定版本
-        --with-nvflash)
-                       WITH_NVFLASH=1
-                       if [ -n "${2:-}" ] && [ "${2#-}" = "${2}" ]; then NVFLASH_VER="$2"; shift; fi
-                       shift ;;
         # v1.53.45：BMC 参数显式识别（记住值以便提示输密码，同时仍拼进 HWARGS 透传）
         --bmc-ip)      [ -n "${2:-}" ] || { echo -e "\033[0;31m[ERROR] --bmc-ip 需要 IP\033[0m"; exit 1; }
                        BMC_IP_ARG="$2"; HWARGS="${HWARGS:-} --bmc-ip $2"; shift 2 ;;
@@ -200,43 +193,12 @@ echo -e "\033[0;33m[INFO] 推送项目到远端 ${REMOTE_DIR} ...\033[0m"
 # --warning=no-timestamp：运维机时钟偏差时文件 mtime 未来会刷屏（无害警告，与回拉一致静默；v1.48.10）
 # v1.65.3：排除 tools/bin —— 那里是本地 nvflash 缓存（NVIDIA 专有二进制，~55MB/多版本）。
 #   既拖慢推送，也不该把专有二进制传到目标机；远端自带 FLD 包副本即可（模块会自动探测）。
-# v1.65.9：--with-nvflash 时把选中的那一个 nvflash 追加进包（默认不带，保持 ~700KB 量级）
-NVFLASH_REMOTE=""; NVFLASH_ENV=""; _nv_stage=""
-if [ "${WITH_NVFLASH:-0}" = "1" ]; then
-    _nvdir="${SCRIPT_DIR}/tools/bin/nvflash"
-    if [ -z "${NVFLASH_VER:-}" ]; then
-        NVFLASH_VER=$(ls -d "${_nvdir}"/*/ 2>/dev/null | sed 's:/$::' | xargs -r -n1 basename | sort -V | tail -1)
-    fi
-    if [ -z "${NVFLASH_VER:-}" ] || [ ! -x "${_nvdir}/${NVFLASH_VER}/nvflash" ]; then
-        echo -e "\033[0;31m[ERROR] --with-nvflash: 缓存里没有版本 ${NVFLASH_VER:-（空）}\033[0m"
-        echo "        现有版本: $(ls "${_nvdir}" 2>/dev/null | grep -E '^[0-9]' | tr '\n' ' ')"
-        echo "        先提取: bash tools/nvflash_extract.sh --from-fld <FLD包目录|tgz>"
-        exit 1
-    fi
-    _nv_stage=$(mktemp -d)
-    mkdir -p "${_nv_stage}/tools/bin/nvflash/${NVFLASH_VER}"
-    cp "${_nvdir}/${NVFLASH_VER}/nvflash" "${_nv_stage}/tools/bin/nvflash/${NVFLASH_VER}/nvflash"
-    chmod +x "${_nv_stage}/tools/bin/nvflash/${NVFLASH_VER}/nvflash"
-    NVFLASH_REMOTE="${REMOTE_DIR}/tools/bin/nvflash/${NVFLASH_VER}/nvflash"
-    NVFLASH_ENV="NVFLASH_BIN=${NVFLASH_REMOTE} "
-    echo -e "\033[0;33m[INFO] 随包推送 nvflash ${NVFLASH_VER} → 远端 NVFLASH_BIN=${NVFLASH_REMOTE}\033[0m"
-fi
-trap '[ -n "${_nv_stage:-}" ] && rm -rf "${_nv_stage}"' EXIT
-
-if [ -n "${NVFLASH_REMOTE}" ]; then
-    # exclude 写 ./tools/bin（tar 的 exclude 是全局的，写 tools/bin 会把下面追加的二进制也排掉）
-    tar czf - --warning=no-timestamp --exclude=output --exclude=logs --exclude=.git --exclude='*.tmp' \
-        -C "${SCRIPT_DIR}" --exclude=./tools/bin . \
-        -C "${_nv_stage}" "tools/bin/nvflash/${NVFLASH_VER}/nvflash" \
-        | ssh $SSH_OPTS "$HOST" "mkdir -p ${REMOTE_DIR} && tar xzf - -C ${REMOTE_DIR} 2>/dev/null" \
-        || { echo -e "\033[0;31m[ERROR] 项目推送失败\033[0m"; exit 1; }
-else
-    # exclude 写 ./tools/bin（tar 的 exclude 是全局的，写 tools/bin 会把下面追加的二进制也排掉）
-    tar czf - --warning=no-timestamp --exclude=output --exclude=logs --exclude=.git --exclude=*.tmp \
-        --exclude=tools/bin -C "${SCRIPT_DIR}" . \
-        | ssh $SSH_OPTS "$HOST" "mkdir -p ${REMOTE_DIR} && tar xzf - -C ${REMOTE_DIR} 2>/dev/null" \
-        || { echo -e "\033[0;31m[ERROR] 项目推送失败\033[0m"; exit 1; }
-fi
+# 排除 tools/bin：那里是本机 nvflash 缓存（NVIDIA 专有二进制）。项目里带不带 nvflash 由使用者自己决定——
+#   采集端只认「项目目录里有没有」，没有就跳过（不额外到处找，也不自动推送）。
+tar czf - --warning=no-timestamp --exclude=output --exclude=logs --exclude=.git --exclude='*.tmp' \
+    --exclude=tools/bin -C "${SCRIPT_DIR}" . \
+    | ssh $SSH_OPTS "$HOST" "mkdir -p ${REMOTE_DIR} && tar xzf - -C ${REMOTE_DIR} 2>/dev/null" \
+    || { echo -e "\033[0;31m[ERROR] 项目推送失败\033[0m"; exit 1; }
 
 # ─── 3. 远端安装依赖（--install 时）+ 执行采集 ───
 # --install：推送后先跑 install_tool -c/-y 非交互装依赖，再采集。
@@ -245,10 +207,10 @@ fi
 if [ -n "$INSTALL_ITEMS" ]; then
     echo -e "\033[0;33m[INFO] 远端安装依赖: install_tool -c ${INSTALL_ITEMS} -y（非交互）→ 采集 hwscope.sh${HWARGS:-}\033[0m"
     # ${SUDO:+${SUDO} }：root 免 sudo 时为空（命令干净），普通用户时补 "sudo "（同一 -t 会话 sudo 密码只输一次）
-    REMOTE_CMD="cd ${REMOTE_DIR} && ${SUDO:+${SUDO} }bash tools/install_tool.sh -c ${INSTALL_ITEMS} -y && ${SUDO:+${SUDO} }${NVFLASH_ENV:-}bash hwscope.sh${HWARGS:-}"
+    REMOTE_CMD="cd ${REMOTE_DIR} && ${SUDO:+${SUDO} }bash tools/install_tool.sh -c ${INSTALL_ITEMS} -y && ${SUDO:+${SUDO} }bash hwscope.sh${HWARGS:-}"
 else
     echo -e "\033[0;33m[INFO] 远端执行: ${SUDO:+${SUDO} }bash hwscope.sh${HWARGS:-}（默认输出 output/<MACHINE_ID>/）\033[0m"
-    REMOTE_CMD="cd ${REMOTE_DIR} && ${SUDO:+${SUDO} }${NVFLASH_ENV:-}bash hwscope.sh${HWARGS:-}"
+    REMOTE_CMD="cd ${REMOTE_DIR} && ${SUDO:+${SUDO} }bash hwscope.sh${HWARGS:-}"
 fi
 # v1.53.45：BMC 密码通道
 #   root 目标机（免 sudo，无 -t）→ 本地提示输入，经 stdin 递到远端 read；

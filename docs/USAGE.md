@@ -207,8 +207,6 @@ sudo reboot                                                    # 重启后 nvidi
 日志落在 `logs/driver_recover/<时间戳>/`（含跑前/跑后快照、FLD 原始输出、汇总结论），
 下次再遇到可直接对照上次记录。详见 `tools/README.md`。
 
-> 远程做深度固件采集时，若目标机没有 nvflash 或版本太旧：加 `--with-nvflash [版本]`（Windows `-WithNvflash`），
-> 会把运维机 `tools/bin/nvflash/<版本>/` 那份随包推过去并设置 `NVFLASH_BIN`（包 700KB → ~8MB）。
 
 ## 远程采集与多机对比
 

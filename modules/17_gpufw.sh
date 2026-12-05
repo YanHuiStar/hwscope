@@ -18,7 +18,7 @@
 #EN:
 #EN: Notes:
 #EN:   - Requires an `nvflash` binary **inside the project**: tools/bin/nvflash/<version>/nvflash
-#EN:     (prepare it with tools/nvflash_extract.sh, or push one with remote_collect --with-nvflash).
+#EN:     (prepare it with tools/nvflash_extract.sh).
 #EN:     No project copy -> the module skips (no PATH / /tools scanning),
 #EN:     or point at the copy bundled inside an NVIDIA FLD package.
 #EN:   - Refuses to run while compute processes hold the GPUs (override with
@@ -68,7 +68,7 @@ _gpufw_candidates() {
     [ -n "${NVFLASH_BIN:-}" ] && [ -x "${NVFLASH_BIN}" ] && found+=("${NVFLASH_BIN}")
     local c
     # v1.66.1：**只认「项目里的」nvflash** —— 用户口径「项目里有就用，没有就跳过」。
-    #   项目里 = tools/bin/nvflash/<版本>/nvflash（含 `remote_collect --with-nvflash` 推到目标机项目目录的那一份）。
+    #   项目里 = tools/bin/nvflash/<版本>/nvflash（自己放进去的那份）。
     #   不再扫描 PATH 与 /tools,/opt 下的 FLD 包副本 —— 那些属于「项目外」的额外查找。
     for c in "${SCRIPT_DIR}/../tools/bin/nvflash"/*/nvflash; do
         [ -x "$c" ] && found+=("$c")
@@ -105,11 +105,10 @@ run_gpufw() {
     # ② nvflash 工具门禁
     local nvf
     if ! nvf="$(_gpufw_find_nvflash)"; then
-        module_skip "未找到 nvflash（可 export NVFLASH_BIN=/path/to/nvflash，或指定 FLD 包内的副本）"
+        module_skip "项目里没有 nvflash（tools/bin/nvflash/<版本>/nvflash）——深度固件本次跳过"
         { echo "# --- SKIP: nvflash 不可用（nvflash 是读取 GPU/NVSwitch ROM 的唯一手段，nvidia-smi 无此字段）"
-          echo "# 获取途径：NVIDIA FLD 诊断包内 dgx/tests/tools/nvflash.*/nvflash，或厂商提供"
-          echo "# 指定方式：export NVFLASH_BIN=/path/to/nvflash"
-          echo "# 远程采集可直接带上：remote_collect.sh --with-nvflash <FLD包目录|tgz|可执行文件>"
+          echo "# 怎么补：把该平台 FLD 诊断包里的 nvflash 放到 tools/bin/nvflash/<版本>/nvflash（下次自动用）"
+          echo "# 也可 export NVFLASH_BIN=/path/to/nvflash 临时指定"
         } > "${dir}/00_skip_gpufw_no_nvflash.log"
         module_end "$MODULE_NAME"
         return 0
@@ -276,7 +275,7 @@ run_gpufw() {
         {
             echo "nvflash --list 未列出任何设备（PCI 上 NVIDIA 设备 ${_pci_n} 个）"
             echo "多半是 nvflash 版本不认识本机芯片：请改用**该平台 FLD 包自带的 nvflash**"
-            echo "  export NVFLASH_BIN=<FLD包>/nvflash   或用 remote_collect --with-nvflash 随包推送"
+            echo "  export NVFLASH_BIN=<FLD包>/nvflash   或把那份放到 tools/bin/nvflash/<版本>/"
             echo "已知对应关系：A100→5.815 / H100→5.80x / B200(hgx-8-gpu)→5.866 / B300 NVL8→5.871"
         } >> "${dir}/nvflash_audit.log"
         echo -e "${YELLOW:-}[WARN] nvflash 未识别到设备（版本可能不匹配本机芯片），详见 nvflash_audit.log${NC:-}"
