@@ -280,6 +280,14 @@ gen_hwinfo_csv() {
         _csv_row "机箱" "机箱" "$(hw_v "${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE}}")" "$(hw_v "${CHASSIS_SN}")" "机箱P/N $(hw_v "${BMC_CHASSIS_PN}")"
         _csv_row "BMC" "$(hw_v "${BMC_IP}")" "BMC 管理口" "$(hw_v "${BMC_MAC}")" ""
 
+        # v1.66.8：FRU 逐部件（HMC 卡 / PDB / FCB / IOEL / IOER / GPU_MB …）的 SN 也进总表
+        if [ -n "${FRU_TABLE:-}" ]; then
+            while IFS='|' read -r fid fname fprod fpn fsn; do
+                [ -z "$fname" ] && continue
+                _csv_row "FRU部件" "ID ${fid:-?}" "$(hw_v "$fname")" "$(hw_v "$fsn")" "型号 $(hw_v "$fprod")；部件号 $(hw_v "$fpn")"
+            done < <(printf '%s\n' "$FRU_TABLE")
+        fi
+
         # CPU
         if [ -n "$_dmi_cpu" ] && [ -f "$_dmi_cpu" ]; then
             while IFS='|' read -r sok ver ser; do

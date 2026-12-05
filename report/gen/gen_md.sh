@@ -954,6 +954,18 @@ if [ -n "$rf_line" ]; then echo "| Redfish 固件明细 | $(echo "$rf_line" | se
 | FRU 设备 | $(if [ -z "${FRU_DEVICES:-}" ]; then echo '未取到逐设备清单（见 FRU 完整性）'; else _n=$(printf '%s
 ' "$FRU_DEVICES" | grep -c .); _bad=$(printf '%s
 ' "$FRU_DEVICES" | awk -F'|' '$3 != "可读" {printf "%s(ID %s,%s) ", $2, $1, $3}'); if [ -z "$_bad" ]; then echo "${_n} 个设备全部可读"; else echo "${_n} 个设备，其中异常: ${_bad% }"; fi; fi) |
+
+$(if [ -n "${FRU_TABLE:-}" ]; then
+    echo ""
+    echo "### FRU 部件清单（含 HMC / 子板）"
+    echo ""
+    echo "| ID | 部件 | 型号/名称 | 部件号 | SN |"
+    echo "|----|------|-----------|--------|----|"
+    printf '%s\n' "$FRU_TABLE" | while IFS='|' read -r fid fname fprod fpn fsn; do
+        [ -z "$fname" ] && continue
+        printf '| %s | %s | %s | %s | %s |\n' "${fid:-—}" "${fname}" "${fprod:-—}" "${fpn:-—}" "${fsn:-—}"
+    done
+fi)
 | 掉电/重启统计 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then _t=""; [ "${SEL_AC_LOST:-0}" -gt 0 ] 2>/dev/null && _t="${_t}AC 断电 ${SEL_AC_LOST} 次 ｜ "; [ "${SEL_PWR_OFF:-0}" -gt 0 ] 2>/dev/null && _t="${_t}关机 ${SEL_PWR_OFF} 次 ｜ "; [ "${SEL_WARM_RESET:-0}" -gt 0 ] 2>/dev/null && _t="${_t}重启 ${SEL_WARM_RESET} 次 ｜ "; [ "${SEL_HW_CHANGE:-0}" -gt 0 ] 2>/dev/null && _t="${_t}硬件变更记录 ${SEL_HW_CHANGE} 次 ｜ "; _t="${_t% ｜ }"; if [ -z "$_t" ]; then echo "无掉电/重启记录"; elif [ "${SEL_AC_LOST:-0}" -ge 3 ] 2>/dev/null; then echo "${_t}（AC 断电次数偏多，多为验收过程反复上下电，非硬件故障；建议交付记录中写明）"; else echo "$_t"; fi; else echo "N/A（SEL 不可用）"; fi) |
 $(if [ "${SEL_DATA_VALID:-0}" -eq 0 ] 2>/dev/null; then
     echo "> ⚠️ SEL 数据不可用（ipmitool 采集失败或无权限），事件列表不完整"

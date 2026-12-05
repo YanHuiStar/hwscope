@@ -90,6 +90,13 @@ CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、�
   **同机 GPU VBIOS 或 InfoROM 不一致 → ⚠️ WARN**（实测案例：8 张 A100 中 1 张 VBIOS 92.00.45.00.03、其余 92.00.81.00.01）。
   验收清单对应项「GPU 固件一致」，**无深度数据时不加该项**（不把 N/A 计入数据不足）。
 
+## 1d. FRU 部件清单（v1.66.8）
+
+BMC 段新增「FRU 部件清单」表（ID / 部件 / 型号 / 部件号 / SN），数据来自 `bmc/ipmi_fru_all.log` 全量：
+HMC 卡、PDB、FCB、HDDBP、PCIe 交换板、IOEL/IOER、GPU_MB、M.2、SW、PSU 等逐块 SN。
+硬件信息清单的 CSV 同步追加 `FRU部件` 行。**HMC 的 SN 取决于平台**：B200/B300 的 BMC 通过 FRU ID 192
+提供（如 `P2312-C00 / 699-22312-0123-500`），A100 这类老平台 FRU 列表里没有 HMC 条目。
+
 ## 2. 章节结构
 
 Markdown 报告的章节顺序如下（`##` 级标题即 HTML 卡片与侧栏目录项）：

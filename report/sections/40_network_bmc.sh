@@ -350,6 +350,9 @@ if [ -s "$_fru_full" ]; then
     BMC_CHASSIS_TYPE=$(grep -v '^#' "$_fru_full" 2>/dev/null | grep -m1 'Chassis Type' | cut -d: -f2- | xargs 2>/dev/null)
     # 逻辑放在 report/lib/fru_devices.awk（独立文件，避免 shell 转义层破坏 awk 程序）
     FRU_DEVICES=$(awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/fru_devices.awk" "$_fru_full" 2>/dev/null)
+    # v1.66.8：逐部件明细（设备 | 型号/名称 | 部件号 | SN）—— HMC 卡 / PDB / FCB / IOEL / IOER / GPU_MB
+    #   这些子板的 SN 一直采到了（ipmi_fru_all.log 全量），但报告只写「N 个设备全部可读」，客户无法逐块对 SN。
+    FRU_TABLE=$(awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/fru_table.awk" "$_fru_full" 2>/dev/null)
 fi
 
 # v1.54.50：与主板型号同样规范化——FRU Product Name 亦可能带多余空格
