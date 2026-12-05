@@ -26,6 +26,14 @@ hw_v() {
     case "${1:-}" in ""|N/A|n/a|NONE|None|"Not Specified") printf '—' ;; *) printf '%s' "$1" ;; esac
 }
 
+# 型号简称：ConnectX-N 写作 CX-N（现场通用叫法），BlueField 保留原名
+hw_short() {
+    printf '%s' "$1" \
+        | sed -e 's/\[ConnectX-\([0-9]\) Dx\]/(CX-\1 Dx)/g' \
+              -e 's/\[ConnectX-\([0-9]\)\]/(CX-\1)/g' \
+              -e 's/\[BlueField-\([0-9]\)\]/(BlueField-\1)/g'
+}
+
 # Markdown 竖线转义（型号里偶见 `|`）
 hw_md() { printf '%s' "$1" | sed 's/|/\\|/g'; }
 
@@ -108,9 +116,9 @@ gen_hwinfo() {
             echo "| GPU | $(hw_md "$p_gpu") | 张 | ${_gn} |"
         fi
         [ -n "${ACC_NIC_IB_COUNT:-}" ] && [ "${ACC_NIC_IB_COUNT:-0}" -gt 0 ] 2>/dev/null \
-            && echo "| 计算网卡 | $(hw_md "$p_nic_c") | 张 | ${ACC_NIC_IB_COUNT} |"
+            && echo "| 计算网卡 | $(hw_md "$(hw_short "$p_nic_c")") | 张 | ${ACC_NIC_IB_COUNT} |"
         [ -n "${ACC_NIC_ETH_COUNT:-}" ] && [ "${ACC_NIC_ETH_COUNT:-0}" -gt 0 ] 2>/dev/null \
-            && echo "| 网卡 | $(hw_md "$p_nic_o") | 张 | ${ACC_NIC_ETH_COUNT} |"
+            && echo "| 其它网卡 | $(hw_md "$(hw_short "$p_nic_o")") | 张 | ${ACC_NIC_ETH_COUNT} |"
         echo "| 硬盘 | $(hw_md "${p_disk:-—}") | 块 | ${STORAGE_COUNT:-0} |"
         echo "| 电源 | $(hw_md "$p_psu") | 个 | ${_psu_n:-0} |"
         echo "| 风扇 | 风扇组 | 个 | ${FAN_COUNT:-0} |"   # 不写「系统风扇」——部分平台的计数含电源仓风扇
@@ -190,12 +198,20 @@ gen_hwinfo() {
             echo
             echo "## 网卡"
             echo
-            echo "| 序号 | 接口 | BDF | 型号 | 芯片 | 序列号 | MAC | PSID | 固件 | 位置 |"
-            echo "|------|------|-----|------|------|--------|-----|------|------|------|"
+            echo "| 序号 | 归类 | 接口 | BDF | 型号 | 芯片 | 序列号 | MAC | PSID | 固件 | 位置 |"
+            echo "|------|------|------|-----|------|------|--------|-----|------|------|------|"
+            # 归类判据与网络段一致（v1.48.85）：DPU 优先 → GPU 直连 + 卡型过滤 → 其它网卡
             printf '%s\n' "$NIC_DETAILS" | awk -F'|' '
+                function cat(pn, gd) {
+                    if (pn ~ /BlueField/) return "DPU"
+                    if (gd == "GPU直连" && pn ~ /ConnectX-[678]|MLX|MCX/) return "计算网卡"
+                    return "其它网卡"
+                }
                 { if ($1 == "") next
                   m = $5; i = index(m, "（"); if (i > 0) m = substr(m, 1, i - 1)
-                  printf "| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", NR, $1, $2, m, $10, $4, $3, $8, $6, $13 }'
+                  printf "| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", NR, cat($5, $9), $1, $2, m, $10, $4, $3, $8, $6, $13 }'
+            echo ""
+            echo "> 注：本表逐网络端口一行（双口卡占两行），「张」数见上方硬件预览；归类和判据与报告正文网络段一致。"
         fi
 
         # ── 硬盘逐块 ──
