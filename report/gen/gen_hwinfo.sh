@@ -113,7 +113,7 @@ gen_hwinfo() {
             && echo "| 网卡 | $(hw_md "$p_nic_o") | 张 | ${ACC_NIC_ETH_COUNT} |"
         echo "| 硬盘 | $(hw_md "${p_disk:-—}") | 块 | ${STORAGE_COUNT:-0} |"
         echo "| 电源 | $(hw_md "$p_psu") | 个 | ${_psu_n:-0} |"
-        echo "| 风扇 | 系统风扇 | 个 | ${FAN_COUNT:-0} |"
+        echo "| 风扇 | 风扇组 | 个 | ${FAN_COUNT:-0} |"   # 不写「系统风扇」——部分平台的计数含电源仓风扇
         echo
         echo "## 整机与主板"
         echo
