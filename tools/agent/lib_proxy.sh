@@ -43,6 +43,29 @@ detect_proxy() {
     # 显式指定优先
     if [ -n "${GIT_PROXY_URL:-}" ]; then echo "$GIT_PROXY_URL"; return 0; fi
 
+    # v1.67.5：**Windows 上先读系统代理设置（WinINET）**，按进程名猜端口会拿到已失效的旧端口 ——
+    #   实测 detect_proxy 返回 33144，而系统代理实际是 39721，导致 git push 白等 20s×2 才失败。
+    #   判据：ProxyEnable=1 且该端口确实在 LISTENING 才采用；否则继续走下面的进程探测。
+    if [ "$ENV_NAME" = "git-bash" ] && command -v reg.exe >/dev/null 2>&1; then
+        local _en _ps _port
+        _en=$(reg.exe query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings' //v ProxyEnable 2>/dev/null \
+              | tr -d '\r' | awk '/ProxyEnable/{print $3}')
+        _ps=$(reg.exe query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings' //v ProxyServer 2>/dev/null \
+              | tr -d '\r' | awk '/ProxyServer/{print $3}')
+        case "$_en" in
+            0x1)
+                # 形如 127.0.0.1:39721，或 http=127.0.0.1:1;https=127.0.0.1:2 —— 取最后一个 host:port
+                _port=$(printf '%s' "$_ps" | tr ';' '\n' | tail -1 | sed 's|.*=||; s|.*://||' )
+                case "$_port" in
+                    *:*)
+                        if netstat -ano 2>/dev/null | grep -q "LISTENING" && \
+                           netstat -ano 2>/dev/null | grep "LISTENING" | grep -q "${_port}[[:space:]]"; then
+                            echo "http://${_port}"; return 0
+                        fi ;;
+                esac ;;
+        esac
+    fi
+
     local pid="" port=""
     # Windows（tasklist CSV + grep 过滤；MSYS 下 //FI 转义不生效——v1.36.3 教训）
     if [ "$ENV_NAME" = "git-bash" ]; then

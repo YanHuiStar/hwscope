@@ -9,7 +9,7 @@
 | 工具 | 用途 | 关键参数 |
 |------|------|---------|
 | `agent_sync.sh` | 开工同步：fetch + 远程 / 本地 HEAD、版本、ahead / behind、版本回退警告；检测 SN / MAC 自检钩子是否已安装；fetch 经 `lib_proxy.sh` 的 `git_net_run`（直连失败自动探测代理并重试） | 无参数（检查）· `--mark` 提交后标记 · `--clear` 推送后清状态 · `-h` / `--help` |
-| `lib_proxy.sh` | 代理探测公共库（被 `agent_sync.sh` / `repo_realign.sh` / `git_push.sh` 复用）：`detect_env` / `detect_proxy`（git-bash 与 WSL 双环境，`tasklist` / `netstat` / `ss`，防 `pgrep -f` 自匹配）/ `git_net_run`（直连优先、代理兜底，经 `GIT_NET_USED_PROXY` 回报） | `source` 后调用；`GIT_PROXY_URL` 可显式指定代理。代理端口每次启动会变，故一律动态获取 |
+| `lib_proxy.sh` | 代理探测公共库（被 `agent_sync.sh` / `repo_realign.sh` / `git_push.sh` 复用）：`detect_env` / `detect_proxy`（git-bash 与 WSL 双环境，`tasklist` / `netstat` / `ss`，防 `pgrep -f` 自匹配）/ `git_net_run`（直连优先、代理兜底，经 `GIT_NET_USED_PROXY` 回报） | `source` 后调用；`GIT_PROXY_URL` 可显式指定代理。代理端口每次启动会变，故一律动态获取。**端口探测顺序（v1.67.5）**：Windows 先读系统代理设置（注册表 `ProxyEnable`/`ProxyServer`，且校验端口在 LISTENING）→ 再按进程名查；按进程名猜会拿到已失效的旧端口（实测 33144 vs 实际 39721，白等 20s×2） |
 | `git_push.sh` | 一键推送：逐提交摘要审查 + 版本单调检查 + 版本三处一致 + SN 兜底 + 直连重试 + 代理兜底 + `[AI-ACTION]` 指引 | `-y` / `--yes` 跳过确认 · `--no-fetch` · `--dry-run` · `-q` / `--quiet` 机器可读 · `-h`；`GIT_PUSH_BYPASS_COOLDOWN=1` 绕过熔断 · `SKIP_SN_CHECK=1` 跳过 SN 检查 |
 | `git_push.bat` | Windows 双击启动器（自动定位 Git for Windows 的 `bash.exe`，参数 `%*` 透传给 `git_push.sh`） | 与 `git_push.sh` 同参数 |
 | `report_regression.sh` | 报告解析回归测试（改动解析 / 渲染后必跑） | `<采集目录>` · `--all` · `--samples SN1,SN2` · `--update` · `--keep` |
