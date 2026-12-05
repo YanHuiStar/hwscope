@@ -411,6 +411,19 @@ HGX_BOARD_SN=""; HGX_BOARD_PN=""; HGX_BOARD_MODEL=""; HGX_BOARD_SRC=""
 HGX_BOARD_PLACEHOLDER=0; CHASSIS_ROWS=""; CHASSIS_SELF_ONLY=0
 HMC_CARD_SN=""; HMC_CARD_MODEL=""; HMC_CARD_SRC=""
 
+# ⓿ 人工录入优先（--gpu-baseboard-sn / conf: GPU_BASEBOARD_SN）——厂商铭牌/维修单为准
+#   文件由采集端写：bmc/gpu_baseboard_manual.log，内容 `SN=…` / `PN=…`
+_man_bb="${BMC_DIR}/gpu_baseboard_manual.log"
+if [ -f "$_man_bb" ]; then
+    _msn=$(grep -a '^SN=' "$_man_bb" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '' | sed 's/^ *//; s/ *$//')
+    _mpn=$(grep -a '^PN=' "$_man_bb" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '' | sed 's/^ *//; s/ *$//')
+    if [ -n "${_msn:-}" ] && ! _is_placeholder "$_msn"; then
+        HGX_BOARD_SN="$_msn"
+        HGX_BOARD_PN="${_mpn:-}"
+        HGX_BOARD_SRC="人工录入（参数/conf）"
+    fi
+fi
+
 # ① IPMI FRU 侧：GB_FRU / GPU_MB_FRU / HGX_Board…（GPU 底板）+ HMC_FRU
 if [ -n "${FRU_TABLE:-}" ]; then
     while IFS='|' read -r _fid _fname _fprod _fpn _fsn; do

@@ -123,7 +123,7 @@ gen_hwinfo() {
         echo "| 电源 | $(hw_md "$p_psu") | 个 | ${_psu_n:-0} |"
         echo "| 风扇 | 风扇组 | 个 | ${FAN_COUNT:-0} |"   # 不写「系统风扇」——部分平台的计数含电源仓风扇
         echo
-        echo "## 整机与主板"
+        echo "## 整机与主机基板"
         echo
         echo "| 项 | 值 |"
         echo "|----|----|"
@@ -131,21 +131,9 @@ gen_hwinfo() {
         echo "| 整机型号 | $(hw_v "${MB_PRODUCT}") |"
         echo "| 整机 SN | $(hw_v "${MB_SN}") |"
         echo "| 整机 P/N | $(hw_v "${BMC_PRODUCT_PN}") |"
-        echo "| 主板型号 | $(hw_v "${MB_BOARD_MODEL}") |"
-        echo "| 主板 SN | $(hw_v "${MB_BOARD_SN_DISP}") |"
-        if [ -n "${HGX_BOARD_MODEL:-}" ] || [ -n "${HGX_BOARD_SN:-}" ]; then
-            echo "| GPU 模组底板 | $(hw_v "${HGX_BOARD_MODEL}") |"
-        fi
-        # v1.67.6：SN 只在**非占位**时给出（BMC 未填充时宁可缺行，也不写一串 0）
-        if [ -n "${HGX_BOARD_SN:-}" ]; then
-            echo "| 模组底板 SN | $(hw_v "${HGX_BOARD_SN}") |"
-            echo "| 模组底板 P/N | $(hw_v "${HGX_BOARD_PN}") |"
-        fi
-        if [ -n "${HMC_CARD_SN:-}" ]; then
-            echo "| HMC 小卡 SN | $(hw_v "${HMC_CARD_SN}") |"
-            [ -n "${HMC_CARD_MODEL:-}" ] && echo "| HMC 小卡型号 | $(hw_v "${HMC_CARD_MODEL}") |"
-        fi
-        echo "| 主板 P/N | $(hw_v "${BMC_BOARD_PN}") |"
+        echo "| 主机基板型号 | $(hw_v "${MB_BOARD_MODEL}") |"
+        echo "| 主机基板 SN | $(hw_v "$(hw_board_sn_disp)") |"
+        echo "| 主机基板 P/N | $(hw_v "${BMC_BOARD_PN}") |"
         echo "| 机箱类型 | $(hw_v "${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE}}") |"
         echo "| 机箱 SN | $(hw_v "${CHASSIS_SN}") |"
         echo "| 机箱 P/N | $(hw_v "${BMC_CHASSIS_PN}") |"
@@ -153,6 +141,28 @@ gen_hwinfo() {
         echo "| BIOS | $(hw_v "${BIOS_VERSION}") |"
         echo "| BMC IP | $(hw_v "${BMC_IP}") |"
         echo "| BMC MAC | $(hw_v "${BMC_MAC}") |"
+
+        # v1.67.7：GPU 模组底板与 HMC 小卡**单独成段**——它们与 CPU 所在的主机基板是不同物理板卡
+        if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${HMC_CARD_SN:-}" ]; then
+            echo
+            echo "## GPU 模组底板与 HMC"
+            echo
+            echo "| 项 | 值 |"
+            echo "|----|----|"
+            [ -n "${HGX_BOARD_MODEL:-}" ] && echo "| 底板型号 | $(hw_v "${HGX_BOARD_MODEL}") |"
+            if [ -n "${HGX_BOARD_SN:-}" ]; then
+                echo "| 底板 SN | $(hw_v "${HGX_BOARD_SN}") |"
+                echo "| 底板 P/N | $(hw_v "${HGX_BOARD_PN}") |"
+            else
+                echo "| 底板 SN | BMC 未填充（需向厂商索取） |"
+            fi
+            [ -n "${HGX_BOARD_SRC:-}" ] && echo "| 底板 SN 来源 | $(hw_v "${HGX_BOARD_SRC}") |"
+            if [ -n "${HMC_CARD_SN:-}" ]; then
+                [ -n "${HMC_CARD_MODEL:-}" ] && echo "| HMC 型号 | $(hw_v "${HMC_CARD_MODEL}") |"
+                echo "| HMC 小卡 SN | $(hw_v "${HMC_CARD_SN}") |"
+                [ -n "${HMC_CARD_SRC:-}" ] && echo "| HMC SN 来源 | $(hw_v "${HMC_CARD_SRC}") |"
+            fi
+        fi
 
         # ── CPU ──
         if [ -n "$_dmi_cpu" ] && [ -f "$_dmi_cpu" ]; then
@@ -288,7 +298,7 @@ gen_hwinfo_csv() {
         _csv_row "类别" "位置/序号" "型号/名称" "SN" "补充信息"
 
         _csv_row "整机" "机箱" "$(hw_v "${MB_MANUFACTURER}") $(hw_v "${MB_PRODUCT}")" "$(hw_v "${MB_SN}")" "BIOS $(hw_v "${BIOS_VERSION}")；整机P/N $(hw_v "${BMC_PRODUCT_PN}")；UUID $(hw_v "${SYSTEM_UUID}")"
-        _csv_row "主板" "主板" "$(hw_v "${MB_BOARD_MODEL}")" "$(hw_v "${MB_BOARD_SN_DISP}")" "主板P/N $(hw_v "${BMC_BOARD_PN}")"
+        _csv_row "主机基板" "主机基板" "$(hw_v "${MB_BOARD_MODEL}")" "$(hw_v "$(hw_board_sn_disp)")" "主板P/N $(hw_v "${BMC_BOARD_PN}")"
         if [ -n "${HGX_BOARD_SN:-}" ]; then
             _csv_row "模组底板" "HGX 底板" "$(hw_v "${HGX_BOARD_MODEL}")" "$(hw_v "${HGX_BOARD_SN}")" "部件号 $(hw_v "${HGX_BOARD_PN}")；来源 $(hw_v "${HGX_BOARD_SRC}")"
         fi

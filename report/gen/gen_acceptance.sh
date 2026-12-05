@@ -252,6 +252,20 @@ gen_acceptance() {
             add_item "GPU VBIOS 版本一致" "PASS" "${GPU_VBIOS}${_vb_scope}"
         fi
     fi
+    # v1.67.7：**GPU 模组底板 SN** —— 仅「HGX 整机 + 未取到」时追加一条提示（不判 FAIL），
+    #   按项目口径「仅检出时追加」→ 有值的机器项数不变。
+    if [ "${GPU_COUNT:-0}" -ge 4 ] 2>/dev/null && [ "${PLATFORM:-}" != "${PLATFORM%_SXM}" ]; then
+        if [ -n "${HGX_BOARD_SN:-}" ]; then
+            add_item "GPU 模组底板 SN" "PASS" "SN ${HGX_BOARD_SN}（来源：${HGX_BOARD_SRC:-自动探测}）" 1
+        elif [ "${HGX_BOARD_PLACEHOLDER:-0}" = "1" ] 2>/dev/null; then
+            add_item "GPU 模组底板 SN" "INFO" "BMC 未填充（返回全 0），需向厂商索取；可用 --gpu-baseboard-sn 人工录入" 1
+        elif [ -f "${BMC_DIR}/redfish_chassis.log" ]; then
+            add_item "GPU 模组底板 SN" "INFO" "本次已查 Redfish Chassis 与 IPMI FRU，均未取到；可用 --gpu-baseboard-sn 人工录入" 1
+        else
+            add_item "GPU 模组底板 SN" "INFO" "本次采集未包含 Chassis 明细（旧版本未采集该项）；重采或改用 --gpu-baseboard-sn 人工录入" 1
+        fi
+    fi
+
     # v1.54.25：GPU 功耗上限被改（Current ≠ Default）——仅检出时追加，不改变无此项机器的项数
     if [ -n "${GPU_PL_MISMATCH:-}" ]; then
         add_item "GPU 功耗上限" "WARN" "功耗上限被改：${GPU_PL_MISMATCH}<br>满载仅部分预算，会掉频且各卡算力不均；恢复：sudo nvidia-smi -pl ${GPU_PL_DEFAULT:-默认值} 后复测"

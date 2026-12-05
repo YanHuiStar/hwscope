@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.67.6 (2026-10)
+# Version : 1.67.7 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.67.6"
+HWSCOPE_VERSION="v1.67.7"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -171,6 +171,7 @@ usage() {
     echo "  --hgx-bmc-user <user>           HGX baseboard BMC user name (default admin)"
     echo "  --hgx-bmc-pass <pass>           HGX baseboard BMC password (plain argument)"
     echo "  --gpu-fw                        collect deep GPU/NVSwitch/PEX firmware (nvflash; pauses GPU services ~1-2 min)"
+    echo "  --gpu-baseboard-sn <SN>         GPU baseboard serial (manual entry when the BMC does not expose it)"
     echo "  --lang en|zh                    session-wide language (default en; same as '-h zh' but persistent)"
     echo "  -q, --quiet                     quiet mode (warnings and errors only)"
     echo "  -h, --help [en|zh]              show this help (default English; '-h zh' for Chinese)"
@@ -256,6 +257,13 @@ while [[ $# -gt 0 ]]; do
         --hgx-bmc-pass|--hgx-bmc-password)
                            [ -n "${2:-}" ] || { echo -e "${RED}错误: --hgx-bmc-pass 需要密码${NC}"; exit 1; }
                            HGX_BMC_PASS="$2"; HGX_BMC_PASS_EXPLICIT=1; export HGX_BMC_PASS; shift 2 ;;
+        # v1.67.7：GPU 模组底板 SN 人工录入（BMC 不暴露时按铭牌填）
+        --gpu-baseboard-sn)
+                           [ -n "${2:-}" ] || { echo -e "${RED}错误: --gpu-baseboard-sn 需要序列号${NC}"; exit 1; }
+                           GPU_BASEBOARD_SN="$2"; shift 2 ;;
+        --gpu-baseboard-pn)
+                           [ -n "${2:-}" ] || { echo -e "${RED}错误: --gpu-baseboard-pn 需要部件号${NC}"; exit 1; }
+                           GPU_BASEBOARD_PN="$2"; shift 2 ;;
         -q|--quiet) QUIET=1; shift ;;
         # v1.57.1：`-h zh` / `--help zh` / `--help=zh` 直接指定帮助语言（默认英文）
         -h|--help)  hw_set_lang "${2:-}"; usage; exit 0 ;;
@@ -416,6 +424,21 @@ ipmi_preheat
 
 # ─── 汇总文件 ───
 SUMMARY_FILE="${OUTPUT_BASE}/summary.txt"
+
+# ─── v1.67.7：GPU 模组底板 SN 人工录入 → 落盘（报告端读它，标注「人工录入」）───
+#   为什么要落盘：报告是只读生成器，不能依赖运行时变量；采集一次、报告可反复生成。
+MANUAL_BB_FILE="${OUTPUT_BASE}/bmc/gpu_baseboard_manual.log"
+if [ -n "${GPU_BASEBOARD_SN:-}" ] || [ -n "${GPU_BASEBOARD_PN:-}" ]; then
+    mkdir -p "${OUTPUT_BASE}/bmc" 2>/dev/null
+    {
+        echo "# 人工录入（--gpu-baseboard-sn / conf: GPU_BASEBOARD_SN）——非 BMC 读取值"
+        echo "SN=${GPU_BASEBOARD_SN:-}"
+        echo "PN=${GPU_BASEBOARD_PN:-}"
+    } > "$MANUAL_BB_FILE" 2>/dev/null
+    echo -e "${BLUE}[INFO] GPU 模组底板 SN 采用人工录入值（报告将标注来源）${NC}"
+elif [ -f "$MANUAL_BB_FILE" ]; then
+    rm -f "$MANUAL_BB_FILE" 2>/dev/null   # 本次没给值 → 清掉上一轮残留，避免旧值混入新采集
+fi
 {
     echo "============================================================"
     echo "HwScope - Hardware Scope Collection"

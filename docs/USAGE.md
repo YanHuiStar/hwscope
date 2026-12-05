@@ -115,6 +115,8 @@ bash modules/04_gpu.sh /path/output           # 单模块（调试）
 | 15 | firmware | 固件清单与合规（BIOS / BMC / GPU VBIOS / 微码 / 网卡 / 存储 / NVSwitch，厂商无关）| 对照 `conf/fw_required.txt` | `MODULE_FIRMWARE` |
 | 16 | power | 能耗台账（累计能耗）| BMC 累计能耗 + DCMI/Redfish 快照 | `MODULE_POWER` |
 | 17 | gpufw | 深度固件：GPU VBIOS/InfoROM、NVSwitch、PEX 交换机（nvflash 直读 ROM）| 默认 **关**，`--gpu-fw` 或 `MODULE_GPUFW=1` 开启；会停 GPU 服务并卸驱动约 1–2 分钟，**验收时用、交付时一般不用** |
+- `--gpu-baseboard-sn <SN>` / `--gpu-baseboard-pn <PN>`（v1.67.7）：**人工录入 GPU 模组底板**（HGX baseboard）的序列号/部件号。用于 BMC 不暴露该值的平台（实测某 B200 的 Redfish Zone 返回全 0、IPMI FRU 无底板段）；也可写进 `conf/hwscope.conf` 的 `GPU_BASEBOARD_SN`。报告会在「GPU 模组与底板」段标注「来源：人工录入」，验收清单对应项判 PASS。
+
 | 99 | os | OS 基础信息 | — | `MODULE_OS` |
 
 > 单模块调试：`bash modules/<NN>_<模块>.sh <输出目录>`；开关默认全开，在 `conf/hwscope.conf` 置 0 即关闭对应模块。

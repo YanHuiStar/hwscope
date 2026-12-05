@@ -255,3 +255,22 @@ cpu_mem_limit() {
     # 未收录型号：返回空 → 调用方回退「按 DIMM 额定判」，宁可多报 WARN 也不猜
     printf ''
 }
+
+# ── 主机基板（CPU 所在主板）SN 的显示值规范化（v1.67.7）────────────────────
+#   背景：Dell 的 dmidecode Board Serial 是复合串「.系统SN.主板SN.」，直接摆进客户报告不专业。
+#   规则：优先用 BMC FRU 的 Board Serial（BMC_BOARD_SN，section 40 提供）；否则取复合串第 3 段；
+#        原始串仍留在采集日志（dmidecode_baseboard.log）可追溯。
+#   为什么抽成函数：gen_md 原先把这段算在自己内部（非 local），于是 gen_hwinfo / gen_json
+#        只「恰好」能读到它 —— 依赖了生成顺序，单独调用 hwinfo/json 时该行就是空的（实测）。
+hw_board_sn_disp() {
+    local v="${MB_BOARD_SN:-}"
+    [ -z "$v" ] && v="N/A"
+    case "$v" in
+        .*.*.)
+            local seg
+            seg=$(printf '%s' "$v" | awk -F. '{print $3}')
+            [ -n "$seg" ] && v="$seg" ;;
+    esac
+    [ -n "${BMC_BOARD_SN:-}" ] && v="$BMC_BOARD_SN"
+    printf '%s' "$v"
+}

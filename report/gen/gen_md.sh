@@ -348,13 +348,8 @@ gen_md() {
     # v1.62.5：主板 SN 显示值规范化——Dell 的 dmidecode 复合串形如「.系统SN.主板SN.」，
     #   直接把整串摆进客户报告的 SN 行不专业；优先用 BMC FRU 的 Board Serial，
     #   其次从复合串取第 3 段。原始串仍保留在采集日志（dmidecode_baseboard.log）里可追溯。
-    MB_BOARD_SN_DISP="${MB_BOARD_SN:-N/A}"
-    case "$MB_BOARD_SN_DISP" in
-        .*.*.)
-            _mbseg=$(printf '%s' "$MB_BOARD_SN_DISP" | awk -F. '{print $3}')
-            [ -n "$_mbseg" ] && MB_BOARD_SN_DISP="$_mbseg" ;;
-    esac
-    [ -n "${BMC_BOARD_SN:-}" ] && MB_BOARD_SN_DISP="$BMC_BOARD_SN"
+    # v1.67.7：规范化抽到 report/lib/report_common.sh 的 hw_board_sn_disp()（md/json/hwinfo 共用）
+    MB_BOARD_SN_DISP=$(hw_board_sn_disp)
 
     cat > "$f" << EOF
 # HwScope 硬件巡检报告
@@ -379,18 +374,12 @@ gen_md() {
 | 整机型号 | ${MB_PRODUCT:-N/A} |
 | 整机 SN | ${MB_SN:-N/A} |
 | 整机 P/N | ${BMC_PRODUCT_PN:-N/A} |
-| 主板型号 | ${MB_BOARD_MODEL:-N/A} |
-| 主板 SN | ${MB_BOARD_SN_DISP:-N/A} |
-| 主板 P/N | ${BMC_BOARD_PN:-N/A} |
+| 主机基板型号 | ${MB_BOARD_MODEL:-N/A} |
+| 主机基板 SN | ${MB_BOARD_SN_DISP:-N/A} |
+| 主机基板 P/N | ${BMC_BOARD_PN:-N/A} |
 $(if [ -n "${HGX_BOARD_MODEL:-}" ] || [ -n "${HGX_BOARD_SN:-}" ]; then
-    printf '| GPU 模组底板 | %s |\n' "$(if [ -n "${HGX_BOARD_MODEL:-}" ]; then printf '%s' "$HGX_BOARD_MODEL"; else printf '%s' "N/A"; fi)"
-    if [ -n "${HGX_BOARD_SN:-}" ]; then
-        printf '| 模组底板 SN | %s |\n' "$HGX_BOARD_SN"
-        printf '| 模组底板 P/N | %s |\n' "${HGX_BOARD_PN:-N/A}"
-    fi
-fi)
-$(if [ -n "${HMC_CARD_SN:-}" ]; then
-    printf '| HMC 小卡 SN | %s |\n' "$HMC_CARD_SN"
+    # v1.67.7：模组底板/ GPU 模组清单已独立成段（见「GPU 模组与底板」），这里只留指针
+    printf '> GPU 模组底板与 GPU 模组清单见下方「GPU 模组与底板」段。\n'
 fi)
     echo ""
 fi)
@@ -674,6 +663,57 @@ $(if [ -n "${GPU_XID:-}" ]; then
     echo '```'
 fi)
 
+$(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-}" ]; then
+    echo ""
+    echo "## GPU 模组与底板"
+    echo ""
+    echo "> 与上方「主板」段的区别：**主板/主机基板是 CPU 所在的板**（SMBIOS Type 2 / FRU Builtin）；"
+    echo "> 本段是 **GPU 所在的模组底板（HGX baseboard）及其上的 GPU 模组、HMC 小卡**，"
+    echo "> 二者是不同物理板卡，序列号不可混用。"
+    echo ""
+    echo "### 模组底板"
+    echo ""
+    echo "| 项 | 值 |"
+    echo "|----|----|"
+    if [ -n "${HGX_BOARD_MODEL:-}" ]; then echo "| 型号 | ${HGX_BOARD_MODEL} |"; fi
+    if [ -n "${HGX_BOARD_SN:-}" ]; then
+        echo "| SN | ${HGX_BOARD_SN} |"
+        echo "| P/N | ${HGX_BOARD_PN:-N/A} |"
+    else
+        echo "| SN | ⚠️ 未取到（BMC 未填充或该平台不暴露） |"
+        echo "| P/N | — |"
+    fi
+    [ -n "${HGX_BOARD_SRC:-}" ] && echo "| 来源 | ${HGX_BOARD_SRC} |"
+    echo ""
+    if [ -n "${HMC_CARD_SN:-}" ] || [ -n "${HMC_CARD_MODEL:-}" ]; then
+        echo "### HMC 小卡"
+        echo ""
+        echo "| 项 | 值 |"
+        echo "|----|----|"
+        [ -n "${HMC_CARD_MODEL:-}" ] && echo "| 型号 | ${HMC_CARD_MODEL} |"
+        echo "| SN | ${HMC_CARD_SN:-未取到} |"
+        [ -n "${HMC_CARD_SRC:-}" ] && echo "| 来源 | ${HMC_CARD_SRC} |"
+        echo ""
+    fi
+    if [ -n "${CHASSIS_ROWS:-}" ]; then
+        echo "### GPU 平台部件清单（Redfish Chassis / HMC）"
+        echo ""
+        echo "| 部件 | 类型 | 型号 | 部件号 | SN |"
+        echo "|------|------|------|--------|----|"
+        printf '%s\n' "$CHASSIS_ROWS"
+        echo ""
+    fi
+    if [ "${HGX_BOARD_PLACEHOLDER:-0}" = "1" ] 2>/dev/null; then
+        echo "> ⚠️ 模组底板的 SN / 部件号由 BMC 报告为占位值（全 0），**属 BMC 未填充**，不是序列号为 0；"
+        echo "> 需向整机厂商索取该底板序列号，或用 HMC 管理界面导出。"
+        echo ""
+    fi
+    if [ "${CHASSIS_SELF_ONLY:-0}" = "1" ] 2>/dev/null; then
+        echo "> 该 BMC 未提供 Chassis 明细（Redfish Chassis 集合仅返回 Self），因此无 GPU 模组逐件清单；"
+        echo "> 模组底板与 HMC 小卡的序列号取自主机侧 IPMI FRU（见「FRU 部件清单」）。"
+        echo ""
+    fi
+fi)
 $(if [ -n "$nvs_md" ]; then
     echo ""
     echo "## NVSwitch"
@@ -967,27 +1007,9 @@ $(if [ -n "${FRU_TABLE:-}" ]; then
         printf '| %s | %s | %s | %s | %s |\n' "${fid:-—}" "${fname}" "${fprod:-—}" "${fpn:-—}" "${fsn:-—}"
     done
 fi)
-$(if [ -n "${CHASSIS_ROWS:-}" ]; then
-    echo ""
-    echo "### HMC 底板与模组清单（Redfish Chassis）"
-    echo ""
-    echo "| 部件 | 类型 | 型号 | 部件号 | SN |"
-    echo "|------|------|------|--------|----|"
-    printf '%s\n' "$CHASSIS_ROWS"
-    echo ""
-fi)
-$(if [ "${HGX_BOARD_PLACEHOLDER:-0}" = "1" ] 2>/dev/null; then
-    echo "> ⚠️ 模组底板的 SN / 部件号由 BMC 报告为占位值（全 0），**属 BMC 未填充**，不是序列号为 0；"
-    echo "> 需向整机厂商索取该底板序列号，或用 HMC 管理界面导出。"
-    echo ""
-fi)
-$(if [ "${CHASSIS_SELF_ONLY:-0}" = "1" ] 2>/dev/null; then
-    echo "> 该 BMC 未提供 Chassis 明细（Redfish Chassis 集合仅返回 Self），因此无底板/模组逐件清单；"
-    echo "> 模组底板与 HMC 小卡的序列号取自主机侧 IPMI FRU（见上方「FRU 部件清单」）。"
-    echo ""
-fi)
-$(if [ -n "${HGX_BOARD_SRC:-}" ] && [ "${HGX_BOARD_SRC#"IPMI FRU"}" != "${HGX_BOARD_SRC}" ]; then
-    echo "> 模组底板序列号来源：${HGX_BOARD_SRC}。"
+$(if [ -n "${CHASSIS_ROWS:-}${HGX_BOARD_SN:-}${HMC_CARD_SN:-}" ]; then
+    # v1.67.7：底板 / HMC / GPU 模组清单已移到「GPU 模组与底板」段，BMC 段只留指针
+    echo "> GPU 模组底板、HMC 小卡与 GPU 模组清单见「GPU 模组与底板」段。"
     echo ""
 fi)
 | 掉电/重启统计 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then _t=""; [ "${SEL_AC_LOST:-0}" -gt 0 ] 2>/dev/null && _t="${_t}AC 断电 ${SEL_AC_LOST} 次 ｜ "; [ "${SEL_PWR_OFF:-0}" -gt 0 ] 2>/dev/null && _t="${_t}关机 ${SEL_PWR_OFF} 次 ｜ "; [ "${SEL_WARM_RESET:-0}" -gt 0 ] 2>/dev/null && _t="${_t}重启 ${SEL_WARM_RESET} 次 ｜ "; [ "${SEL_HW_CHANGE:-0}" -gt 0 ] 2>/dev/null && _t="${_t}硬件变更记录 ${SEL_HW_CHANGE} 次 ｜ "; _t="${_t% ｜ }"; if [ -z "$_t" ]; then echo "无掉电/重启记录"; elif [ "${SEL_AC_LOST:-0}" -ge 3 ] 2>/dev/null; then echo "${_t}（AC 断电次数偏多，多为验收过程反复上下电，非硬件故障；建议交付记录中写明）"; else echo "$_t"; fi; else echo "N/A（SEL 不可用）"; fi) |

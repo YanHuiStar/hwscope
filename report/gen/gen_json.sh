@@ -430,6 +430,11 @@ fi)
     "chassis_type": "$(jesc "${BMC_CHASSIS_TYPE:-N/A}")",
     "chassis_pn": "$(jesc "${BMC_CHASSIS_PN:-N/A}")",
     "chassis_sn_fru": "$(jesc "${BMC_CHASSIS_SN:-N/A}")",
+    "system_baseboard": {
+        "model": "$(jesc "${MB_BOARD_MODEL:-}")",
+        "sn": "$(jesc "$(hw_board_sn_disp)")",
+        "pn": "$(jesc "${BMC_BOARD_PN:-}")"
+    },
     "hgx_board_model": "$(jesc "${HGX_BOARD_MODEL:-}")",
     "hgx_board_pn": "$(jesc "${HGX_BOARD_PN:-}")",
     "hgx_board_sn": "$(jesc "${HGX_BOARD_SN:-}")",
