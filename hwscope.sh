@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.64.0 (2026-10)
+# Version : 1.64.1 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.64.0"
+HWSCOPE_VERSION="v1.64.1"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -273,6 +273,10 @@ while [[ $# -gt 0 ]]; do
         *) echo -e "${RED}错误: 未知参数 $1${NC}"; usage; exit 1 ;;
     esac
 done
+
+# v1.64.0：模块开关在脚本加载时已按 conf 定稿，而 --gpu-fw 是**参数解析阶段**才置 MODULE_GPUFW=1，
+#   必须在解析后重新同步一次，否则 --gpu-fw 不生效（实测：带参数仍打印「配置已禁用」）。
+MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"
 
 # ─── v1.62.8：BMC 密码的第二来源——环境变量（无人值守首选）────────────────────────
 # 优先级：`--bmc-pass <pw>`（命令行，已在上方解析时赋值） > 环境变量 HWSCOPE_BMC_PASSWORD
