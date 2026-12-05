@@ -22,6 +22,28 @@
 #EN:
 #EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
 # 工具: tools/gpu_driver_recover.sh — FLD 卡死/驱动损坏后的修复助手
+#
+# 背景: FLD(fieldiag) 跑卡住后重启，NVIDIA 驱动常处于坏状态（nvidia-smi 失败、/dev/nvidia* 缺失）。
+#       现场经验是「再跑一次同一个 FLD 包（不看 PASS/FAIL）→ 重启」即恢复；本工具把这一步固化并留日志。
+#
+# 用法:
+#   sudo bash tools/gpu_driver_recover.sh --check                          # 只检查现状，不改任何东西
+#   sudo bash tools/gpu_driver_recover.sh -p <FLD包目录> --yes              # 跑一次 FLD（默认整包 run）
+#   sudo bash tools/gpu_driver_recover.sh -p <FLD包目录> --mode setup --yes # 只跑「卸驱动+环境准备」阶段
+#   sudo bash tools/gpu_driver_recover.sh -p <FLD包目录> --yes --reboot     # 跑完自动重启
+#   bash tools/gpu_driver_recover.sh -h [zh]                               # 本帮助
+#
+# 选项:
+#   -p, --package <目录>    FLD 包目录（也可给 .tgz，脚本解包到 /tmp）；省略则自动探测 /tools,/opt
+#       --mode run|setup    run=整包跑一次（默认，沿用现场做法）；setup=只做卸载驱动+环境准备
+#       --timeout <秒>      单次运行上限（默认 2400），超时即中止并在日志标注「FLD 卡住」
+#       --log <目录>        日志根目录（默认 <项目>/logs/driver_recover）
+#       --check             只检查当前驱动/GPU 状态
+#       --reboot            跑完自动重启（默认只提示）
+#   -y, --yes               跳过确认
+#
+# 日志: logs/driver_recover/<时间戳>/{before.txt,fld_run.log,after.txt,summary.txt,fld/}
+# 语言: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh。
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

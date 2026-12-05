@@ -21,6 +21,16 @@
 #EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
 # 工具: tools/nvflash_extract.sh — 从 FLD 包里提取 nvflash 到本地缓存（不入库）
 #
+# 用法:
+#   bash tools/nvflash_extract.sh --list                                  # 列出已缓存版本（含来源包/SKU/sha256）
+#   bash tools/nvflash_extract.sh --from-fld <FLD包目录|.tgz>             # 提取（自动识别版本号）
+#   bash tools/nvflash_extract.sh --from-fld <包> --version <版本号>       # 指定版本号（默认取包内目录名）
+#   bash tools/nvflash_extract.sh --verify [版本]                         # 校验 sha256（不给版本=全部）
+#   bash tools/nvflash_extract.sh -h [zh]                                # 本帮助
+#
+# 缓存: tools/bin/nvflash/<版本>/nvflash（.gitignore 已忽略）+ MANIFEST.tsv
+# 模块探测顺序: NVFLASH_BIN > 本地缓存(取最高版本) > PATH > /tools,/opt 下 FLD 解包副本 > find 兜底
+#
 # 【为什么本地缓存而不入库】
 #   ① nvflash 是 NVIDIA 专有二进制（单版本约 15 MB），许可不允许随项目再分发；
 #   ② 版本与芯片代际绑定（实测对应关系见 modules/17_gpufw.sh 与 docs/REPORT.md）；
