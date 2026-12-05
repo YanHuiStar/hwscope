@@ -377,8 +377,8 @@ gen_acceptance() {
         # v1.62.37：空电源位（na/Not Readable）单独说明，不再并入"异常"
         _psu_unk_note=""
         if [ "${PSU_STATUS_UNK:-0}" -gt 0 ] 2>/dev/null; then
-            _unk_kind="空电源位"
-            [ "${PSU_PH_FAN_N:-0}" -gt 0 ] 2>/dev/null && _unk_kind="电源仓风扇模块（0 W 记录，非电源）"
+            _unk_kind="未装电源位"
+            [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && _unk_kind="SMBIOS 0 W 记录（无额定容量，不对应独立 AC 接口）"
             _psu_unk_note="；另有 ${PSU_STATUS_UNK} 个电源位传感器报 Not Readable（${PSU_STATUS_UNK_D}）——${_unk_kind}，判为未装/非电源，不是电源故障"
         fi
         add_item "电源状态" "PASS" "${PSU_STATUS_OK} 颗在位电源状态正常（IPMI PS*_Status=0x1${_psu_unk_note}${PSU_STATUS_TEMP:+；温度 ${PSU_STATUS_TEMP}}${PSU_STATUS_PWR:+；功耗 ${PSU_STATUS_PWR}}）${_pwr_slot}${_pwr_red}"
@@ -785,7 +785,7 @@ gen_acceptance() {
             NF >= 4 {
                 m = $2; c = (NF >= 5 ? $5 : "")
                 # v1.62.39：空槽占位行（容量标「—（空槽）」）不参与规格聚合——数量已按在位计
-                if (c ~ /空槽|风扇模块/) next
+                if (c ~ /空槽|风扇模块|SMBIOS 0 W 记录/) next
                 gsub(/^[ \t]+|[ \t]+$/, "", m); gsub(/^[ \t]+|[ \t]+$/, "", c)
                 # 容量列可能带成因说明（如「N/A（该机 SMBIOS 无 Type 39 记录…）」）→ 归成空
                 if (c ~ /^N\/A/ || c == "—") c = ""
@@ -955,20 +955,17 @@ gen_acceptance() {
         fi
         # v1.62.39：数量按「实际在位」计（空槽占位记录不算电源），三个分支统一
         _acc_psu_inplace=${ACC_PSU_COUNT:-0}
-        [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && _acc_psu_inplace=$(( ACC_PSU_COUNT - PSU_PH_N ))
+        # v1.62.43：明细表已剔除 0 W 记录，ACC_PSU_COUNT 就是在位电源数，不再二次相减（否则 6-2 得 4）
         _psu_ph_note=""
         if [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null; then
-            _phd=""
-            [ "${PSU_PH_FAN_N:-0}" -gt 0 ] 2>/dev/null && _phd="${PSU_PH_FAN_N} 个电源仓风扇模块（PWS-DF 系列，0 W）"
-            [ "${PSU_PH_EMPTY_N:-0}" -gt 0 ] 2>/dev/null && _phd="${_phd:+${_phd}、}${PSU_PH_EMPTY_N} 个电源位空置"
-            _psu_ph_note="（SMBIOS 另有 ${PSU_PH_N} 条 0 W 记录：${_phd:-非电源}，不计入电源数量）"
+            _psu_ph_note="；另有 ${PSU_PH_N} 条 0 W 记录（${PSU_PH_LIST:-未知}），不对应独立 AC 接口，不计入电源数量"
         fi
         # v1.61.2：多规格时列全（型号（容量）×N），单规格保持原来的简洁写法
         _psu_specs=$(printf '%s' "${ACC_PSU_SPEC:-}" | grep -o '×[0-9]*' | wc -l)
         if [ "${_psu_specs:-0}" -ge 2 ] 2>/dev/null; then
             # v1.62.39：数量按「实际在位」计——空槽占位记录（0 W）不算电源，数量改为 在位颗数
             _acc_psu_inplace=${ACC_PSU_COUNT:-0}
-            [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && _acc_psu_inplace=$(( ACC_PSU_COUNT - PSU_PH_N ))
+            # v1.62.43：明细表已剔除 0 W 记录，ACC_PSU_COUNT 就是在位电源数，不再二次相减（否则 6-2 得 4）
             echo "| 电源 | ${ACC_PSU_SPEC}${_psu_ph_note} | 个 | ${_acc_psu_inplace} |"
         elif [ -n "${ACC_PSU_SPEC:-}" ]; then
             # 单一规格：去掉尾部「×N」（数量列已有颗数），型号缺失时也不会出现「N/A（3315W）」这种写法

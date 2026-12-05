@@ -148,38 +148,29 @@ fi
 #   PS1..PS6 Status=0x01 → 6 颗电源在位且正常。把「没采到明细」说成「可能没数据」会让客户
 #   以为平台无电源或采集坏了。这里给出在位颗数，供生成器在无明细时改用如实文案。
 PSU_SENSOR_SEEN=$(( ${PSU_STATUS_OK:-0} + ${PSU_STATUS_BAD:-0} ))
-# v1.62.37：**空电源位**识别——SMBIOS Type 39 会给未装电源的槽位留一条记录（型号不同、容量 0 W），
-#   实测 Supermicro 8U（6 电源位机箱）报了 8 条：PSU1-5/PSU8 是 3000 W 真电源，PSU6/PSU7 是
-#   `PWS-DF009-2F / 0 W`（blanks）。旧实现把它们当"在位电源"，导致
-#   ① PSU 明细列 8 行、② 平台注写"确认 8 颗在位"（与实际 6 颗不符）、③ 传感器 Not Readable 被判故障。
+# v1.62.37 / v1.62.43：**0 W 记录**中性化——SMBIOS Type 39 里有的记录 `Max Power Capacity = 0 W`。
+#   实测 Supermicro 8U 报了 8 条：PSU1-5/PSU8 是 3000 W 电源，PSU6/PSU7 是 `PWS-DF009-2F`（0 W）。
+#   **口径依据（厂商手册 SYS-821GE 系列）**：p87「默认 6 个电源模块，可再加 2 个」、p70 更换步骤
+#   「拔下该模块的 AC 线 / 插回该模块的 AC 线」→ 一个模块一根 AC 线，即**几个 AC 接口就是几个电源**；
+#   Redfish `PowerCapacityWatts` 也只算 6 × 3000 W。故 0 W 记录**不对应独立电源接口**，不计入电源数量。
+#   **措辞纪律**：报告不替客户定性这 2 条是"风扇模块"还是"空槽"（软件验证不了，且厂商物料名不足以定性），
+#   只陈述「SMBIOS 0 W 记录、无额定容量、不对应独立 AC 接口」。
+#   踩过的坑：v1.62.40 曾把它判成"电源仓风扇模块"，被现场指出「电源带风扇，不是说它是风扇」。
 PSU_PH_N=0; PSU_PH_LIST=""
 if [ -f "${dmidecode_psu:-/nonexistent}" ]; then
-    # v1.62.40：0 W 记录要再分类——实测 Supermicro 8U 的 `PWS-DF009-2F` 是**电源仓里的 8080 风扇模块**
-    #   （厂商物料描述：8080 FAN module use with PWS-3K06G-2R），BIOS 把它也塞进 Type 39 记录，容量 0 W。
-    #   所以不能一律写「电源位空置」：名称/型号像 FAN 的按「风扇模块」呈现，其余 0 W 才算空槽/占位。
+    # 只取「Location + Name」，不再分类（v1.62.43）
     _ph=$(grep -v '^#' "${dmidecode_psu}" 2>/dev/null | awk '
         /System Power Supply/ { loc=""; cap=""; nm="" }
         /Location:/ { loc=$NF; gsub(/^[A-Za-z]+_/, "", loc) }
         /Name:/ { nm=$2 }
         /Max Power Capacity:/ { cap=$0; sub(/.*:[ \t]*/, "", cap); gsub(/[^0-9]/, "", cap) }
         /^$/ {
-            if (loc != "" && cap == "0") {
-                kind = (toupper(nm) ~ /FAN|DF0/ ) ? "fan" : "empty"
-                print loc "|" nm "|" kind
-            }
+            if (loc != "" && cap == "0") print loc "|" nm
             loc=""; cap=""; nm=""
         }
-        END {
-            if (loc != "" && cap == "0") {
-                kind = (toupper(nm) ~ /FAN|DF0/ ) ? "fan" : "empty"
-                print loc "|" nm "|" kind
-            }
-        }')
+        END { if (loc != "" && cap == "0") print loc "|" nm }')
     PSU_PH_N=$(printf '%s\n' "$_ph" | grep -c .)
-    PSU_PH_LIST=$(printf '%s\n' "$_ph" | awk -F'|' '{printf "%s ", $1}' | sed 's/ $//')
-    PSU_PH_FAN_N=$(printf '%s\n' "$_ph" | awk -F'|' '$3=="fan"' | grep -c .)
-    PSU_PH_FAN_LIST=$(printf '%s\n' "$_ph" | awk -F'|' '$3=="fan" {printf "%s（%s） ", $1, $2}' | sed 's/ $//')
-    PSU_PH_EMPTY_N=$(printf '%s\n' "$_ph" | awk -F'|' '$3=="empty"' | grep -c .)
+    PSU_PH_LIST=$(printf '%s\n' "$_ph" | awk -F'|' '{printf "%s（%s）、", $1, $2}' | sed 's/、$//')
 fi
 if [ -z "$PSU_DETAILS" ] && [ "${PSU_SENSOR_SEEN:-0}" -gt 0 ] 2>/dev/null; then
     PSU_PLATFORM_NOTE="未取到单电源 FRU 与 SMBIOS Type 39 明细（型号/SN/额定容量缺），但 IPMI 电源状态传感器可见 ${PSU_SENSOR_SEEN} 颗在位${PSU_STATUS_BAD:+（其中 ${PSU_STATUS_BAD} 颗异常）}"
@@ -500,21 +491,12 @@ if [ -f "$_fru_src" ]; then
         fi
     fi
 
-    # v1.62.37：0 W 记录 = 空电源位 → 容量列标「—（空槽）」，不参与"在位颗数"的表述
+    # v1.62.43：0 W 记录**不进电源明细表**——口径是「一个 AC 接口 = 一个电源」，这些记录无额定容量、
+    #   不对应独立接口，已由表下「平台限制」注说明（列出来会让客户数出 8 个电源，与 6 根 AC 线矛盾）。
     if [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && [ -n "${PSU_DETAILS:-}" ]; then
         PSU_DETAILS=$(printf '%s\n' "$PSU_DETAILS" | awk -F'|' 'BEGIN{OFS="|"} {
             c=$5; gsub(/[ \t]/,"",c)
-            if (c == "0W" || c == "0" || c == "") {
-                $5 = ($2 ~ /FAN|DF0/) ? "—（风扇模块 0W）" : "—（空槽）"
-            }
-            print }')
-    fi
-
-    # v1.62.37：0 W 记录 = 空电源位 → 容量列标「—（空槽）」，不参与"在位颗数"的表述
-    if [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && [ -n "${PSU_DETAILS:-}" ]; then
-        PSU_DETAILS=$(printf '%s\n' "$PSU_DETAILS" | awk -F'|' 'BEGIN{OFS="|"} {
-            c=$5; gsub(/[ \t]/,"",c)
-            if (c == "0W" || c == "0" || c == "") { $5 = "—（空槽）" }
+            if (c == "0W" || c == "0" || c == "") next
             print }')
     fi
 
@@ -545,7 +527,11 @@ if [ -f "$_fru_src" ]; then
                 ;;
             *)
                 [ "${PSU_STATUS_OK:-0}" -gt 0 ] 2>/dev/null && _ps_st_note="，PS 状态传感器 ${PSU_STATUS_OK} 颗均 ok" || _ps_st_note=""
-                PSU_PLATFORM_NOTE="平台未暴露单电源 FRU 与单 PSU 功率传感器（SMBIOS Type 39 共 ${PSU_COUNT_DMI} 条记录，实际在位 $(( ${PSU_COUNT_DMI} - ${PSU_PH_N:-0} )) 颗$([ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && echo "；另有 ${PSU_PH_N} 条 0 W 记录$([ "${PSU_PH_FAN_N:-0}" -gt 0 ] 2>/dev/null && echo "（${PSU_PH_FAN_LIST}，电源仓风扇模块）")$([ "${PSU_PH_EMPTY_N:-0}" -gt 0 ] 2>/dev/null && echo "（${PSU_PH_EMPTY_N} 个电源位空置）")，非电源")${PSU_EMPTY_FRU:+，其中 ${PSU_EMPTY_FRU} 条记录的 FRU 字段未填充（BIOS 未读到该颗 PSU 的型号/SN，供电状态不受影响）}，型号/SN/额定容量为 dmidecode 数据${_ps_st_note})"
+                # v1.62.43：平台限制（非故障）→ 用 ℹ️ 档；措辞按「AC 接口 = 电源」口径，不猜 0 W 记录的类型
+                PSU_PLATFORM_NOTE_LEVEL=info
+                _ps_ph_note2=""
+                [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && _ps_ph_note2=" 另有 ${PSU_PH_N} 条 0 W 记录（${PSU_PH_LIST}，SMBIOS 未填额定容量），不对应独立 AC 接口，不计入在位颗数"
+                PSU_PLATFORM_NOTE="平台限制：未暴露单电源 FRU 与单 PSU 功率传感器。SMBIOS Type 39 共 ${PSU_COUNT_DMI} 条记录，按 AC 接口（每模块一根 AC 线）计在位 $(( ${PSU_COUNT_DMI} - ${PSU_PH_N:-0} )) 颗${_ps_st_note}。${_ps_ph_note2}"
                 ;;
         esac
         # v1.49.0：PSU「当前功耗」列的 N/A 说明（区别于「平台无该传感器」）。
