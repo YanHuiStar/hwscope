@@ -80,7 +80,9 @@ _gpufw_field() { grep -m1 -E "^$2" "$1" 2>/dev/null | sed 's/^[^:]*:[[:space:]]*
 
 run_gpufw() {
     local output_dir="$1"
-    local dir="${output_dir}/firmware"
+    # v1.65.7：写自己的模块目录（原先借 firmware/，导致主脚本汇总表按 ${OUTPUT}/gpufw 统计 → 永远 0 文件，
+    #   看起来像没采到东西）。目录独立性也符合「每模块一目录」的约定。
+    local dir="${output_dir}/gpufw"
     mkdir -p "$dir"
 
     module_start "$MODULE_NAME"

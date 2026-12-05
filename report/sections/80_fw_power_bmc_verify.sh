@@ -187,9 +187,12 @@ fi
 GPUFW_ACTIVE=0
 GPUFW_DEV_ROWS=""; GPUFW_NS_ROWS=""; GPUFW_PEX_ROWS=""
 GPUFW_VERDICT=""; GPUFW_DETAIL=""
-load_manifest "${FW_DIR}" gpufw_devices "nvflash_devices.csv"
-load_manifest "${FW_DIR}" gpufw_nvswitch "nvswitch_fw.csv"
-load_manifest "${FW_DIR}" gpufw_pex "pex_fw.csv"
+# v1.65.7：模块输出改到 gpufw/；旧采集在 firmware/ 下 → 先按新位置取，取不到再回退旧位置
+GPUFW_DIR="${OUT}/gpufw"
+[ -f "${GPUFW_DIR}/nvflash_devices.csv" ] || GPUFW_DIR="${FW_DIR}"
+load_manifest "${GPUFW_DIR}" gpufw_devices "nvflash_devices.csv"
+load_manifest "${GPUFW_DIR}" gpufw_nvswitch "nvswitch_fw.csv"
+load_manifest "${GPUFW_DIR}" gpufw_pex "pex_fw.csv"
 
 # 注意：文件存在且有表头 ≠ 有数据 —— 判据必须是「表头之外还有行」（原实现只 grep -qv '^#'，
 #   CSV 只有表头时会误判为已采集，报告出空表 + 判定 PASS）

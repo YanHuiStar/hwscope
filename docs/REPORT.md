@@ -80,7 +80,7 @@ CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、�
   模块会停 `nvidia-dcgm / nvidia-fabricmanager / nvidia-persistenced` 并 `rmmod`，GPU 约 1–2 分钟不可用，
   采完自动恢复并校验「GPU 张数 / NVSwitch 节点数 / 三服务状态」。
 - 何时用：**验收时开，交付时一般不开**（到货点亮、业务未上线，或刷固件前后做对比）。
-- 产出：`firmware/nvflash_devices.csv`（逐设备）、`nvswitch_fw.csv`、`pex_fw.csv`、`nvflash_consistency.txt`、
+- 产出：`gpufw/nvflash_devices.csv`（v1.65.7 起；旧采集在 `firmware/` 下，报告端两种都能读）（逐设备）、`nvswitch_fw.csv`、`pex_fw.csv`、`nvflash_consistency.txt`、
   `nvflash_list.log` / `nvflash_lspci.log`（全量兜底）、`nvflash_audit.log`（停机起止与恢复结果）。
 - 报告：有数据才出「深度固件（nvflash）」段（GPU / NVSwitch / PEX 三张表）；
   **同机 GPU VBIOS 或 InfoROM 不一致 → ⚠️ WARN**（实测案例：8 张 A100 中 1 张 VBIOS 92.00.45.00.03、其余 92.00.81.00.01）。
