@@ -26,6 +26,7 @@ param(
     #   -GpuFw  = 等价 Linux --gpu-fw；会停 GPU 服务卸驱动 1–2 分钟，验收时用
     #   -HwArgs = 其余 hwscope 参数原样透传（如 "-ModuleTimeout 1200 --serial"）
     [switch]$GpuFw = $false,
+    [switch]$ShowArgs = $false,     # v1.65.6 调试：只打印将要传给远端 hwscope.sh 的参数（密码打码）后退出
     [string]$HwArgs = "",
     [string]$OutDir = "",                              # 本地回拉目录（默认脚本同级的 output\）
     [switch]$NoSudo = $false,                          # 远端以当前用户执行（默认 sudo）
@@ -410,6 +411,27 @@ if ($BmcPassword -or $env:HWSCOPE_BMC_PASSWORD) {
     Write-Host "[INFO] 未收到 BMC 密码（参数与环境变量都为空）→ 本次只采带内（KCS）" -ForegroundColor Yellow
 }
 
+    $hwArgStr = ""
+    if ($Modules) { $hwArgStr = " --modules $Modules" }
+    if ($GpuFw)   { $hwArgStr += " --gpu-fw" }        # v1.65.4 深度固件
+    # ★变量名不能叫 $hwArgs：PowerShell 大小写不敏感，会与本参数 $HwArgs 撞名 → 整串自我追加（v1.65.6 修）
+    if ($HwArgs)  { $hwArgStr += " $HwArgs" }       # v1.65.4 其余参数透传
+    # v1.54.4：BMC 参数透传（与 Linux 版同形）。密码不在此处，运行时提示后经 stdin 送远端。
+    if ($BmcIp)    { $hwArgStr += " --bmc-ip $BmcIp --bmc-user $BmcUser" }
+    if ($BmcPassword)     { $hwArgStr += " --bmc-pass " + (ConvertTo-ShQuoted $BmcPassword) }
+    if ($HgxBmcPassword)  { $hwArgStr += " --hgx-bmc-pass " + (ConvertTo-ShQuoted $HgxBmcPassword) }
+
+    if ($HgxBmcIp) { $hwArgStr += " --hgx-bmc-ip $HgxBmcIp --hgx-bmc-user $HgxBmcUser" }
+    # v1.65.6：自检/排障用——打印最终参数串（密码打码），并顺带报告重复 token
+    if ($ShowArgs) {
+        $masked = $hwArgStr -replace "(--bmc-pass\s+)\S+", '$1<redacted>' -replace "(--hgx-bmc-pass\s+)\S+", '$1<redacted>'
+        Write-Host ("[DEBUG] hwArgs =" + $masked)
+        $dups = ($hwArgStr.Trim() -split '\s+') | Where-Object { $_ -like '-*' } | Group-Object | Where-Object Count -gt 1
+        if ($dups) { Write-Host ("[DEBUG] 重复参数: " + (($dups | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ', ')) -ForegroundColor Yellow }
+        else       { Write-Host "[DEBUG] 无重复参数" -ForegroundColor Green }
+        exit 0
+    }
+
 # v1.54.16：先问一次 SSH 密码，后续 ssh/scp 全靠 askpass 免交互（三步模式不再输 3 次）
 $UseAskPass = Initialize-SshAskPass
 if ($UseAskPass) {
@@ -422,16 +444,7 @@ try {
     # ─── 1. 本地打包项目（PowerShell 直调 bsdtar；避免 cmd /c 管道引号地狱——cmd 会剥 ssh 命令引号并把 && 当本地分隔符） ───
     Write-Host "[INFO] 打包项目（tar.gz）" -ForegroundColor Yellow
     $pushFile = Join-Path $env:TEMP "hwscope_push_$TS.tgz"
-    $hwArgs = ""
-    if ($Modules) { $hwArgs = " --modules $Modules" }
-    if ($GpuFw)   { $hwArgs += " --gpu-fw" }        # v1.65.4 深度固件
-    if ($HwArgs)  { $hwArgs += " $HwArgs" }         # v1.65.4 其余参数透传
-    # v1.54.4：BMC 参数透传（与 Linux 版同形）。密码不在此处，运行时提示后经 stdin 送远端。
-    if ($BmcIp)    { $hwArgs += " --bmc-ip $BmcIp --bmc-user $BmcUser" }
-    if ($BmcPassword)     { $hwArgs += " --bmc-pass " + (ConvertTo-ShQuoted $BmcPassword) }
-    if ($HgxBmcPassword)  { $hwArgs += " --hgx-bmc-pass " + (ConvertTo-ShQuoted $HgxBmcPassword) }
 
-    if ($HgxBmcIp) { $hwArgs += " --hgx-bmc-ip $HgxBmcIp --hgx-bmc-user $HgxBmcUser" }
     # 需要本地喂 BMC 密码的条件：给了 BMC IP 且远端不需要 tty（root / -NoSudo）。
     #   单次认证模式把项目 tar 灌进 stdin，无法再用 stdin 送密码 → 此时改走三步模式。
     # v1.62.7：密码已由参数明文给出时，不需要 stdin 管道（远端直接从 argv 取）
@@ -473,7 +486,7 @@ try {
         #   原写法 `-C $RemoteDir/output . -C $RemoteDir logs` 在 GNU tar 下报
         #   "-C ... has no effect / Exiting with failure status"（exit=2），**logs/ 根本没进包**
         #   （实测 291KB vs 607KB），而单次认证模式用 `exit $rc` 吞掉了这个错误码 → 静默丢日志包。
-        $rs = "cd /tmp; rm -rf $RemoteDir; mkdir -p $RemoteDir; tar xzf - -C $RemoteDir 2>/dev/null; cd $RemoteDir; ${preCmd}bash hwscope.sh$hwArgs >&2; rc=`$?; if [ `$rc -eq 0 ]; then mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf - --warning=no-timestamp -C $RemoteDir/.pack .; fi; rm -rf $RemoteDir; exit `$rc"
+        $rs = "cd /tmp; rm -rf $RemoteDir; mkdir -p $RemoteDir; tar xzf - -C $RemoteDir 2>/dev/null; cd $RemoteDir; ${preCmd}bash hwscope.sh$hwArgStr >&2; rc=`$?; if [ `$rc -eq 0 ]; then mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf - --warning=no-timestamp -C $RemoteDir/.pack .; fi; rm -rf $RemoteDir; exit `$rc"
         $rc = Invoke-SSHRetry "远程采集" { & cmd /c ("ssh $SSHOpts -T $H `"$rs`" < `"$pushFile`" > `"$pullFile`"") } -HostName $H
         if ($rc -ne 0) {
             if ($InstallItems) { Write-Host "[ERROR] 远端安装/采集失败 (exit=$rc；安装失败请检查目标机包源可达性)" -ForegroundColor Red }
@@ -492,8 +505,8 @@ try {
         if ($InstallItems) {
             $installCmd = "$Sudo bash tools/install_tool.sh -c $InstallItems -y && "
         }
-        Write-Host "[INFO] 远端执行: $Sudo bash hwscope.sh$hwArgs（默认输出 output/<MACHINE_ID>/）" -ForegroundColor Yellow
-        $remoteRun = "mkdir -p $RemoteDir && tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null && rm -f ${RemoteDir}.tgz && cd $RemoteDir && $installCmd$Sudo bash hwscope.sh$hwArgs"
+        Write-Host "[INFO] 远端执行: $Sudo bash hwscope.sh$hwArgStr（默认输出 output/<MACHINE_ID>/）" -ForegroundColor Yellow
+        $remoteRun = "mkdir -p $RemoteDir && tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null && rm -f ${RemoteDir}.tgz && cd $RemoteDir && $installCmd$Sudo bash hwscope.sh$hwArgStr"
         if ($NeedBmcPipe) {
             # v1.54.4：BMC 密码通道（与 Linux 版同构）——密码只经 stdin 进远端 read，随后 export 给模块。
             #   远端命令用 ; 连接（cmd 不当分隔符），read 用 -r 防反斜杠被吃掉。
@@ -543,13 +556,13 @@ try {
             #   回拉改用 scp（与推送同一命令族，Windows 上已证明稳定），
             #   避免原来那条「ssh + cmd 重定向」的回拉调用（实测第 3 次 ssh 认证被接受但客户端立刻 255、
             #   远端命令根本没执行 → 远端临时目录残留、结果没拉回）。
-            $remoteRun = "mkdir -p $RemoteDir; tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null; rm -f ${RemoteDir}.tgz; cd $RemoteDir; ${reads}$installCmd$Sudo bash hwscope.sh$hwArgs; rc=`$?; mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf ${RemoteDir}.pull.tgz --warning=no-timestamp -C $RemoteDir/.pack .; rm -rf $RemoteDir/.pack; exit `$rc"
+            $remoteRun = "mkdir -p $RemoteDir; tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null; rm -f ${RemoteDir}.tgz; cd $RemoteDir; ${reads}$installCmd$Sudo bash hwscope.sh$hwArgStr; rc=`$?; mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf ${RemoteDir}.pull.tgz --warning=no-timestamp -C $RemoteDir/.pack .; rm -rf $RemoteDir/.pack; exit `$rc"
             $pwPayload = ($pwLines -join "`n") + "`n"
             Write-Host "[INFO] BMC 密码经 stdin 送入远端（不落盘、不进命令行）" -ForegroundColor Gray
             $rc = Invoke-SSHRetry "远端执行" { $pwPayload | & ssh ($SSHOpts + $TtyOpt).Split(" ") $H $remoteRun } -HostName $H
             $pwPayload = $null; $pwLines = @()
         } else {
-            $remoteRun = "mkdir -p $RemoteDir && tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null && rm -f ${RemoteDir}.tgz && cd $RemoteDir && $installCmd$Sudo bash hwscope.sh$hwArgs; rc=`$?; mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf ${RemoteDir}.pull.tgz --warning=no-timestamp -C $RemoteDir/.pack .; rm -rf $RemoteDir/.pack; exit `$rc"
+            $remoteRun = "mkdir -p $RemoteDir && tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null && rm -f ${RemoteDir}.tgz && cd $RemoteDir && $installCmd$Sudo bash hwscope.sh$hwArgStr; rc=`$?; mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf ${RemoteDir}.pull.tgz --warning=no-timestamp -C $RemoteDir/.pack .; rm -rf $RemoteDir/.pack; exit `$rc"
             $rc = Invoke-SSHRetry "远端执行" { & ssh ($SSHOpts + $TtyOpt).Split(" ") $H $remoteRun } -HostName $H
         }
         if ($rc -ne 0) {

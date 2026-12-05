@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.65.5 (2026-10)
+# Version : 1.65.6 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.65.5"
+HWSCOPE_VERSION="v1.65.6"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -733,49 +733,6 @@ if [ "$PARALLEL" -eq 1 ]; then
         fi
     done
 
-    # ─── v1.65.5：先执行尾部模块（此时其它模块已全部派发，但可能仍在跑 → 等它们完成）──
-    if [ ${#TAIL_INFO[@]} -gt 0 ]; then
-        # 等所有已派发模块完成（只看 .done 标记，不打印——正式输出由下面的等待循环做）
-        _tail_wait=$(( $(date +%s) + ${#MODULE_INFO[@]} * ${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}} + 180 ))
-        while :; do
-            _undone=0
-            for info in "${MODULE_INFO[@]}"; do
-                IFS='|' read -r _n _i _d <<< "$info"
-                [ -f "${OUTPUT_BASE}/.${_i}_done" ] || _undone=$((_undone + 1))
-            done
-            [ "$_undone" -eq 0 ] && break
-            [ "$(date +%s)" -gt "$_tail_wait" ] && { echo -e "${YELLOW}[WARN] 尾部模块前置等待超时（仍有 ${_undone} 个模块未完成），继续执行${NC}" >&2; break; }
-            sleep 2
-        done
-        for info in "${TAIL_INFO[@]}"; do
-            IFS='|' read -r num id desc <<< "$info"
-            MODULE_SCRIPT="${SCRIPT_DIR}/modules/${num}_${id}.sh"
-            echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（会停 GPU 服务并卸载驱动，约 1–2 分钟）"
-            (
-                start_ts=$(date +%s)
-                reset_warn_count
-                export OUTPUT_DIR="${OUTPUT_BASE}/${id}"
-                export MODULE_ID="$id"
-                mkdir -p "${OUTPUT_BASE}/${id}"
-                timeout ${GPUFW_TIMEOUT} bash "${MODULE_SCRIPT}" "$OUTPUT_BASE" 2>&1
-                mod_rc=$?
-                echo "$(( $(date +%s) - start_ts ))" > "${OUTPUT_BASE}/.${id}_time"
-                warn=$(cat "${OUTPUT_BASE}/${id}/.warn_count" 2>/dev/null || echo 0)
-                if [ "$mod_rc" -eq 124 ] 2>/dev/null || [ "$mod_rc" -gt 128 ] 2>/dev/null; then
-                    warn=$((warn + 1))
-                    echo "[WARN] 模块超时/中断（exit=${mod_rc}，时限 ${GPUFW_TIMEOUT}s）"
-                fi
-                echo "$warn" > "${OUTPUT_BASE}/.${id}_warn"
-                rm -f "${OUTPUT_BASE}/${id}/.warn_count"
-                find "${OUTPUT_BASE}/${id}" -type f 2>/dev/null | wc -l > "${OUTPUT_BASE}/.${id}_files"
-                touch "${OUTPUT_BASE}/.${id}_done"
-            ) > "${OUTPUT_BASE}/${id}_log" 2>&1
-            MODULE_INFO+=("${num}|${id}|${desc}")
-        done
-        # 汇总按注册序号：把合并后的 MODULE_INFO 排序（尾部模块仍显示在 17 的位置）
-        mapfile -t MODULE_INFO < <(printf '%s\n' "${MODULE_INFO[@]}" | sort -t'|' -k1,1n)
-    fi
-
     # ─── 等待循环：动画 + 模块完成即输出该模块完整日志 ───
     total=${#MODULE_INFO[@]}
     declared=0; chars='/-\|'; i=0
@@ -821,6 +778,53 @@ if [ "$PARALLEL" -eq 1 ]; then
         i=$((i+1)); sleep 0.2
     done
     [ "$IS_TTY" -eq 1 ] && printf "\r\033[K"
+
+
+    # ─── v1.65.5 / v1.65.6：尾部模块（会中断 GPU）在**其它模块日志全部打印完之后**才执行。
+    #   为什么放在这里而不是等待循环之前：放在前面时，等待 .done 期间屏幕没有任何输出（无动画、
+    #   模块日志也还没打印），看起来像卡死；实测用户以为输出被「[QUEUE] gpufw 为尾部模块」那行遮住了。
+    if [ ${#TAIL_INFO[@]} -gt 0 ]; then
+        # 等所有已派发模块完成（只看 .done 标记，不打印——正式输出由下面的等待循环做）
+        _tail_wait=$(( $(date +%s) + ${#MODULE_INFO[@]} * ${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}} + 180 ))
+        while :; do
+            _undone=0
+            for info in "${MODULE_INFO[@]}"; do
+                IFS='|' read -r _n _i _d <<< "$info"
+                [ -f "${OUTPUT_BASE}/.${_i}_done" ] || _undone=$((_undone + 1))
+            done
+            [ "$_undone" -eq 0 ] && break
+            [ "$(date +%s)" -gt "$_tail_wait" ] && { echo -e "${YELLOW}[WARN] 尾部模块前置等待超时（仍有 ${_undone} 个模块未完成），继续执行${NC}" >&2; break; }
+            sleep 2
+        done
+        for info in "${TAIL_INFO[@]}"; do
+            IFS='|' read -r num id desc <<< "$info"
+            MODULE_SCRIPT="${SCRIPT_DIR}/modules/${num}_${id}.sh"
+            echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（会停 GPU 服务并卸载驱动，约 1–2 分钟）"
+            (
+                start_ts=$(date +%s)
+                reset_warn_count
+                export OUTPUT_DIR="${OUTPUT_BASE}/${id}"
+                export MODULE_ID="$id"
+                mkdir -p "${OUTPUT_BASE}/${id}"
+                timeout ${GPUFW_TIMEOUT} bash "${MODULE_SCRIPT}" "$OUTPUT_BASE" 2>&1
+                mod_rc=$?
+                echo "$(( $(date +%s) - start_ts ))" > "${OUTPUT_BASE}/.${id}_time"
+                warn=$(cat "${OUTPUT_BASE}/${id}/.warn_count" 2>/dev/null || echo 0)
+                if [ "$mod_rc" -eq 124 ] 2>/dev/null || [ "$mod_rc" -gt 128 ] 2>/dev/null; then
+                    warn=$((warn + 1))
+                    echo "[WARN] 模块超时/中断（exit=${mod_rc}，时限 ${GPUFW_TIMEOUT}s）"
+                fi
+                echo "$warn" > "${OUTPUT_BASE}/.${id}_warn"
+                rm -f "${OUTPUT_BASE}/${id}/.warn_count"
+                find "${OUTPUT_BASE}/${id}" -type f 2>/dev/null | wc -l > "${OUTPUT_BASE}/.${id}_files"
+                touch "${OUTPUT_BASE}/.${id}_done"
+            ) > "${OUTPUT_BASE}/${id}_log" 2>&1
+            MODULE_INFO+=("${num}|${id}|${desc}")
+        done
+        # 汇总按注册序号：把合并后的 MODULE_INFO 排序（尾部模块仍显示在 17 的位置）
+        mapfile -t MODULE_INFO < <(printf '%s\n' "${MODULE_INFO[@]}" | sort -t'|' -k1,1n)
+    fi
+
 
     # 汇总（summary.txt 按注册表顺序）
     # SUMMARY_TABLE：**按模块注册序号**（01→16→99）的表行，循环后统一打印到控制台。
