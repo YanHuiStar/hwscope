@@ -50,19 +50,24 @@ _g() { curl -sk --connect-timeout 5 --netrc-file "$NETRC" "https://$IP$1" 2>/dev
 _jget() { _g "$1" | grep -oE "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -1 | sed "s|.*:[[:space:]]*\"||; s|\"$||"; }
 
 # ① UpdateService/FirmwareInventory（Dell/AMI 有，DGX 无）
-_inv=$(_g "/redfish/v1/UpdateService/FirmwareInventory")
+# v1.66.11：先把 JSON 里转义的斜杠 \/ 还原成 / ——
+#   实测 HGX 平台（ASUS）的 BMC 返回的是 "\/redfish\/v1\/..."，
+#   原正则要求 FirmwareInventory/ 直接跟名字，于是 0 条（该 BMC 实际有 50 条，含 HGX_FW_NVSwitch_*）。
+_inv=$(_g "/redfish/v1/UpdateService/FirmwareInventory" | tr -d '\\')
 _ids=$(printf '%s' "$_inv" | grep -oE '"@odata.id":"[^"]*FirmwareInventory/[^"]*"' | sed 's|.*FirmwareInventory/||; s|"||')
 if [ -n "$_ids" ]; then
     for _m in $_ids; do
         _j=$(_g "/redfish/v1/UpdateService/FirmwareInventory/$_m")
         _n=$(printf '%s' "$_j" | grep -oE '"Name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's|.*:[[:space:]]*"||; s|"$||')
         _v=$(printf '%s' "$_j" | grep -oE '"Version"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's|.*:[[:space:]]*"||; s|"$||')
-        [ -n "${_v:-}" ] && printf '%s=%s\n' "${_n:-$_m}" "$_v"
+        # v1.66.11：键用 Id 而非 Name —— HGX 平台（ASUS B300）上所有 HGX 组件的 Name 都是 "Software Inventory"，
+        [ -n "${_v:-}" ] && printf '%s=%s
+' "$_m" "$_v"
     done
 fi
 
 # ② Managers → FirmwareVersion（BMC 固件；DGX 给完整号 0.18.3）
-for _mid in $( _g "/redfish/v1/Managers" | grep -oE '"@odata.id":"/redfish/v1/Managers/[^"]*"' | sed 's|.*Managers/||; s|"||' ); do
+for _mid in $( _g "/redfish/v1/Managers" | tr -d '\\' | grep -oE '"@odata.id":"/redfish/v1/Managers/[^"]*"' | sed 's|.*Managers/||; s|"||' ); do
     _v=$(_jget "/redfish/v1/Managers/$_mid" "FirmwareVersion")
     [ -n "$_v" ] && { printf 'BMC Firmware=%s\n' "$_v"; break; }
 done
