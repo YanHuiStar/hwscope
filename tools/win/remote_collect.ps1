@@ -27,6 +27,9 @@ param(
     #   -HwArgs = 其余 hwscope 参数原样透传（如 "-ModuleTimeout 1200 --serial"）
     [switch]$GpuFw = $false,
     [switch]$ShowArgs = $false,     # v1.65.6 调试：只打印将要传给远端 hwscope.sh 的参数（密码打码）后退出
+    # v1.65.9：把本机 nvflash 缓存里的指定版本随包推给目标机（目标机没有 nvflash / 只有旧版时用）
+    [switch]$WithNvflash = $false,
+    [string]$NvflashVer = "",       # 指定版本（如 5.871.0）；留空=缓存里最高版本
     [string]$HwArgs = "",
     [string]$OutDir = "",                              # 本地回拉目录（默认脚本同级的 output\）
     [switch]$NoSudo = $false,                          # 远端以当前用户执行（默认 sudo）
@@ -118,6 +121,8 @@ HwScope 远程采集（Windows / PowerShell）
   - 深度固件：-GpuFw（等价 Linux --gpu-fw）—— 会停 nvidia-dcgm/fabricmanager/persistenced 并卸驱动 1–2 分钟，
    务必在机器空闲时用；远端需有 nvflash（通常其 FLD 包内自带，模块会自动探测）
 - 其它参数：-HwArgs "-ModuleTimeout 1200 --serial" 原样透传给远端 hwscope.sh
+- 目标机没有 nvflash：-WithNvflash（可选 -NvflashVer 5.871.0）——把本机 tools\bin\nvflash 缓存里
+   那一版随包推过去并在远端设置 NVFLASH_BIN；默认不带（包 ~700KB，带上约 8MB）
 
 - 不带外采集＝不给密码；日志会出现「本次未提供密码——带外未采（仅带内 KCS）」
   - 密码允许明文参数（与官方 ipmitool -P 一致），但不得进入任何日志/报告/归档
@@ -456,8 +461,39 @@ try {
     # 注意：**不要**给本地打包加 --warning=no-timestamp——Windows 自带的是 bsdtar(tar.exe)，
     #   不认这个 GNU tar 选项，会报 "Option --warning=no-timestamp is not supported" 直接中断打包（v1.56.3 实测）。
     #   时间戳噪音来自**远端 GNU tar 解包**，已在那条命令上 2>/dev/null 抑制；远端打包仍可保留该选项。
-    $rcTar = Invoke-Native { & $TarExe czf $pushFile -C $ProjectDir --exclude=output --exclude=logs --exclude=.git --exclude=*.tmp . }
+    # v1.65.9：-WithNvflash → 只把**选中的那个版本**打进包（其余版本逐个 exclude）。
+    #   实测：Windows 自带 bsdtar 不支持多个 -C（第二段文件不会进包），所以不能像 Linux 那样追加。
+    $NvflashRemote = ""; $nvExclArgs = @(); $nvAllExcluded = $true
+    if ($WithNvflash) {
+        $nvRoot = Join-Path $ProjectDir "tools\bin\nvflash"
+        if (-not (Test-Path $nvRoot)) {
+            Write-Host ("[ERROR] 本机没有 nvflash 缓存：{0}" -f $nvRoot) -ForegroundColor Red
+            Write-Host "        先执行: bash tools/nvflash_extract.sh --from-fld <FLD包目录|tgz>" -ForegroundColor Yellow
+            exit 1
+        }
+        $nvVers = Get-ChildItem $nvRoot -Directory | Where-Object { $_.Name -match '^[0-9]' } | Select-Object -ExpandProperty Name
+        if (-not $NvflashVer) {
+            $NvflashVer = ($nvVers | Sort-Object { [version]($_ -replace '[^0-9.]','') } -Descending | Select-Object -First 1)
+        }
+        if (-not ($nvVers -contains $NvflashVer)) {
+            Write-Host ("[ERROR] 缓存里没有版本 {0}。可用: {1}" -f $NvflashVer, ($nvVers -join ', ')) -ForegroundColor Red
+            exit 1
+        }
+        foreach ($v in $nvVers) {
+            if ($v -ne $NvflashVer) { $nvExclArgs += "--exclude=./tools/bin/nvflash/$v" }
+        }
+        $nvAllExcluded = $false
+        $NvflashRemote = "$RemoteDir/tools/bin/nvflash/$NvflashVer/nvflash"
+        Write-Host ("[INFO] 随包推送 nvflash {0}（其余版本排除）→ 远端 NVFLASH_BIN={1}" -f $NvflashVer, $NvflashRemote) -ForegroundColor Yellow
+    }
+    if ($WithNvflash -and -not $nvAllExcluded) {
+        $rcTar = Invoke-Native { & $TarExe czf $pushFile -C $ProjectDir --exclude=output --exclude=logs --exclude=.git --exclude=*.tmp @nvExclArgs . }
+    } else {
+        $rcTar = Invoke-Native { & $TarExe czf $pushFile -C $ProjectDir --exclude=output --exclude=logs --exclude=.git --exclude=*.tmp --exclude=tools/bin . }
+    }
     if ($rcTar -ne 0) { Write-Host "[ERROR] 本地打包失败" -ForegroundColor Red; exit 1 }
+    # 远端命令里放到 sudo 之后（sudo 支持 `sudo VAR=值 cmd` 形式）
+    $NvflashEnv = if ($NvflashRemote) { "NVFLASH_BIN=$NvflashRemote" } else { "" }
 
     # ─── 2~4. 推送 + 远端执行 + 回拉（v1.48.63：root/免 sudo 走单次认证模式；普通用户 + sudo 保留原三步） ───
     $pullFile = Join-Path $env:TEMP "hwscope_pull_$TS.tgz"
@@ -486,7 +522,7 @@ try {
         #   原写法 `-C $RemoteDir/output . -C $RemoteDir logs` 在 GNU tar 下报
         #   "-C ... has no effect / Exiting with failure status"（exit=2），**logs/ 根本没进包**
         #   （实测 291KB vs 607KB），而单次认证模式用 `exit $rc` 吞掉了这个错误码 → 静默丢日志包。
-        $rs = "cd /tmp; rm -rf $RemoteDir; mkdir -p $RemoteDir; tar xzf - -C $RemoteDir 2>/dev/null; cd $RemoteDir; ${preCmd}bash hwscope.sh$hwArgStr >&2; rc=`$?; if [ `$rc -eq 0 ]; then mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf - --warning=no-timestamp -C $RemoteDir/.pack .; fi; rm -rf $RemoteDir; exit `$rc"
+        $rs = "cd /tmp; rm -rf $RemoteDir; mkdir -p $RemoteDir; tar xzf - -C $RemoteDir 2>/dev/null; cd $RemoteDir; ${preCmd}$NvflashEnv bash hwscope.sh$hwArgStr >&2; rc=`$?; if [ `$rc -eq 0 ]; then mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf - --warning=no-timestamp -C $RemoteDir/.pack .; fi; rm -rf $RemoteDir; exit `$rc"
         $rc = Invoke-SSHRetry "远程采集" { & cmd /c ("ssh $SSHOpts -T $H `"$rs`" < `"$pushFile`" > `"$pullFile`"") } -HostName $H
         if ($rc -ne 0) {
             if ($InstallItems) { Write-Host "[ERROR] 远端安装/采集失败 (exit=$rc；安装失败请检查目标机包源可达性)" -ForegroundColor Red }
@@ -506,7 +542,7 @@ try {
             $installCmd = "$Sudo bash tools/install_tool.sh -c $InstallItems -y && "
         }
         Write-Host "[INFO] 远端执行: $Sudo bash hwscope.sh$hwArgStr（默认输出 output/<MACHINE_ID>/）" -ForegroundColor Yellow
-        $remoteRun = "mkdir -p $RemoteDir && tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null && rm -f ${RemoteDir}.tgz && cd $RemoteDir && $installCmd$Sudo bash hwscope.sh$hwArgStr"
+        $remoteRun = "mkdir -p $RemoteDir && tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null && rm -f ${RemoteDir}.tgz && cd $RemoteDir && $installCmd$Sudo $NvflashEnv bash hwscope.sh$hwArgStr"
         if ($NeedBmcPipe) {
             # v1.54.4：BMC 密码通道（与 Linux 版同构）——密码只经 stdin 进远端 read，随后 export 给模块。
             #   远端命令用 ; 连接（cmd 不当分隔符），read 用 -r 防反斜杠被吃掉。
@@ -556,13 +592,13 @@ try {
             #   回拉改用 scp（与推送同一命令族，Windows 上已证明稳定），
             #   避免原来那条「ssh + cmd 重定向」的回拉调用（实测第 3 次 ssh 认证被接受但客户端立刻 255、
             #   远端命令根本没执行 → 远端临时目录残留、结果没拉回）。
-            $remoteRun = "mkdir -p $RemoteDir; tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null; rm -f ${RemoteDir}.tgz; cd $RemoteDir; ${reads}$installCmd$Sudo bash hwscope.sh$hwArgStr; rc=`$?; mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf ${RemoteDir}.pull.tgz --warning=no-timestamp -C $RemoteDir/.pack .; rm -rf $RemoteDir/.pack; exit `$rc"
+            $remoteRun = "mkdir -p $RemoteDir; tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null; rm -f ${RemoteDir}.tgz; cd $RemoteDir; ${reads}$installCmd$Sudo $NvflashEnv bash hwscope.sh$hwArgStr; rc=`$?; mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf ${RemoteDir}.pull.tgz --warning=no-timestamp -C $RemoteDir/.pack .; rm -rf $RemoteDir/.pack; exit `$rc"
             $pwPayload = ($pwLines -join "`n") + "`n"
             Write-Host "[INFO] BMC 密码经 stdin 送入远端（不落盘、不进命令行）" -ForegroundColor Gray
             $rc = Invoke-SSHRetry "远端执行" { $pwPayload | & ssh ($SSHOpts + $TtyOpt).Split(" ") $H $remoteRun } -HostName $H
             $pwPayload = $null; $pwLines = @()
         } else {
-            $remoteRun = "mkdir -p $RemoteDir && tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null && rm -f ${RemoteDir}.tgz && cd $RemoteDir && $installCmd$Sudo bash hwscope.sh$hwArgStr; rc=`$?; mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf ${RemoteDir}.pull.tgz --warning=no-timestamp -C $RemoteDir/.pack .; rm -rf $RemoteDir/.pack; exit `$rc"
+            $remoteRun = "mkdir -p $RemoteDir && tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null && rm -f ${RemoteDir}.tgz && cd $RemoteDir && $installCmd$Sudo $NvflashEnv bash hwscope.sh$hwArgStr; rc=`$?; mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf ${RemoteDir}.pull.tgz --warning=no-timestamp -C $RemoteDir/.pack .; rm -rf $RemoteDir/.pack; exit `$rc"
             $rc = Invoke-SSHRetry "远端执行" { & ssh ($SSHOpts + $TtyOpt).Split(" ") $H $remoteRun } -HostName $H
         }
         if ($rc -ne 0) {

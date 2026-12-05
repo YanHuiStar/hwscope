@@ -224,6 +224,20 @@ bash tools/remote_collect.sh -H root@<host> --bmc-ip <BMC-IP> --bmc-user admin -
 - **输出**：`output/remote_output/<机器ID>/`（对标本地 `output/<SN>/`）；归档包 `logs/remote_logs/<机器ID>-<时间戳>.tar.gz`。
 - **Windows 版**：`tools/win/remote_collect.ps1` / `.bat`，长参数命名与 Linux 版一致（`--BmcIp` / `--BmcUser` / `--HgxBmcIp` / `--HgxBmcUser`；单横线 `-BmcIp` 等价可用）。
 
+#### 目标机没有 nvflash 时（深度固件采集）
+
+`17_gpufw` 需要 nvflash 读 ROM。若目标机没有、或只有旧版（不认识本机芯片），把运维机缓存里的版本随包推过去：
+
+```bash
+bash tools/remote_collect.sh -H root@host --gpu-fw --with-nvflash            # 取缓存最高版本
+bash tools/remote_collect.sh -H root@host --gpu-fw --with-nvflash 5.871.0    # 指定版本
+```
+Windows：`remote_collect.bat -H root@host -GpuFw -WithNvflash [-NvflashVer 5.871.0]`
+
+- 缓存来源：`tools/bin/nvflash/<版本>/nvflash`（`tools/nvflash_extract.sh` 从 FLD 包提取，git 忽略不入库）
+- 机制：打包时只带上选中那一个版本（其余版本排除），远端 `NVFLASH_BIN=<远端路径>` 生效
+- 代价：推送包 700KB → 约 8MB
+
 ### `remote_run.sh` — 多机远程执行
 
 ```bash
