@@ -66,9 +66,8 @@ _gpufw_candidates() {
     local -a found=()
     [ -n "${NVFLASH_BIN:-}" ] && [ -x "${NVFLASH_BIN}" ] && found+=("${NVFLASH_BIN}")
     local c
-    for c in "${SCRIPT_DIR}/../tools/bin/nvflash"/*/nvflash; do
-        [ -x "$c" ] && found+=("$c")
-    done
+    # v1.66.0：**不再把项目缓存（tools/bin/nvflash）纳入自动探测** —— 用户口径「本机有就用，没有就跳过」。
+    #   缓存只在显式 `remote_collect --with-nvflash` 推送时作为来源使用（脚本会自己找）。
     c=$(command -v nvflash 2>/dev/null) && found+=("$c")
     local pat
     for pat in /tools/nvidia/*/nvflash /tools/nvidia/*/*/nvflash /opt/nvidia/*/nvflash \
@@ -113,7 +112,7 @@ run_gpufw() {
         { echo "# --- SKIP: nvflash 不可用（nvflash 是读取 GPU/NVSwitch ROM 的唯一手段，nvidia-smi 无此字段）"
           echo "# 获取途径：NVIDIA FLD 诊断包内 dgx/tests/tools/nvflash.*/nvflash，或厂商提供"
           echo "# 指定方式：export NVFLASH_BIN=/path/to/nvflash"
-          echo "# 或先跑：bash tools/nvflash_extract.sh --from-fld <FLD包目录|tgz>  （缓存到 tools/bin/nvflash/<版本>/，不入库）"
+          echo "# 远程采集可直接带上：remote_collect.sh --with-nvflash <FLD包目录|tgz|可执行文件>"
         } > "${dir}/00_skip_gpufw_no_nvflash.log"
         module_end "$MODULE_NAME"
         return 0
@@ -280,7 +279,7 @@ run_gpufw() {
         {
             echo "nvflash --list 未列出任何设备（PCI 上 NVIDIA 设备 ${_pci_n} 个）"
             echo "多半是 nvflash 版本不认识本机芯片：请改用**该平台 FLD 包自带的 nvflash**"
-            echo "  export NVFLASH_BIN=<FLD包>/nvflash   或   bash modules/17_gpufw.sh <dir> --nvflash <path>"
+            echo "  export NVFLASH_BIN=<FLD包>/nvflash   或用 remote_collect --with-nvflash 随包推送"
             echo "已知对应关系：A100→5.815 / H100→5.80x / B200(hgx-8-gpu)→5.866 / B300 NVL8→5.871"
         } >> "${dir}/nvflash_audit.log"
         echo -e "${YELLOW:-}[WARN] nvflash 未识别到设备（版本可能不匹配本机芯片），详见 nvflash_audit.log${NC:-}"

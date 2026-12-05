@@ -234,7 +234,7 @@ bash tools/remote_collect.sh -H root@host --gpu-fw --with-nvflash 5.871.0    # �
 ```
 Windows：`remote_collect.bat -H root@host -GpuFw -WithNvflash [-NvflashVer 5.871.0]`
 
-- 缓存来源：`tools/bin/nvflash/<版本>/nvflash`（`tools/nvflash_extract.sh` 从 FLD 包提取，git 忽略不入库）
+- 缓存来源：`tools/bin/nvflash/<版本>/nvflash`（**不参与自动探测**，仅作推送来源；自动探测只认本机 PATH 与 FLD 包副本）（`tools/nvflash_extract.sh` 从 FLD 包提取，git 忽略不入库）
 - 机制：打包时只带上选中那一个版本（其余版本排除），远端 `NVFLASH_BIN=<远端路径>` 生效
 - 代价：推送包 700KB → 约 8MB
 
