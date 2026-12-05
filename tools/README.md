@@ -224,6 +224,11 @@ bash tools/remote_collect.sh -H root@<host> --bmc-ip <BMC-IP> --bmc-user admin -
 - **输出**：`output/remote_output/<机器ID>/`（对标本地 `output/<SN>/`）；归档包 `logs/remote_logs/<机器ID>-<时间戳>.tar.gz`。
 - **Windows 版**：`tools/win/remote_collect.ps1` / `.bat`，长参数命名与 Linux 版一致（`--BmcIp` / `--BmcUser` / `--HgxBmcIp` / `--HgxBmcUser`；单横线 `-BmcIp` 等价可用）。
 
+#### 远程推送包含 `tools/bin`（v1.66.5）
+
+推送用 tar 打包整个项目，**与 `.gitignore` 无关** —— `tools/bin/nvflash/<版本>/` 会一起到目标机，
+深度固件模块"项目里有就用"（多版本取最高）。当前 4 个版本合计约 24MB。
+
 ### `remote_run.sh` — 多机远程执行
 
 ```bash

@@ -208,6 +208,9 @@ sudo reboot                                                    # 重启后 nvidi
 下次再遇到可直接对照上次记录。详见 `tools/README.md`。
 
 
+> 远程推送 = tar 打包整个项目，`tools/bin/nvflash/` 一起带过去（约 24MB，4 个版本），目标机项目里就有 nvflash；
+> 与 `.gitignore` 无关（git 忽略只影响提交，不影响推送内容）。
+
 ## 远程采集与多机对比
 
 ### 远程采集（Linux / WSL）

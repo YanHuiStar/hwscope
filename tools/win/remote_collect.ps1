@@ -458,9 +458,9 @@ try {
     # 注意：**不要**给本地打包加 --warning=no-timestamp——Windows 自带的是 bsdtar(tar.exe)，
     #   不认这个 GNU tar 选项，会报 "Option --warning=no-timestamp is not supported" 直接中断打包（v1.56.3 实测）。
     #   时间戳噪音来自**远端 GNU tar 解包**，已在那条命令上 2>/dev/null 抑制；远端打包仍可保留该选项。
-    # 只推脚本/项目文件：nvflash 属机器上的外部工具，不随包推（每次多 7MB 二进制没意义）。
-    #   目标机项目里没有 nvflash → 深度固件模块提示并跳过。
-    $rcTar = Invoke-Native { & $TarExe czf $pushFile -C $ProjectDir --exclude=output --exclude=logs --exclude=.git --exclude=*.tmp --exclude=tools/bin . }
+    # v1.66.5：tools/bin 一起推（含 nvflash）。打包与 .gitignore 无关，git 忽略不影响推送内容；
+    #   目标机项目里就有 tools/bin/nvflash/<版本>/ → 深度固件模块「项目里有就用」。
+    $rcTar = Invoke-Native { & $TarExe czf $pushFile -C $ProjectDir --exclude=output --exclude=logs --exclude=.git --exclude=*.tmp . }
     if ($rcTar -ne 0) { Write-Host "[ERROR] 本地打包失败" -ForegroundColor Red; exit 1 }
 
     # ─── 2~4. 推送 + 远端执行 + 回拉（v1.48.63：root/免 sudo 走单次认证模式；普通用户 + sudo 保留原三步） ───

@@ -191,13 +191,11 @@ fi
 # ─── 2. 推送项目（排除 output/logs/.git；conf 含 BMC 凭据会随包到远端，执行后即清理） ───
 echo -e "\033[0;33m[INFO] 推送项目到远端 ${REMOTE_DIR} ...\033[0m"
 # --warning=no-timestamp：运维机时钟偏差时文件 mtime 未来会刷屏（无害警告，与回拉一致静默；v1.48.10）
-# v1.65.3：排除 tools/bin —— 那里是本地 nvflash 缓存（NVIDIA 专有二进制，~55MB/多版本）。
-#   既拖慢推送，也不该把专有二进制传到目标机；远端自带 FLD 包副本即可（模块会自动探测）。
-# 只推脚本/项目文件：nvflash 是机器上的外部工具，不随包推（每次推 7MB 二进制没意义）。
-#   目标机项目里没有 nvflash → 深度固件模块提示并跳过；要采就在那台机上放一份（tools/bin/nvflash/<版本>/）
-#   或临时 export NVFLASH_BIN=/path/to/nvflash。
+# v1.66.5：**tools/bin 一起推过去**（含项目自带的 nvflash）。这里用的是 tar，与 .gitignore 无关 ——
+#   git 忽略只影响提交，不影响推送内容；目标机项目里因此就有 tools/bin/nvflash/<版本>/，
+#   深度固件模块「项目里有就用」。
 tar czf - --warning=no-timestamp --exclude=output --exclude=logs --exclude=.git --exclude='*.tmp' \
-    --exclude=tools/bin -C "${SCRIPT_DIR}" . \
+    -C "${SCRIPT_DIR}" . \
     | ssh $SSH_OPTS "$HOST" "mkdir -p ${REMOTE_DIR} && tar xzf - -C ${REMOTE_DIR} 2>/dev/null" \
     || { echo -e "\033[0;31m[ERROR] 项目推送失败\033[0m"; exit 1; }
 
