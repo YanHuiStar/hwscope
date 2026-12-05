@@ -376,8 +376,11 @@ gen_acceptance() {
     elif [ "${PSU_STATUS_OK:-0}" -gt 0 ] 2>/dev/null; then
         # v1.62.37：空电源位（na/Not Readable）单独说明，不再并入"异常"
         _psu_unk_note=""
-        [ "${PSU_STATUS_UNK:-0}" -gt 0 ] 2>/dev/null && \
-            _psu_unk_note="；另有 ${PSU_STATUS_UNK} 个空电源位（${PSU_STATUS_UNK_D}，传感器 Not Readable，SMBIOS 占位 0 W）"
+        if [ "${PSU_STATUS_UNK:-0}" -gt 0 ] 2>/dev/null; then
+            _unk_kind="空电源位"
+            [ "${PSU_PH_FAN_N:-0}" -gt 0 ] 2>/dev/null && _unk_kind="电源仓风扇模块（0 W 记录，非电源）"
+            _psu_unk_note="；另有 ${PSU_STATUS_UNK} 个电源位传感器报 Not Readable（${PSU_STATUS_UNK_D}）——${_unk_kind}，判为未装/非电源，不是电源故障"
+        fi
         add_item "电源状态" "PASS" "${PSU_STATUS_OK} 颗在位电源状态正常（IPMI PS*_Status=0x1${_psu_unk_note}${PSU_STATUS_TEMP:+；温度 ${PSU_STATUS_TEMP}}${PSU_STATUS_PWR:+；功耗 ${PSU_STATUS_PWR}}）${_pwr_slot}${_pwr_red}"
     elif [ "${PSU_COUNT_DMI:-0}" -ge 2 ] 2>/dev/null; then
         add_item "电源状态" "PASS" "SMBIOS 确认 ${PSU_COUNT_DMI} 颗电源在位（该平台 IPMI 未暴露电源状态传感器，按在位数量判定）${_pwr_slot}${_pwr_red}"
@@ -782,7 +785,7 @@ gen_acceptance() {
             NF >= 4 {
                 m = $2; c = (NF >= 5 ? $5 : "")
                 # v1.62.39：空槽占位行（容量标「—（空槽）」）不参与规格聚合——数量已按在位计
-                if (c ~ /空槽/) next
+                if (c ~ /空槽|风扇模块/) next
                 gsub(/^[ \t]+|[ \t]+$/, "", m); gsub(/^[ \t]+|[ \t]+$/, "", c)
                 # 容量列可能带成因说明（如「N/A（该机 SMBIOS 无 Type 39 记录…）」）→ 归成空
                 if (c ~ /^N\/A/ || c == "—") c = ""
@@ -954,7 +957,12 @@ gen_acceptance() {
         _acc_psu_inplace=${ACC_PSU_COUNT:-0}
         [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && _acc_psu_inplace=$(( ACC_PSU_COUNT - PSU_PH_N ))
         _psu_ph_note=""
-        [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && _psu_ph_note="（另 ${PSU_PH_N} 个电源位空置：${PSU_PH_LIST:-}）"
+        if [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null; then
+            _phd=""
+            [ "${PSU_PH_FAN_N:-0}" -gt 0 ] 2>/dev/null && _phd="${PSU_PH_FAN_N} 个电源仓风扇模块（PWS-DF 系列，0 W）"
+            [ "${PSU_PH_EMPTY_N:-0}" -gt 0 ] 2>/dev/null && _phd="${_phd:+${_phd}、}${PSU_PH_EMPTY_N} 个电源位空置"
+            _psu_ph_note="（SMBIOS 另有 ${PSU_PH_N} 条 0 W 记录：${_phd:-非电源}，不计入电源数量）"
+        fi
         # v1.61.2：多规格时列全（型号（容量）×N），单规格保持原来的简洁写法
         _psu_specs=$(printf '%s' "${ACC_PSU_SPEC:-}" | grep -o '×[0-9]*' | wc -l)
         if [ "${_psu_specs:-0}" -ge 2 ] 2>/dev/null; then
