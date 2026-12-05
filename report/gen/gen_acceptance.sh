@@ -867,7 +867,7 @@ gen_acceptance() {
         echo ""
         echo "| 项目 | 规格型号描述（含配置） | 单位 | 数量 |"
         echo "|------|------------------------|------|------|"
-        echo "| 准系统 | ${MB_MANUFACTURER:-N/A} ${MB_PRODUCT:-N/A}（系统 SN: ${MB_SN:-N/A}，机箱 SN: ${CHASSIS_SN:-N/A}，BIOS: ${BIOS_VERSION:-N/A}） | 台 | 1 |"
+        echo "| 准系统 | ${MB_MANUFACTURER:-N/A} ${MB_PRODUCT:-N/A}（整机 SN: ${MB_SN:-N/A}，机箱 SN: ${CHASSIS_SN:-N/A}，BIOS: ${BIOS_VERSION:-N/A}） | 台 | 1 |"
         echo "| CPU | ${CPU_MODEL:-N/A}（${CPU_CORES:-0} 核/颗，${CPU_MAX_SPEED:-N/A}MHz） | 颗 | ${CPU_SOCKETS:-0} |"
         echo "| 内存 | ${MEM_VENDORS:+${MEM_VENDORS} }${MEM_TYPE:-DDR} ${ACC_MEM_DIMM:-N/A} ECC RDIMM（额定 ${MEM_NOM:-N/A}，实际 ${MEM_SPEED:-N/A}；合计 ${MEM_TOTAL:-N/A}） | 条 | ${MEM_POPULATED:-0} |"
         # GPU 显存类型（数据中心 HBM / 消费与专业 GDDR；未识别型号不标注，避免误导）
@@ -883,9 +883,15 @@ gen_acceptance() {
             # v1.62.39：数量列只写「驱动可用」，PCI 枚举数与未接管数放进描述——两者不同时最容易被读成矛盾
             _acc_gpu_note=""
             if [ "${GPU_PCI_N:-0}" -gt "${GPU_COUNT:-0}" ] 2>/dev/null; then
-                _acc_gpu_note="；PCI 枚举 ${GPU_PCI_N} 张，$(( GPU_PCI_N - GPU_COUNT )) 张未接管（${GPU_MISSING_BDFS:-BDF 未知}）"
+                # v1.62.44：硬件概览是客户向配置单——数量=驱动可用张数，**不再写「PCI 枚举 N 张 / M 张未接管」**
+                #   这类核对结论（属判定内容，见验收项「GPU 数量完整」与报告 GPU 段「数量差异」）。
+                _acc_gpu_note=""
             fi
-            echo "| GPU | ${GPU_NAMES:-N/A}（${GPU_MEM_SPEC:-N/A}${ACC_GPU_MEMTYPE:+ ${ACC_GPU_MEMTYPE}}${_acc_gpu_note}） | 张 | ${GPU_COUNT} |"
+            # v1.62.44：配置单的「数量」= **物理实装**（PCI 枚举数），不是驱动可用数——
+            #   客户按配置单核对的是插了几张卡；「1 张未接管」属验收判定，见验收项「GPU 数量完整」。
+            _acc_gpu_n=${GPU_COUNT}
+            if [ "${GPU_PCI_N:-0}" -gt "${GPU_COUNT:-0}" ] 2>/dev/null; then _acc_gpu_n=${GPU_PCI_N}; fi
+            echo "| GPU | ${GPU_NAMES:-N/A}（${GPU_MEM_SPEC:-N/A}${ACC_GPU_MEMTYPE:+ ${ACC_GPU_MEMTYPE}}${_acc_gpu_note}） | 张 | ${_acc_gpu_n} |"
         elif [ "${GPU_PCI_PRESENT:-0}" -gt 0 ] 2>/dev/null; then
             echo "| GPU | 检测到 ${GPU_PCI_PRESENT} 个 ${GPU_PCI_VENDOR:-} 加速卡（无对应管理工具，仅 PCI 存在性） | 张 | ${GPU_PCI_PRESENT} |"
         elif [ "${GPU_MODULE_STATE:-present}" = "unknown" ] 2>/dev/null; then
@@ -956,10 +962,9 @@ gen_acceptance() {
         # v1.62.39：数量按「实际在位」计（空槽占位记录不算电源），三个分支统一
         _acc_psu_inplace=${ACC_PSU_COUNT:-0}
         # v1.62.43：明细表已剔除 0 W 记录，ACC_PSU_COUNT 就是在位电源数，不再二次相减（否则 6-2 得 4）
+        # v1.62.44：硬件概览是客户向配置单，只放「型号 + 数量」；0 W 记录说明属内部对账口径，
+        #   已写在报告正文「电源」段的平台限制注里，不再进本表。
         _psu_ph_note=""
-        if [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null; then
-            _psu_ph_note="；另有 ${PSU_PH_N} 条 0 W 记录（${PSU_PH_LIST:-未知}），不对应独立 AC 接口，不计入电源数量"
-        fi
         # v1.61.2：多规格时列全（型号（容量）×N），单规格保持原来的简洁写法
         _psu_specs=$(printf '%s' "${ACC_PSU_SPEC:-}" | grep -o '×[0-9]*' | wc -l)
         if [ "${_psu_specs:-0}" -ge 2 ] 2>/dev/null; then
@@ -1015,11 +1020,8 @@ gen_acceptance() {
                 echo "> 注：电源含 ${_psu_kinds} 种规格——${ACC_PSU_SPEC}；不同规格对应不同供电域/槽位分组（平台设计），各自的在位与状态见「电源」段传感器明细。${_psu_pwr:+当前 ${_psu_pwr} 颗有功耗读数。}"
             fi
         fi
-        if [ "${ACC_PSU_COUNT:-0}" -gt 0 ] 2>/dev/null && [ "${PSU_COUNT_DMI:-0}" -gt 0 ] 2>/dev/null \
-           && [ "${ACC_PSU_COUNT}" -ne "${PSU_COUNT_DMI}" ]; then
-            echo ""
-            echo "> 注：电源计数三个来源不一致——PSU FRU 列出 ${ACC_PSU_COUNT} 颗，SMBIOS Type 39 记录 ${PSU_COUNT_DMI} 颗；配置单按 FRU 计数，验收「电源状态」按 SMBIOS 计数。建议现场核对最后一颗（PSU$((ACC_PSU_COUNT-1))）是否实际在位。"
-        fi
+        # v1.62.44：这段「三来源不一致 / 建议现场核对」属内部对账，已移出客户向硬件概览；
+        #   口径差异写在报告正文「电源」段与验收「电源状态」项里。
 
         # v1.60.6：配置单表下的脚注——推断依据放这里，不进表格数量列
         if [ "${ACC_NIC_IB_INFERRED:-0}" = "1" ] 2>/dev/null; then
