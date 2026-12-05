@@ -112,15 +112,30 @@ run_gpufw() {
     fi
 
     # ★必须模块级：trap 在函数返回后触发，local 变量已销毁（实测因此服务没被拉起）
-    GPUFW_SVC_LIST="${GPUFW_SERVICES:-nvidia-dcgm nvidia-fabricmanager nvidia-persistenced}"
+    # 默认清单参照 NVIDIA FLD 的 dgx/tests/scripts/tests/dgx_nvdriver.py：
+    #   _ARG_SERVICES 默认 = nvidia-docker docker nvidia-persistenced fabricmanager nvidia-fabricmanager
+    #                        dcgm dcgm-exporter dcgm-exporter.service nvidia-dcgm gdrdrv nv_peer_mem
+    #                        nvsm* systemd-udevd systemd-udevd-kernel.socket systemd-udevd-control.socket
+    #   _ARG_MODULES  默认 = nouveau nv_peer_mem nv_peermem nvidia_peermem gdrdrv nvidia_uvm nvidia_drm
+    #                        nvidia_modeset nvidia nvidia_vgpu_vfio nvidia_fs
+    # 取舍：docker/udevd 默认**不动**（对通用服务器破坏性太大），仅保留在可选开关里；
+    #   nvsm* 必须停——DGX 上 nv-hostengine 属于 nvsm，它持有 /dev/nvidia*（实测只停 dcgm 也会被它挡住）。
+    GPUFW_SVC_LIST="${GPUFW_SERVICES:-nvidia-dcgm dcgm dcgm-exporter nvidia-fabricmanager fabricmanager nvidia-persistenced nvsm nv-hostengine}"
+    GPUFW_MOD_LIST="${GPUFW_MODULES:-nouveau nv_peer_mem nv_peermem nvidia_peermem gdrdrv nvidia_uvm nvidia_drm nvidia_modeset nvidia nvidia_vgpu_vfio nvidia_fs}"
+    [ "${GPUFW_STOP_DOCKER:-0}" = "1" ] && GPUFW_SVC_LIST="${GPUFW_SVC_LIST} nvidia-docker docker"
     local t_start; t_start=$(date '+%Y-%m-%d %H:%M:%S')
 
     _gpufw_restore() {
         [ "${GPUFW_RESTORED:-0}" = "1" ] && return 0
         GPUFW_RESTORED=1
         local s gpu_after ns_after
-        modprobe nvidia 2>/dev/null
-        for s in ${GPUFW_SVC_LIST:-}; do systemctl start "$s" >/dev/null 2>&1; done
+        local _m
+        for _m in nvidia nvidia_modeset nvidia_drm nvidia_uvm; do modprobe "$_m" 2>/dev/null; done
+        # 只重启本机存在的服务（试不到的单位 systemctl start 会失败但无害）
+        for s in ${GPUFW_SVC_LIST:-}; do
+            systemctl list-unit-files "$s.service" >/dev/null 2>&1 || true
+            systemctl start "$s" >/dev/null 2>&1
+        done
         sleep 8
         # 有的平台上 fabricmanager/dcgm 首次 start 会因驱动刚加载而失败 → 逐个复查，未起来的再 restart 一次
         local _retry=""
@@ -157,11 +172,40 @@ run_gpufw() {
         echo "前置基线   : GPU ${GPUFW_GPU_BEFORE} 张 / NVSwitch 节点 ${GPUFW_NS_BEFORE} 个"
     } > "${dir}/nvflash_audit.log"
 
-    local s m
-    for s in ${GPUFW_SVC_LIST:-}; do systemctl stop "$s" >/dev/null 2>&1; done
-    sleep 4
-    for m in nvidia_uvm nvidia_drm nvidia_modeset nvidia; do rmmod "$m" 2>/dev/null; done
+    local s m _try
+    # 只对 active 的服务动手；停完复查（FLD 也是 stop → is-active 复查，最多 10 次）
+    for s in ${GPUFW_SVC_LIST:-}; do
+        [ "$(systemctl is-active "$s" 2>/dev/null)" = "active" ] || continue
+        systemctl stop "$s" >/dev/null 2>&1
+        _try=0
+        while [ "$(systemctl is-active "$s" 2>/dev/null)" = "active" ] && [ "$_try" -lt 10 ]; do
+            sleep 1; _try=$((_try + 1)); systemctl stop "$s" >/dev/null 2>&1
+        done
+        echo "已停止服务: $s" >> "${dir}/nvflash_audit.log"
+    done
+    sleep 3
+    # 卸载模块：按 FLD 的顺序（依赖在前），每个模块最多 4 次重试 + lsmod 复查
+    for m in ${GPUFW_MOD_LIST:-}; do
+        lsmod 2>/dev/null | awk '{print $1}' | grep -qx "$m" || continue
+        _try=0
+        while lsmod 2>/dev/null | awk '{print $1}' | grep -qx "$m" && [ "$_try" -lt 4 ]; do
+            [ "$_try" -gt 0 ] && sleep 1
+            rmmod "$m" 2>/dev/null
+            _try=$((_try + 1))
+        done
+        echo "卸载模块: ${m}（尝试 ${_try} 次）" >> "${dir}/nvflash_audit.log"
+    done
     sleep 2
+    # udev 自动回加载检查（FLD 会停 systemd-udevd + 屏蔽 nvidia udev 规则；这里只检测并如实记录）
+    if [ -n "$(lsmod 2>/dev/null | awk '/^nvidia/ {print $1}')" ]; then
+        echo "注意：卸载后 nvidia 模块被自动重新加载（多半是 udev 规则 systemd-udevd 触发）" >> "${dir}/nvflash_audit.log"
+        if [ "${GPUFW_STOP_UDEV:-0}" = "1" ]; then
+            systemctl stop systemd-udevd systemd-udevd-kernel.socket systemd-udevd-control.socket >/dev/null 2>&1
+            sleep 2
+            for m in nvidia_uvm nvidia_drm nvidia_modeset nvidia; do rmmod "$m" 2>/dev/null; done
+            systemctl start systemd-udevd systemd-udevd-kernel.socket systemd-udevd-control.socket >/dev/null 2>&1
+        fi
+    fi
     if [ -n "$(lsmod 2>/dev/null | awk '/^nvidia/ {print $1}')" ]; then
         {
             echo "卸载失败：仍加载 [$(lsmod | awk '/^nvidia/ {print $1}' | tr '\n' ' ')]"
