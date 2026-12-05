@@ -84,6 +84,7 @@ bash test/report.sh logs/test/<SN>/       # 由压测日志生成报告
 | `sel_monitor.sh` | SEL 事件增量巡检 | `--reset` 重建基线；按事件 ID 单调递增判定新增；输出 `logs/sel_monitor/` |
 | `cable_map.sh` | IB 线缆拓扑（BDF ↔ mlx5 ↔ netdev + serial 配对） | DAC 读不出 serial 时可选「断口联动验证」（逐个端口 down / up，约 3–5 s 每口，需确认） |
 | `power_monitor.sh` | 能耗持续采样（DCMI 优先，Redfish 兜底） | `start` / `stop` / `status`；`--interval` `--duration` `--output` `--redfish`；CSV + 梯形积分 kWh |
+| `nvflash_extract.sh` | 从 FLD 包提取 nvflash 到本地缓存 `tools/bin/nvflash/<版本>/`（gitignore，不入库）；版本与芯片代际绑定，新版向后兼容 | `--list` · `--from-fld <目录\|tgz>` · `--verify` |
 | `sync_version.sh` | 版本号同步 | 以 `hwscope.sh` 的 `HWSCOPE_VERSION` 为唯一来源，同步头部注释与 `README.md` 徽章（三处一致） |
 | `cleanup.sh` | 清理 `output/` 与 `logs/` | `--force` 跳过确认；v1.50.5 起 `-h` 可用、未知参数报错退出 |
 | `gpu_driver_recover.sh` | FLD 卡死/驱动损坏后的修复：再跑一次 FLD 包（不看 PASS/FAIL）并留存全流程日志，跑完提示重启 | `-p <FLD包目录>` · `--mode run|setup` · `--timeout` · `--check`（只看现状）· `--reboot`；日志落 `logs/driver_recover/<时间戳>/` |

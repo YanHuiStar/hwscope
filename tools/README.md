@@ -108,6 +108,24 @@ bash tools/power_monitor.sh stop
 取数路径：DCMI 优先，Redfish 兜底。产物：`power_samples.csv`（时间序列）、`power_aggregate.txt`
 （小时 / 日聚合 + 梯形积分累计 kWh）、`power_monitor.pid`、`power_monitor.log`。
 
+### `nvflash_extract.sh` — 从 FLD 包提取 nvflash（本地缓存，不入库）
+
+nvflash 是 NVIDIA 专有工具（单版本 11–16 MB，许可不允许随项目再分发），且**版本与芯片代际绑定**：
+实测各 FLD 包自带版本不同（A100→5.815 / H100→5.80x / B200 hgx-8-gpu→5.866 / B300 NVL8→5.871）。
+新版本向后兼容老卡（5.871 在 A100 机上能正常枚举 8×A100 + 4×PEX + 6×NVSwitch），老版本未必认识新卡。
+所以做成**本地缓存**：二进制放 `tools/bin/nvflash/<版本>/nvflash`（`.gitignore` 已忽略），
+模块 `17_gpufw` 自动取缓存里**版本最高**的一个。
+
+```bash
+bash tools/nvflash_extract.sh --list                            # 看已缓存哪些版本（含来源包/SKU/sha256）
+bash tools/nvflash_extract.sh --from-fld <FLD包目录或 .tgz>      # 提取（自动识别版本号）
+bash tools/nvflash_extract.sh --verify [版本]                    # 校验 sha256
+```
+
+- 缓存目录：`tools/bin/nvflash/<版本>/nvflash`，登记表 `tools/bin/nvflash/MANIFEST.tsv`（版本｜来源包｜SKU｜sha256｜大小｜提取时间）
+- 探测优先级（`17_gpufw` 内）：`NVFLASH_BIN` > 本地缓存（版本最高）> `PATH` > `/tools`、`/opt` 下 FLD 解包副本 > 浅层 `find` 兜底
+- 现场机器一般已有配对版本的 FLD 包副本，本工具主要给**开发机/运维机**预置用
+
 ### `gpu_driver_recover.sh` — FLD 卡死后的驱动修复助手
 
 FLD（fieldiag）跑卡住后重启，NVIDIA 驱动常处于坏状态（`nvidia-smi` 失败、`/dev/nvidia*` 缺失）。

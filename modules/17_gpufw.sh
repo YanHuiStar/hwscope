@@ -17,7 +17,8 @@
 #EN:   MODULE_GPUFW=1 sudo bash hwscope.sh             # enable via environment
 #EN:
 #EN: Notes:
-#EN:   - Requires an `nvflash` binary: set NVFLASH_BIN, or have it on PATH,
+#EN:   - Requires an `nvflash` binary: set NVFLASH_BIN, or put a copy in
+#EN:     tools/bin/nvflash/<version>/nvflash (see tools/nvflash_extract.sh), or have it on PATH,
 #EN:     or point at the copy bundled inside an NVIDIA FLD package.
 #EN:   - Refuses to run while compute processes hold the GPUs (override with
 #EN:     GPUFW_FORCE=1, e.g. after confirming the box is truly idle).
@@ -53,6 +54,13 @@ _gpufw_find_nvflash() {
         command -v nvflash; return 0
     fi
     local c
+    # ⓪ 项目本地缓存（tools/nvflash_extract.sh 提取，gitignore）：取版本号**最高**的一个。
+    #   理由：新版向后兼容老卡（实测 5.871 能列 A100），比本机 FLD 包里的旧版更保险。
+    local _cache_root="${SCRIPT_DIR}/../tools/bin/nvflash"
+    if [ -d "$_cache_root" ]; then
+        c=$(ls -d "${_cache_root}"/*/nvflash 2>/dev/null | sort -V | tail -1)
+        [ -n "$c" ] && [ -x "$c" ] && { printf '%s' "$c"; return 0; }
+    fi
     # 依次探测：FLD 包解包后的常见位置 → FLD 包内的相对路径 dgx/tests/tools/nvflash.<ver>/nvflash
     for c in /tools/nvidia/*/nvflash /tools/nvidia/*/*/nvflash /opt/nvidia/*/nvflash \
              /tools/nvidia/*/dgx/tests/tools/nvflash.*/nvflash \
@@ -93,6 +101,7 @@ run_gpufw() {
         { echo "# --- SKIP: nvflash 不可用（nvflash 是读取 GPU/NVSwitch ROM 的唯一手段，nvidia-smi 无此字段）"
           echo "# 获取途径：NVIDIA FLD 诊断包内 dgx/tests/tools/nvflash.*/nvflash，或厂商提供"
           echo "# 指定方式：export NVFLASH_BIN=/path/to/nvflash"
+          echo "# 或先跑：bash tools/nvflash_extract.sh --from-fld <FLD包目录|tgz>  （缓存到 tools/bin/nvflash/<版本>/，不入库）"
         } > "${dir}/00_skip_gpufw_no_nvflash.log"
         module_end "$MODULE_NAME"
         return 0

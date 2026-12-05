@@ -30,3 +30,6 @@ AGENT_STATE.md
 
 # 项目状态文档（本地上下文恢复用，含机器标识——不进公开仓库）
 PROJECT_STATE.md
+
+# 本地工具二进制缓存（nvflash 等 NVIDIA 专有工具，不入库；见 tools/nvflash_extract.sh）
+tools/bin/
