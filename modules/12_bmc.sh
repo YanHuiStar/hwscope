@@ -183,8 +183,8 @@ run_bmc() {
         run_and_log_parallel 5 \
             "curl -sk --connect-timeout 5 --netrc-file '${NETRC_TMP}' https://${BMC_IP}/redfish/v1/Systems/System.Embedded.1 2>&1" "${dir}/redfish_system.log" \
             "curl -sk --connect-timeout 5 --netrc-file '${NETRC_TMP}' https://${BMC_IP}/redfish/v1/Managers 2>&1" "${dir}/redfish_managers.log" \
+            "bash ${SCRIPT_DIR}/../tools/redfish_chassis_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_chassis.log" \
             "bash ${SCRIPT_DIR}/../tools/redfish_fw_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_fw_versions.log"  # v1.54.22：分层收集（各厂 Redfish 路径不同）
-            "bash ${SCRIPT_DIR}/../tools/redfish_chassis_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_chassis.log"
         rm -f "$NETRC_TMP"
         trap - EXIT INT TERM
     fi
