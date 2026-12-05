@@ -382,6 +382,14 @@ gen_md() {
 | 主板型号 | ${MB_BOARD_MODEL:-N/A} |
 | 主板 SN | ${MB_BOARD_SN_DISP:-N/A} |
 | 主板 P/N | ${BMC_BOARD_PN:-N/A} |
+$(if [ -n "${HGX_BOARD_SN:-}" ]; then
+    printf '| GPU 模组底板 | %s |
+' "${HGX_BOARD_MODEL:-N/A}"
+    printf '| 模组底板 SN | %s |
+' "${HGX_BOARD_SN}"
+    printf '| 模组底板 P/N | %s |
+' "${HGX_BOARD_PN:-N/A}"
+fi)
 | 机箱类型 | ${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-N/A}} |
 | 机箱 SN | ${CHASSIS_SN:-N/A}$(if [ -n "${BMC_CHASSIS_SN:-}" ] && [ "${BMC_CHASSIS_SN}" != "${CHASSIS_SN:-}" ]; then printf '（FRU: %s）' "${BMC_CHASSIS_SN}"; fi) |
 | 机箱 P/N | ${BMC_CHASSIS_PN:-N/A} |
@@ -976,6 +984,24 @@ $(if [ -n "${FRU_TABLE:-}" ]; then
         [ -z "$fname" ] && continue
         printf '| %s | %s | %s | %s | %s |\n' "${fid:-—}" "${fname}" "${fprod:-—}" "${fpn:-—}" "${fsn:-—}"
     done
+fi)
+$(if [ -n "${CHASSIS_ROWS:-}" ]; then
+    echo ""
+    echo "### HMC 底板与模组清单（Redfish Chassis）"
+    echo ""
+    echo "| 部件 | 类型 | 型号 | 部件号 | SN |"
+    echo "|------|------|------|--------|----|"
+    printf '%s
+' "$CHASSIS_ROWS"
+    echo ""
+    if [ -z "${HGX_BOARD_SN:-}" ]; then
+        echo "> ⚠️ 未取到模组底板序列号（Redfish 无 Zone 类型成员）——若该机为 HGX 整机，请核对 HMC 固件版本。"
+        echo ""
+    elif [ -n "${FRU_DEVICES:-}" ] && printf '%s
+' "$FRU_DEVICES" | grep -q 'GPU_MB_FRU.*可读=否'; then
+        echo "> 注：模组底板的 IPMI FRU（GPU_MB_FRU）内容为空，序列号取自 HMC 的 Redfish Chassis（ChassisType=Zone）。"
+        echo ""
+    fi
 fi)
 | 掉电/重启统计 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then _t=""; [ "${SEL_AC_LOST:-0}" -gt 0 ] 2>/dev/null && _t="${_t}AC 断电 ${SEL_AC_LOST} 次 ｜ "; [ "${SEL_PWR_OFF:-0}" -gt 0 ] 2>/dev/null && _t="${_t}关机 ${SEL_PWR_OFF} 次 ｜ "; [ "${SEL_WARM_RESET:-0}" -gt 0 ] 2>/dev/null && _t="${_t}重启 ${SEL_WARM_RESET} 次 ｜ "; [ "${SEL_HW_CHANGE:-0}" -gt 0 ] 2>/dev/null && _t="${_t}硬件变更记录 ${SEL_HW_CHANGE} 次 ｜ "; _t="${_t% ｜ }"; if [ -z "$_t" ]; then echo "无掉电/重启记录"; elif [ "${SEL_AC_LOST:-0}" -ge 3 ] 2>/dev/null; then echo "${_t}（AC 断电次数偏多，多为验收过程反复上下电，非硬件故障；建议交付记录中写明）"; else echo "$_t"; fi; else echo "N/A（SEL 不可用）"; fi) |
 $(if [ "${SEL_DATA_VALID:-0}" -eq 0 ] 2>/dev/null; then

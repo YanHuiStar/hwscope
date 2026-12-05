@@ -133,6 +133,11 @@ gen_hwinfo() {
         echo "| 整机 P/N | $(hw_v "${BMC_PRODUCT_PN}") |"
         echo "| 主板型号 | $(hw_v "${MB_BOARD_MODEL}") |"
         echo "| 主板 SN | $(hw_v "${MB_BOARD_SN_DISP}") |"
+        if [ -n "${HGX_BOARD_SN:-}" ]; then
+            echo "| GPU 模组底板 | $(hw_v "${HGX_BOARD_MODEL}") |"
+            echo "| 模组底板 SN | $(hw_v "${HGX_BOARD_SN}") |"
+            echo "| 模组底板 P/N | $(hw_v "${HGX_BOARD_PN}") |"
+        fi
         echo "| 主板 P/N | $(hw_v "${BMC_BOARD_PN}") |"
         echo "| 机箱类型 | $(hw_v "${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE}}") |"
         echo "| 机箱 SN | $(hw_v "${CHASSIS_SN}") |"
@@ -277,6 +282,9 @@ gen_hwinfo_csv() {
 
         _csv_row "整机" "机箱" "$(hw_v "${MB_MANUFACTURER}") $(hw_v "${MB_PRODUCT}")" "$(hw_v "${MB_SN}")" "BIOS $(hw_v "${BIOS_VERSION}")；整机P/N $(hw_v "${BMC_PRODUCT_PN}")；UUID $(hw_v "${SYSTEM_UUID}")"
         _csv_row "主板" "主板" "$(hw_v "${MB_BOARD_MODEL}")" "$(hw_v "${MB_BOARD_SN_DISP}")" "主板P/N $(hw_v "${BMC_BOARD_PN}")"
+        if [ -n "${HGX_BOARD_SN:-}" ]; then
+            _csv_row "模组底板" "HGX 底板" "$(hw_v "${HGX_BOARD_MODEL}")" "$(hw_v "${HGX_BOARD_SN}")" "部件号 $(hw_v "${HGX_BOARD_PN}")；来源 HMC Redfish Chassis"
+        fi
         _csv_row "机箱" "机箱" "$(hw_v "${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE}}")" "$(hw_v "${CHASSIS_SN}")" "机箱P/N $(hw_v "${BMC_CHASSIS_PN}")"
         _csv_row "BMC" "$(hw_v "${BMC_IP}")" "BMC 管理口" "$(hw_v "${BMC_MAC}")" ""
 

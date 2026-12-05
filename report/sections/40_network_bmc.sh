@@ -355,6 +355,28 @@ if [ -s "$_fru_full" ]; then
     FRU_TABLE=$(awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/fru_table.awk" "$_fru_full" 2>/dev/null)
 fi
 
+# ─── HMC / Redfish Chassis 清单（v1.67.0）─────────────────────────────────────
+#   HGX 平台（B200/B300）的**模组底板**不在主机 PCIe 上，且其 IPMI FRU（GPU_MB_FRU）
+#   在部分机器上是 256B 全 0 的空 EEPROM（实测 B300：Unknown FRU header version 0x00）。
+#   唯一持有该序列号的是 HMC 的 Redfish Chassis 树：底板 = ChassisType:Zone（HGX_Chassis_0），
+#   各 GPU 模组 / ConnectX / HMC 本体 = ChassisType:Component。
+#   日志：bmc/redfish_chassis.log，行格式 `Id|类型|型号|P/N|SN`（tools/redfish_chassis_list.sh）
+load_manifest "${BMC_DIR}" redfish_chassis "redfish_chassis.log"
+HGX_BOARD_SN=""; HGX_BOARD_PN=""; HGX_BOARD_MODEL=""; CHASSIS_ROWS=""
+if [ -f "${redfish_chassis}" ]; then
+    # 底板 = Zone 类型那条（同一台机若有多个 Zone，取型号里含 HGX/GPU 的那条）
+    _zone=$(grep -v '^#' "${redfish_chassis}" 2>/dev/null | awk -F'|' '$2 == "Zone" {print; exit}')
+    if [ -n "$_zone" ]; then
+        HGX_BOARD_SN=$(printf '%s' "$_zone"    | awk -F'|' '{print $5}')
+        HGX_BOARD_PN=$(printf '%s' "$_zone"    | awk -F'|' '{print $4}')
+        HGX_BOARD_MODEL=$(printf '%s' "$_zone" | awk -F'|' '{print $3}')
+        case "$HGX_BOARD_SN" in ""|"-"|"NA") HGX_BOARD_SN="" ;; esac
+    fi
+    # 表格行：Zone 在前，其余按 Id 排序；SN 为 "-"/"NA" 的部件仍列出（标注 —），便于核对在册部件
+    CHASSIS_ROWS=$(grep -v '^#' "${redfish_chassis}" 2>/dev/null \
+        | awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/chassis_table.awk")
+fi
+
 # v1.54.50：与主板型号同样规范化——FRU Product Name 亦可能带多余空格
 #   （实测 Supermicro 写成 "AS -4124GO-NART"），BMC 段因此与主板段显示不一致
 BMC_FW=$(extract "Firmware Revision" "${ipmi_mc}")

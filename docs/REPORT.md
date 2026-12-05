@@ -70,6 +70,19 @@ bash report/report.sh <采集目录> --hwinfo   # 只生成硬件信息清单
 CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、网卡逐口（含 MAC、PSID、固件、位置）、
 硬盘逐块、电源逐颗、风扇逐组。空值统一 `—`；零新采集，全部取自既有解析结果。
 
+## 1b-2. 模组底板 SN（v1.67.0，HGX 整机）
+
+HGX 整机（B200/B300）的**模组底板**（GPU baseboard）不在主机 PCIe 上，其 IPMI FRU `GPU_MB_FRU`
+在部分机器上是 256 字节全 0 的空 EEPROM（实测报 `Unknown FRU header version 0x00`，二进制无内容），
+主机侧拿不到序列号。序列号取自 **HMC 的 Redfish Chassis 树**（`bmc/redfish_chassis.log`）：
+底板以 `ChassisType:Zone` 出现（如 `HGX_Chassis_0`），GPU 模组 / ConnectX / HMC 本体为 `Component`。
+
+呈现：
+- 「硬件概览」新增三行：`GPU 模组底板`（型号）/ `模组底板 SN` / `模组底板 P/N`（取不到则不显示）；
+- 「FRU 部件清单」之后新增「HMC 底板与模组清单（Redfish Chassis）」表：底板排第一行，
+  其后只列 HMC 本体 + ConnectX 网卡 + GPU 模组（ERoT/SMA/FPGA 归固件表，全量仍在日志）；
+- `hwscope_hwinfo.{md,csv}` 同步给出模组底板三行（CSV 类别 = `模组底板`）。
+
 ## 1c. 深度固件段（`--gpu-fw`，v1.64.0）
 
 常规采集拿不到的三类版本，只有用 nvflash 直接读 ROM 才有：**NVSwitch 固件、PEX 交换机固件、GPU InfoROM/构建批次**。

@@ -250,6 +250,19 @@ bash tools/remote_run.sh -H root@<h1> --script ./diag.sh --pull-logs /tmp/diag
 
 v1.43.0 由 `remote_batch.sh` 改名；凭据同 `remote_collect.sh`（交互式密码，不使用 `sshpass`）。
 
+### `redfish_chassis_list.sh` — Redfish Chassis 清单（v1.67.0）
+
+```bash
+bash tools/redfish_chassis_list.sh <BMC_IP> <NETRC_FILE>
+```
+
+逐行输出 `Id|类型|型号|P/N|SN`。用途：**取 HGX 整机的「模组底板」序列号**——底板不在主机 PCIe 上，
+其 IPMI FRU（`GPU_MB_FRU`）在部分机器上是 256 字节全 0 的空 EEPROM（实测 B300 报
+`Unknown FRU header version 0x00`），唯一持有该 SN 的是 HMC 的 Redfish Chassis 树：
+底板 = `ChassisType:Zone`（如 `HGX_Chassis_0`），GPU 模组 / ConnectX / HMC 本体 = `Component`。
+模块 `12_bmc.sh` 采集该清单到 `bmc/redfish_chassis.log`，报告端渲染「HMC 底板与模组清单」表并给出
+「模组底板 SN」行。密码同样经 netrc 文件传入，命令行与 `ps` 中不出现。
+
 ### `redfish_fw_list.sh` — Redfish 固件版本收集（v1.54.22）
 
 ```bash
