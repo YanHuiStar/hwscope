@@ -430,6 +430,15 @@ fi)
     "chassis_type": "$(jesc "${BMC_CHASSIS_TYPE:-N/A}")",
     "chassis_pn": "$(jesc "${BMC_CHASSIS_PN:-N/A}")",
     "chassis_sn_fru": "$(jesc "${BMC_CHASSIS_SN:-N/A}")",
+    "hgx_board_model": "$(jesc "${HGX_BOARD_MODEL:-}")",
+    "hgx_board_pn": "$(jesc "${HGX_BOARD_PN:-}")",
+    "hgx_board_sn": "$(jesc "${HGX_BOARD_SN:-}")",
+    "hgx_board_sn_source": "$(jesc "${HGX_BOARD_SRC:-}")",
+    "hgx_board_sn_placeholder": ${HGX_BOARD_PLACEHOLDER:-0},
+    "hmc_card_model": "$(jesc "${HMC_CARD_MODEL:-}")",
+    "hmc_card_sn": "$(jesc "${HMC_CARD_SN:-}")",
+    "hmc_card_sn_source": "$(jesc "${HMC_CARD_SRC:-}")",
+    "chassis_detail_available": $([ "${CHASSIS_SELF_ONLY:-0}" = "1" ] && echo false || echo true),
     "fru_devices": [
 ${fru_devices_json}
     ],

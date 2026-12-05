@@ -10,10 +10,7 @@
 #   Board/Product 两段都有值 —— 取 Board 段（子板本体）更贴近实物。
 #   两者都保留不了时留空，由渲染端显示 —。
 
-function clean(v,   t) {
-    # v1.67.3：值里出现高位字节（>=0x80）即判无效并留空 —— 未编程 EEPROM 实测是 0xFF 填充，
-    #   原样写进报告会让 .md 含非法 UTF-8 字节（grep 直接判为 binary、HTML 也乱码）。
-    #   FRU 的 SN/部件号按 IPMI 规范是 ASCII，因此这里从严；awk 需 LC_ALL=C（调用处已设）。
+function clean(v,   t, i, first, same) {
     # 只判未编程填充（0xFF/0xFE）与 U+FFFD；合法 UTF-8 中文（0xC0~0xF4 首字节）照常保留
     if (index(v, "\377") > 0) return ""
     if (index(v, "\376") > 0) return ""
@@ -21,6 +18,15 @@ function clean(v,   t) {
     t = v
     gsub(/^[ \t]+|[ \t]+$/, "", t)
     gsub(/\r/, "", t)
+    # v1.67.6：**占位值**同样留空 —— 实测 Gigabyte B200 的 FRU01 三个字段全是
+    #   `01234567890123456789AB`（连号假值），原样进表会让客户以为序列号真是这串。
+    if (t ~ /^[0-9]+$/ && t ~ /^0+$/) return ""
+    if (t ~ /^0123456789/) return ""
+    if (length(t) >= 6) {
+        first = substr(t, 1, 1); same = 1
+        for (i = 2; i <= length(t); i++) if (substr(t, i, 1) != first) { same = 0; break }
+        if (same) return ""
+    }
     return t
 }
 

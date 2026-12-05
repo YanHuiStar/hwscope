@@ -70,18 +70,36 @@ bash report/report.sh <采集目录> --hwinfo   # 只生成硬件信息清单
 CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、网卡逐口（含 MAC、PSID、固件、位置）、
 硬盘逐块、电源逐颗、风扇逐组。空值统一 `—`；零新采集，全部取自既有解析结果。
 
-## 1b-2. 模组底板 SN（v1.67.0，HGX 整机）
+## 1b-2. 模组底板 SN / HMC 小卡 SN（v1.67.0，强化 v1.67.6）
 
-HGX 整机（B200/B300）的**模组底板**（GPU baseboard）不在主机 PCIe 上，其 IPMI FRU `GPU_MB_FRU`
-在部分机器上是 256 字节全 0 的空 EEPROM（实测报 `Unknown FRU header version 0x00`，二进制无内容），
-主机侧拿不到序列号。序列号取自 **HMC 的 Redfish Chassis 树**（`bmc/redfish_chassis.log`）：
-底板以 `ChassisType:Zone` 出现（如 `HGX_Chassis_0`），GPU 模组 / ConnectX / HMC 本体为 `Component`。
+HGX 整机（B200/B300）的**模组底板**不在主机 PCIe 上，其 IPMI FRU `GPU_MB_FRU` 在部分机器上是
+256 字节全 0 的空 EEPROM（实测报 `Unknown FRU header version 0x00`）。故底板与 HMC 小卡的序列号
+**两条来源都查、FRU 优先、Redfish 兜底**：
+
+| 目标 | 来源 A（优先） | 来源 B（兜底） |
+|------|---------------|---------------|
+| 模组底板 SN/P/N | IPMI FRU：`GB_FRU`（DGX A100 的叫法）/ `GPU_MB_FRU`（B200/B300）/ `HGX_Board*` | Redfish Chassis `ChassisType:Zone`（`HGX_Chassis_0`） |
+| HMC 小卡 SN | IPMI FRU `HMC_FRU`（ASUS 平台有） | Redfish Chassis `HGX_BMC_*`（实测 Gigabyte B200 的 FRU 只有 Builtin/FRU01 两段） |
+
+**占位值过滤（v1.67.6）**：全 0（`0000…`）、连号假值（`0123456789…`）、全同字符（≥6 位）、
+`Not Specified` / `To Be Filled …` / `Default string` 一律判「未填充」——
+实测 Gigabyte B200 的底板 SN 与 P/N 都是 25 个 0、其 FRU01 三个字段都是 `01234567890123456789AB`，
+原样渲染会让客户以为序列号真的长这样。占位值**不写进「硬件概览」**，在 Chassis 表里显示「未填充」
+并附注说明；`JSON` 里 `hgx_board_sn` 为空串、`hgx_board_sn_placeholder=true`。
 
 呈现：
-- 「硬件概览」新增三行：`GPU 模组底板`（型号）/ `模组底板 SN` / `模组底板 P/N`（取不到则不显示）；
-- 「FRU 部件清单」之后新增「HMC 底板与模组清单（Redfish Chassis）」表：底板排第一行，
-  其后只列 HMC 本体 + ConnectX 网卡 + GPU 模组（ERoT/SMA/FPGA 归固件表，全量仍在日志）；
-- `hwscope_hwinfo.{md,csv}` 同步给出模组底板三行（CSV 类别 = `模组底板`）。
+- 「硬件概览」：`GPU 模组底板`（型号）、`模组底板 SN`、`模组底板 P/N`（仅非占位时出现）、
+  **`HMC 小卡 SN`**（v1.67.6 新增，取自 FRU 或 Redfish）；
+- 「FRU 部件清单」之后的「HMC 底板与模组清单（Redfish Chassis）」表：底板(Zone) 排第一行，
+  其后 HMC 本体 + ConnectX + **GPU 模组** + **NVSwitch**；`ERoT/IRoT/PCIeRetimer/FPGA/*_SMA_*`
+  不进表（属固件/内部小卡，全量仍在日志）。**去重只对 GPU 生效**：ASUS B300 同时给
+  `HGX_GPU_0..7`(Component) 与 `HGX_GPU_SXM_1..8`(Module) 且 SN 相同 → 保留 Module 形态；
+  但 ConnectX/NVSwitch 的多个条目 BMC 填的是**同一个整卡 SN**，按 SN 去重会把 8 个端口并成 1 行，
+  故这两类不去重；
+- 无 Chassis 明细时（实测 DGX A100 的 BMC 只返回 `Self`）：不出该表，但报告明确写
+  「该 BMC 未提供 Chassis 明细」，并注明底板 SN 取自 IPMI FRU 哪个部件；
+- `hwscope_hwinfo.{md,csv}` 同步给出 `模组底板` 与 `HMC 小卡` 行（CSV 类别 = `模组底板` / `HMC`，
+  带来源字段）。
 
 ## 1c. 深度固件段（`--gpu-fw`，v1.64.0）
 

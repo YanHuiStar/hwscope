@@ -349,6 +349,18 @@ HwScope (Hardware Scope) — 服务器硬件一键巡检采集系统。逐件、
   **③ 配套修掉的真 bug**：`devbus` 原来用 `sub(/^[0-9a-f]+:/,"")` 无条件剥第一段，对 2 段式 BDF
   （`01:00.0`）会把 **bus 本身**删掉（只剩 `.0`）→ 上游能力表 `UPM` 与槽位表全部查不到，
   "上游端口天花板"逻辑（v1.51.8）对这类日志**完全没生效**。改按段数取：3 段取第 2 段、2 段取第 1 段。
+- **「厂商填了值」也不等于「值有意义」——占位 SN 必须过滤（v1.67.6 立规，客户展示事故）**：
+  **实测 Gigabyte B200**：Redfish 的模组底板（`HGX_Chassis_0`，ChassisType=Zone）SN 与 P/N 都是
+  **25 个 `0`**，IPMI FRU01 的 Board/Chassis/Product 三个 Serial 都是 `01234567890123456789AB`——
+  原样渲染进「硬件概览」后，客户看到的序列号就是一串 0。判据（三处实现同口径）：
+  全 0 / 连号 `0123456789…` / 全同一字符(≥6 位) / `Not Specified` / `To Be Filled …` / `Default string`
+  → 判「未填充」，**不写进客户向表格**，只在明细表里标「未填充」并附注。
+  **配套两条**：① 同一部件的多条 Redfish Chassis 记录不一定同 SN——实测 B300 的 8 个
+  `HGX_ConnectX_0..7`、B200 的 2 个 `HGX_NVSwitch_0/1` **BMC 填的是同一个整卡 SN**，
+  按 SN 去重会把多端口并成 1 行（丢数据），去重只能针对「同一模块被列两遍」的 GPU
+  （`HGX_GPU_0..7` 与 `HGX_GPU_SXM_1..8`）；② 底板/HMC 的序列号**两条来源都要查**：
+  ASUS 平台的 HMC 在 IPMI FRU（`HMC_FRU`），Gigabyte 平台只在 Redfish（`HGX_BMC_0`），
+  老平台（DGX A100）反过来——底板在 FRU（`GB_FRU`）、没有 Chassis 明细。
 - **「字段存在」不等于「内容有效」——FRU 未编程 EEPROM 会把乱码灌进报告（v1.67.3 立规，真事故）**：
   实测 B300 的 `GPU_MB_FRU`（ID 193）是**未编程 EEPROM**，`ipmitool fru` 把每个字节输出成 `0xFF`；
   报告端原判据「段内出现任意 `字段: 值` 行即算可读」→ 把 0xFF 填充当有效值渲染，`hwscope_report.md`

@@ -382,37 +382,16 @@ gen_md() {
 | 主板型号 | ${MB_BOARD_MODEL:-N/A} |
 | 主板 SN | ${MB_BOARD_SN_DISP:-N/A} |
 | 主板 P/N | ${BMC_BOARD_PN:-N/A} |
-$(if [ -n "${HGX_BOARD_SN:-}" ]; then
-    printf '| GPU 模组底板 | %s |
-' "${HGX_BOARD_MODEL:-N/A}"
-    printf '| 模组底板 SN | %s |
-' "${HGX_BOARD_SN}"
-    printf '| 模组底板 P/N | %s |
-' "${HGX_BOARD_PN:-N/A}"
-fi)
-| 机箱类型 | ${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-N/A}} |
-| 机箱 SN | ${CHASSIS_SN:-N/A}$(if [ -n "${BMC_CHASSIS_SN:-}" ] && [ "${BMC_CHASSIS_SN}" != "${CHASSIS_SN:-}" ]; then printf '（FRU: %s）' "${BMC_CHASSIS_SN}"; fi) |
-| 机箱 P/N | ${BMC_CHASSIS_PN:-N/A} |
-| UUID | ${SYSTEM_UUID:-N/A} |
-| 资产标签 | ${MB_ASSET_TAG:-N/A} |
-$(if [ -n "$FABRIC_SW" ] && [ "$GPU_COUNT" -eq 0 ]; then echo "| PCIe Fabric Switch | ${FABRIC_SW}（模组互联通道，NVIDIA HGX 或 AMD OAM 通用） |"; fi)
-
-### 固件与安全
-| 项 | 值 |
-|----|----|
-| BIOS 版本 | ${BIOS_VERSION:-N/A} |
-| BIOS 发布日期 | ${BIOS_RELEASE_DATE:-N/A} |
-| BIOS 厂商 | ${BIOS_VENDOR:-N/A}${BIOS_REVISION:+（Revision ${BIOS_REVISION}）} |
-| SMBIOS 版本 | ${SMBIOS_VERSION:-N/A} |
-| TPM | ${TPM_INFO:-平台未暴露} |
-$(if [ -n "$FABRIC_SW" ] && [ "$GPU_COUNT" -eq 0 ]; then echo "| PCIe Fabric Switch | ${FABRIC_SW}（模组互联通道，NVIDIA HGX 或 AMD OAM 通用） |"; fi)
-$(# v1.62.5：来源与缺失口径统一放表下注释——单元格里只留值（客户不该在主表里读采集实现细节）
-if [ -n "${BMC_PRODUCT_PN:-}" ] || [ -n "${BMC_BOARD_PN:-}" ] || [ "${BMC_PN_PLACEHOLDER:-0}" = "1" ]; then
-    if [ "${BMC_PN_PLACEHOLDER:-0}" = "1" ] && [ -z "${BMC_PRODUCT_PN:-}${BMC_BOARD_PN:-}" ]; then
-        echo "> 注：本机 BMC FRU 中的部件号为**占位值**（如全 0 / 123456789AB 之类，BIOS 未填），故显示 N/A；如需权威 P/N 请查厂商配置单或机器标签。"
-    else
-        echo "> 注：主板 P/N 与整机 P/N 取自 BMC FRU（Board / Product Part Number），可直接对照采购单。$(if [ -z "${BMC_PRODUCT_PN:-}" ]; then echo '本平台 FRU 未提供 Product Part Number，故整机 P/N 为 N/A（部分厂商不填该字段）。'; fi)"
+$(if [ -n "${HGX_BOARD_MODEL:-}" ] || [ -n "${HGX_BOARD_SN:-}" ]; then
+    printf '| GPU 模组底板 | %s |\n' "$(if [ -n "${HGX_BOARD_MODEL:-}" ]; then printf '%s' "$HGX_BOARD_MODEL"; else printf '%s' "N/A"; fi)"
+    if [ -n "${HGX_BOARD_SN:-}" ]; then
+        printf '| 模组底板 SN | %s |\n' "$HGX_BOARD_SN"
+        printf '| 模组底板 P/N | %s |\n' "${HGX_BOARD_PN:-N/A}"
     fi
+fi)
+$(if [ -n "${HMC_CARD_SN:-}" ]; then
+    printf '| HMC 小卡 SN | %s |\n' "$HMC_CARD_SN"
+fi)
     echo ""
 fi)
 ## PCIe 拓扑与链路
@@ -994,20 +973,22 @@ $(if [ -n "${CHASSIS_ROWS:-}" ]; then
     echo ""
     echo "| 部件 | 类型 | 型号 | 部件号 | SN |"
     echo "|------|------|------|--------|----|"
-    printf '%s
-' "$CHASSIS_ROWS"
+    printf '%s\n' "$CHASSIS_ROWS"
     echo ""
-    if [ -z "${HGX_BOARD_SN:-}" ]; then
-        echo "> ⚠️ 未取到模组底板序列号（Redfish 无 Zone 类型成员）——若该机为 HGX 整机，请核对 HMC 固件版本。"
-        echo ""
-    elif printf '%s\n' "${FRU_DEVICES:-}" | grep -q 'GPU_MB_FRU' && \
-         ! printf '%s\n' "${FRU_DEVICES:-}" | grep -q '|GPU_MB_FRU|可读$'; then
-        # v1.67.3：判据改为「FRU 清单里 GPU_MB_FRU 的状态不是可读」——
-        #   旧实现找 '可读=否' 字符串，但 fru_devices.awk 输出的是 `id|名称|状态`，
-        #   该条件永不成立（注记形同虚设）。实测该 FRU 常为未编程 EEPROM（内容无效）。
-        echo "> 注：模组底板的 IPMI FRU（GPU_MB_FRU）内容无效或为空，序列号取自 HMC 的 Redfish Chassis（ChassisType=Zone）。"
-        echo ""
-    fi
+fi)
+$(if [ "${HGX_BOARD_PLACEHOLDER:-0}" = "1" ] 2>/dev/null; then
+    echo "> ⚠️ 模组底板的 SN / 部件号由 BMC 报告为占位值（全 0），**属 BMC 未填充**，不是序列号为 0；"
+    echo "> 需向整机厂商索取该底板序列号，或用 HMC 管理界面导出。"
+    echo ""
+fi)
+$(if [ "${CHASSIS_SELF_ONLY:-0}" = "1" ] 2>/dev/null; then
+    echo "> 该 BMC 未提供 Chassis 明细（Redfish Chassis 集合仅返回 Self），因此无底板/模组逐件清单；"
+    echo "> 模组底板与 HMC 小卡的序列号取自主机侧 IPMI FRU（见上方「FRU 部件清单」）。"
+    echo ""
+fi)
+$(if [ -n "${HGX_BOARD_SRC:-}" ] && [ "${HGX_BOARD_SRC#"IPMI FRU"}" != "${HGX_BOARD_SRC}" ]; then
+    echo "> 模组底板序列号来源：${HGX_BOARD_SRC}。"
+    echo ""
 fi)
 | 掉电/重启统计 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then _t=""; [ "${SEL_AC_LOST:-0}" -gt 0 ] 2>/dev/null && _t="${_t}AC 断电 ${SEL_AC_LOST} 次 ｜ "; [ "${SEL_PWR_OFF:-0}" -gt 0 ] 2>/dev/null && _t="${_t}关机 ${SEL_PWR_OFF} 次 ｜ "; [ "${SEL_WARM_RESET:-0}" -gt 0 ] 2>/dev/null && _t="${_t}重启 ${SEL_WARM_RESET} 次 ｜ "; [ "${SEL_HW_CHANGE:-0}" -gt 0 ] 2>/dev/null && _t="${_t}硬件变更记录 ${SEL_HW_CHANGE} 次 ｜ "; _t="${_t% ｜ }"; if [ -z "$_t" ]; then echo "无掉电/重启记录"; elif [ "${SEL_AC_LOST:-0}" -ge 3 ] 2>/dev/null; then echo "${_t}（AC 断电次数偏多，多为验收过程反复上下电，非硬件故障；建议交付记录中写明）"; else echo "$_t"; fi; else echo "N/A（SEL 不可用）"; fi) |
 $(if [ "${SEL_DATA_VALID:-0}" -eq 0 ] 2>/dev/null; then

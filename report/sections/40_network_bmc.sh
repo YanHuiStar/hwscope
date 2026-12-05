@@ -375,24 +375,107 @@ fi
 # v1.67.3：清理清洗用临时文件（原始日志不动）
 [ -n "${_FRU_TMP:-}" ] && rm -f "$_FRU_TMP" 2>/dev/null
 
-# ─── HMC / Redfish Chassis 清单（v1.67.0）─────────────────────────────────────
-#   HGX 平台（B200/B300）的**模组底板**不在主机 PCIe 上，且其 IPMI FRU（GPU_MB_FRU）
-#   在部分机器上是 256B 全 0 的空 EEPROM（实测 B300：Unknown FRU header version 0x00）。
-#   唯一持有该序列号的是 HMC 的 Redfish Chassis 树：底板 = ChassisType:Zone（HGX_Chassis_0），
-#   各 GPU 模组 / ConnectX / HMC 本体 = ChassisType:Component。
+# ─── HGX 底板 / HMC 小卡序列号（Redfish Chassis + IPMI FRU 双来源，v1.67.0 / 强化 v1.67.6）───
+#   HGX 平台（B200/B300）的**模组底板**不在主机 PCIe 上：底板在 HMC 的 Redfish Chassis 树里
+#   以 ChassisType:Zone 出现（如 HGX_Chassis_0），HMC 小卡本体既可能是 IPMI FRU 的 HMC_FRU，
+#   也可能只在 Redfish 的 HGX_BMC_0 里（实测 Gigabyte B200 的 FRU 只有 Builtin/FRU01 两段）。
+#   老平台（DGX A100）BMC 不提供 Chassis 明细，底板的 SN 在 IPMI FRU 的 GB_FRU（=GPU Baseboard）。
+#   故：**FRU 优先、Redfish 兜底、两条都查**，并统一过滤占位值。
 #   日志：bmc/redfish_chassis.log，行格式 `Id|类型|型号|P/N|SN`（tools/redfish_chassis_list.sh）
+
+# 占位值判据（与 report/lib/chassis_table.awk、fru_table.awk 同口径）：
+#   空 / "-" / NA / N/A / Not Specified / To Be Filled… / Default string / 全 0 /
+#   连号占位（0123456789…）/ 全同一字符(>=6)
+#   返回 0 = 是占位值（不可当真实标识展示）
+_is_placeholder() {
+    local v="${1:-}" first same=1 i
+    v=$(printf '%s' "$v" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    [ -z "$v" ] && return 0
+    case "$v" in
+        -|NA|N/A|na|Na|None|none|"Not Specified"|"Not Available"|"Default string"|"System Serial Number"|"To Be Filled By O.E.M."|"To be filled by O.E.M.") return 0 ;;
+    esac
+    printf '%s' "$v" | grep -qE '^0+$' && return 0
+    printf '%s' "$v" | grep -qE '^0123456789' && return 0
+    if [ "${#v}" -ge 6 ]; then
+        first="${v:0:1}"
+        for ((i = 1; i < ${#v}; i++)); do
+            [ "${v:i:1}" != "$first" ] && { same=0; break; }
+        done
+        [ "$same" -eq 1 ] && return 0
+    fi
+    return 1
+}
+
 load_manifest "${BMC_DIR}" redfish_chassis "redfish_chassis.log"
-HGX_BOARD_SN=""; HGX_BOARD_PN=""; HGX_BOARD_MODEL=""; CHASSIS_ROWS=""
+HGX_BOARD_SN=""; HGX_BOARD_PN=""; HGX_BOARD_MODEL=""; HGX_BOARD_SRC=""
+HGX_BOARD_PLACEHOLDER=0; CHASSIS_ROWS=""; CHASSIS_SELF_ONLY=0
+HMC_CARD_SN=""; HMC_CARD_MODEL=""; HMC_CARD_SRC=""
+
+# ① IPMI FRU 侧：GB_FRU / GPU_MB_FRU / HGX_Board…（GPU 底板）+ HMC_FRU
+if [ -n "${FRU_TABLE:-}" ]; then
+    while IFS='|' read -r _fid _fname _fprod _fpn _fsn; do
+        [ -z "${_fname:-}" ] && continue
+        # 底板：DGX A100 叫 GB_FRU，B200/B300 叫 GPU_MB_FRU，其它平台可能用 HGX_Board/Baseboard
+        if [ -z "$HGX_BOARD_SN" ]; then
+            case "$_fname" in
+                GB_FRU|GPU_MB_FRU|HGX_Board*|*GPU*Baseboard*|*GPU_MB*)
+                    _is_placeholder "$_fsn" || {
+                        HGX_BOARD_SN="$_fsn"
+                        HGX_BOARD_PN="${_fpn:-}"
+                        [ -n "${_fprod:-}" ] && HGX_BOARD_MODEL="$_fprod"
+                        HGX_BOARD_SRC="IPMI FRU ${_fname}"
+                    } ;;
+            esac
+        fi
+        # HMC 小卡
+        if [ -z "$HMC_CARD_SN" ]; then
+            case "$_fname" in
+                HMC_FRU|*HMC*)
+                    _is_placeholder "$_fsn" || {
+                        HMC_CARD_SN="$_fsn"
+                        HMC_CARD_MODEL="${_fprod:-}"
+                        HMC_CARD_SRC="IPMI FRU ${_fname}"
+                    } ;;
+            esac
+        fi
+    done < <(printf '%s\n' "$FRU_TABLE")
+fi
+
+# ② Redfish Chassis 侧：底板(Zone) + HMC 本体(HGX_BMC_*) + 明细表
 if [ -f "${redfish_chassis}" ]; then
-    # 底板 = Zone 类型那条（同一台机若有多个 Zone，取型号里含 HGX/GPU 的那条）
+    # 只有一条 Self 行 = 该 BMC 不提供 Chassis 明细（实测 DGX A100 的 BMC 如此）
+    _ch_n=$(grep -vc '^#' "${redfish_chassis}" 2>/dev/null || true)
+    [ "${_ch_n:-0}" -le 1 ] 2>/dev/null && CHASSIS_SELF_ONLY=1
+
     _zone=$(grep -v '^#' "${redfish_chassis}" 2>/dev/null | awk -F'|' '$2 == "Zone" {print; exit}')
     if [ -n "$_zone" ]; then
-        HGX_BOARD_SN=$(printf '%s' "$_zone"    | awk -F'|' '{print $5}')
-        HGX_BOARD_PN=$(printf '%s' "$_zone"    | awk -F'|' '{print $4}')
-        HGX_BOARD_MODEL=$(printf '%s' "$_zone" | awk -F'|' '{print $3}')
-        case "$HGX_BOARD_SN" in ""|"-"|"NA") HGX_BOARD_SN="" ;; esac
+        local_zone_sn=$(printf '%s' "$_zone"    | awk -F'|' '{print $5}')
+        local_zone_pn=$(printf '%s' "$_zone"    | awk -F'|' '{print $4}')
+        local_zone_md=$(printf '%s' "$_zone"    | awk -F'|' '{print $3}')
+        [ -z "$HGX_BOARD_MODEL" ] && [ -n "$local_zone_md" ] && HGX_BOARD_MODEL="$local_zone_md"
+        if [ -z "$HGX_BOARD_SN" ]; then
+            if _is_placeholder "$local_zone_sn"; then
+                HGX_BOARD_PLACEHOLDER=1          # BMC 给了 Zone，但 SN/P/N 是占位值（实测 B200 全 0）
+                [ -z "$HGX_BOARD_PN" ] && ! _is_placeholder "$local_zone_pn" && HGX_BOARD_PN="$local_zone_pn"
+            else
+                HGX_BOARD_SN="$local_zone_sn"
+                HGX_BOARD_PN="$local_zone_pn"
+                HGX_BOARD_SRC="Redfish Chassis (Zone)"
+            fi
+        fi
     fi
-    # 表格行：Zone 在前，其余按 Id 排序；SN 为 "-"/"NA" 的部件仍列出（标注 —），便于核对在册部件
+
+    if [ -z "$HMC_CARD_SN" ]; then
+        _hmc=$(grep -v '^#' "${redfish_chassis}" 2>/dev/null | awk -F'|' '$1 ~ /^HGX_BMC_[0-9]+$/ {print; exit}')
+        if [ -n "$_hmc" ]; then
+            _hmc_sn=$(printf '%s' "$_hmc" | awk -F'|' '{print $5}')
+            _hmc_md=$(printf '%s' "$_hmc" | awk -F'|' '{print $3}')
+            if ! _is_placeholder "$_hmc_sn"; then
+                HMC_CARD_SN="$_hmc_sn"; HMC_CARD_MODEL="$_hmc_md"; HMC_CARD_SRC="Redfish Chassis (HGX_BMC)"
+            fi
+        fi
+    fi
+
     CHASSIS_ROWS=$(grep -v '^#' "${redfish_chassis}" 2>/dev/null \
         | awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/chassis_table.awk")
 fi

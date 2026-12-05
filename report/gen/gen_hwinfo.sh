@@ -133,10 +133,17 @@ gen_hwinfo() {
         echo "| 整机 P/N | $(hw_v "${BMC_PRODUCT_PN}") |"
         echo "| 主板型号 | $(hw_v "${MB_BOARD_MODEL}") |"
         echo "| 主板 SN | $(hw_v "${MB_BOARD_SN_DISP}") |"
-        if [ -n "${HGX_BOARD_SN:-}" ]; then
+        if [ -n "${HGX_BOARD_MODEL:-}" ] || [ -n "${HGX_BOARD_SN:-}" ]; then
             echo "| GPU 模组底板 | $(hw_v "${HGX_BOARD_MODEL}") |"
+        fi
+        # v1.67.6：SN 只在**非占位**时给出（BMC 未填充时宁可缺行，也不写一串 0）
+        if [ -n "${HGX_BOARD_SN:-}" ]; then
             echo "| 模组底板 SN | $(hw_v "${HGX_BOARD_SN}") |"
             echo "| 模组底板 P/N | $(hw_v "${HGX_BOARD_PN}") |"
+        fi
+        if [ -n "${HMC_CARD_SN:-}" ]; then
+            echo "| HMC 小卡 SN | $(hw_v "${HMC_CARD_SN}") |"
+            [ -n "${HMC_CARD_MODEL:-}" ] && echo "| HMC 小卡型号 | $(hw_v "${HMC_CARD_MODEL}") |"
         fi
         echo "| 主板 P/N | $(hw_v "${BMC_BOARD_PN}") |"
         echo "| 机箱类型 | $(hw_v "${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE}}") |"
@@ -283,7 +290,10 @@ gen_hwinfo_csv() {
         _csv_row "整机" "机箱" "$(hw_v "${MB_MANUFACTURER}") $(hw_v "${MB_PRODUCT}")" "$(hw_v "${MB_SN}")" "BIOS $(hw_v "${BIOS_VERSION}")；整机P/N $(hw_v "${BMC_PRODUCT_PN}")；UUID $(hw_v "${SYSTEM_UUID}")"
         _csv_row "主板" "主板" "$(hw_v "${MB_BOARD_MODEL}")" "$(hw_v "${MB_BOARD_SN_DISP}")" "主板P/N $(hw_v "${BMC_BOARD_PN}")"
         if [ -n "${HGX_BOARD_SN:-}" ]; then
-            _csv_row "模组底板" "HGX 底板" "$(hw_v "${HGX_BOARD_MODEL}")" "$(hw_v "${HGX_BOARD_SN}")" "部件号 $(hw_v "${HGX_BOARD_PN}")；来源 HMC Redfish Chassis"
+            _csv_row "模组底板" "HGX 底板" "$(hw_v "${HGX_BOARD_MODEL}")" "$(hw_v "${HGX_BOARD_SN}")" "部件号 $(hw_v "${HGX_BOARD_PN}")；来源 $(hw_v "${HGX_BOARD_SRC}")"
+        fi
+        if [ -n "${HMC_CARD_SN:-}" ]; then
+            _csv_row "HMC" "HMC 小卡" "$(hw_v "${HMC_CARD_MODEL}")" "$(hw_v "${HMC_CARD_SN}")" "来源 $(hw_v "${HMC_CARD_SRC}")"
         fi
         _csv_row "机箱" "机箱" "$(hw_v "${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE}}")" "$(hw_v "${CHASSIS_SN}")" "机箱P/N $(hw_v "${BMC_CHASSIS_PN}")"
         _csv_row "BMC" "$(hw_v "${BMC_IP}")" "BMC 管理口" "$(hw_v "${BMC_MAC}")" ""
