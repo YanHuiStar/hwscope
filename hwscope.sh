@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.65.2 (2026-10)
+# Version : 1.65.3 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.65.2"
+HWSCOPE_VERSION="v1.65.3"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -656,6 +656,10 @@ export PLATFORM          # v1.54.45：模块子进程按平台形态生成 GPU �
 export BMC_IP BMC_USER BMC_PASS BMC_INTERFACE HGX_BMC_IP HGX_BMC_USER HGX_BMC_PASS
 # timeout 兜底：精简容器可能无 timeout（coreutils）——缺失时直接执行（无超时保护，但模块不会因命令缺失而静默失败）
 TIMEOUT_PREFIX="timeout ${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}}"
+# v1.65.3：深度固件模块（17_gpufw）逐设备读 EEPROM（每颗 10–30s，HGX 可到 16 个设备），
+#   600s 默认时限可能不够 → 单独给 3 倍（下限 900s）。模块内部已各自 timeout，这里只兜总时长。
+GPUFW_TIMEOUT=$(( ${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}} * 3 ))
+[ "${GPUFW_TIMEOUT}" -lt 900 ] && GPUFW_TIMEOUT=900
 check_cmd timeout || TIMEOUT_PREFIX=""
 
 if [ "$PARALLEL" -eq 1 ]; then
@@ -698,14 +702,16 @@ if [ "$PARALLEL" -eq 1 ]; then
                 # 模块级超时保护：默认 300s/模块，防止命令卡死导致主脚本永久等待。
                 # 原实现同进程调用（WARN 计数正确）；此处模块脚本独立执行（自 source common.sh），
                 # 计数经 module_end 写入 ${id}/.warn_count 文件，主脚本读文件。
-                $TIMEOUT_PREFIX bash "${MODULE_SCRIPT}" "$OUTPUT_BASE" 2>&1
+                # v1.65.3：gpufw 逐设备读 ROM（每颗 10–30s），600s 不够 → 用 GPUFW_TIMEOUT
+                if [ "$id" = "gpufw" ]; then _tp="timeout ${GPUFW_TIMEOUT}"; else _tp="$TIMEOUT_PREFIX"; fi
+                $_tp bash "${MODULE_SCRIPT}" "$OUTPUT_BASE" 2>&1
                 mod_rc=$?
                 echo "$(( $(date +%s) - start_ts ))" > "${OUTPUT_BASE}/.${id}_time"
                 warn=$(cat "${OUTPUT_BASE}/${id}/.warn_count" 2>/dev/null || echo 0)
                 # 超时(124)/信号中断(128+)时 module_end 不执行、WARN 不落盘 → 补记，避免超时模块误显示 0 WARN/OK
                 if [ "$mod_rc" -eq 124 ] 2>/dev/null || [ "$mod_rc" -gt 128 ] 2>/dev/null; then
                     warn=$((warn + 1))
-                    echo "[WARN] 模块超时/中断（exit=${mod_rc}，时限 ${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}}s）——采集可能不完整，请检查对应模块日志" >> "${OUTPUT_BASE}/.${id}_log" 2>/dev/null
+                    echo "[WARN] 模块超时/中断（exit=${mod_rc}，时限 $([ "$id" = "gpufw" ] && echo "${GPUFW_TIMEOUT}s" || echo "${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}}s")）——采集可能不完整，请检查对应模块日志" >> "${OUTPUT_BASE}/.${id}_log" 2>/dev/null
                 fi
                 echo "$warn" > "${OUTPUT_BASE}/.${id}_warn"
                 rm -f "${OUTPUT_BASE}/${id}/.warn_count"   # 不计入模块文件数
@@ -827,13 +833,14 @@ else
             reset_warn_count
             export OUTPUT_DIR="${OUTPUT_BASE}/${id}"
             export MODULE_ID="$id"        # v1.54.45：供 module_skip 落 SKIP 标记
-            $TIMEOUT_PREFIX bash "${MODULE_SCRIPT}" "$OUTPUT_BASE" 2>&1
+            if [ "$id" = "gpufw" ]; then _tp="timeout ${GPUFW_TIMEOUT}"; else _tp="$TIMEOUT_PREFIX"; fi
+            $_tp bash "${MODULE_SCRIPT}" "$OUTPUT_BASE" 2>&1
             mod_rc=$?
             warn_count=$(cat "${OUTPUT_BASE}/${id}/.warn_count" 2>/dev/null || echo 0)
             # 超时/信号中断补记（并行分支同逻辑）
             if [ "$mod_rc" -eq 124 ] 2>/dev/null || [ "$mod_rc" -gt 128 ] 2>/dev/null; then
                 warn_count=$((warn_count + 1))
-                echo -e "${YELLOW}[WARN] 模块超时/中断（exit=${mod_rc}，时限 ${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}}s）——采集可能不完整${NC}"
+                echo -e "${YELLOW}[WARN] 模块超时/中断（exit=${mod_rc}，时限 $([ "$id" = "gpufw" ] && echo "${GPUFW_TIMEOUT}s" || echo "${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}}s")）——采集可能不完整${NC}"
             fi
             rm -f "${OUTPUT_BASE}/${id}/.warn_count"
             end_ts=$(date +%s); elapsed=$((end_ts - start_ts))

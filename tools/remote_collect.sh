@@ -191,7 +191,10 @@ fi
 # ─── 2. 推送项目（排除 output/logs/.git；conf 含 BMC 凭据会随包到远端，执行后即清理） ───
 echo -e "\033[0;33m[INFO] 推送项目到远端 ${REMOTE_DIR} ...\033[0m"
 # --warning=no-timestamp：运维机时钟偏差时文件 mtime 未来会刷屏（无害警告，与回拉一致静默；v1.48.10）
-tar czf - --warning=no-timestamp --exclude=output --exclude=logs --exclude=.git --exclude='*.tmp' -C "${SCRIPT_DIR}" . \
+# v1.65.3：排除 tools/bin —— 那里是本地 nvflash 缓存（NVIDIA 专有二进制，~55MB/多版本）。
+#   既拖慢推送，也不该把专有二进制传到目标机；远端自带 FLD 包副本即可（模块会自动探测）。
+tar czf - --warning=no-timestamp --exclude=output --exclude=logs --exclude=.git --exclude='*.tmp' \
+    --exclude=tools/bin -C "${SCRIPT_DIR}" . \
     | ssh $SSH_OPTS "$HOST" "mkdir -p ${REMOTE_DIR} && tar xzf - -C ${REMOTE_DIR} 2>/dev/null" \
     || { echo -e "\033[0;31m[ERROR] 项目推送失败\033[0m"; exit 1; }
 
