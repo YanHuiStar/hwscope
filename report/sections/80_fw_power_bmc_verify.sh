@@ -220,9 +220,23 @@ if [ "${_gpufw_data_n:-0}" -gt 0 ] 2>/dev/null; then
     # v1.65.8：把 InfoROM 的差异**并入既有「GPU VBIOS 版本一致」项**展示，
     #   不再单独加一项（原来会与 VBIOS 项重复告警，判定里同一件事算两次）。
     GPUFW_INF_N=${_g_inf_n:-0}
+    # v1.66.12：**无 PCI NVSwitch 的平台（B200/B300 集成式）改从 HMC/Redfish 取 NVSwitch 固件**。
+    #   实测 B300：主机侧 lspci/ nvflash 都看不到 switch，但 HMC 的 FirmwareInventory 有
+    #   HGX_FW_NVSwitch_0/1 与 HGX_FW_ERoT_NVSwitch_0/1 —— 这是该平台唯一途径。
+    if [ -z "${GPUFW_NS_ROWS:-}" ] && [ -f "${BMC_DIR}/redfish_fw_versions.log" ]; then
+        NVS_REDFISH_ROWS=$(grep -a -E '^HGX_FW_(ERoT_)?NVSwitch_[0-9]+=' "${BMC_DIR}/redfish_fw_versions.log" 2>/dev/null \
+            | sed 's/^HGX_FW_//' | awk -F= '{printf "| %s | %s |\n", $1, $2}')
+        NVS_REDFISH_N=$(printf '%s\n' "${NVS_REDFISH_ROWS:-}" | grep -c . 2>/dev/null)
+        [ "${NVS_REDFISH_N:-0}" -gt 0 ] 2>/dev/null && GPUFW_ACTIVE=1
+    fi
     GPUFW_INF_LIST="${_g_inf_list:-}"
-    _ns_n=$(grep -v '^index,' "${gpufw_nvswitch:-/nonexistent}" 2>/dev/null | awk -F, 'NF>=3 {print $3}' | sort -u | grep -c .)
     _ns_list=$(grep -v '^index,' "${gpufw_nvswitch:-/nonexistent}" 2>/dev/null | awk -F, 'NF>=3 {c[$3]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
+    # v1.66.12：无 PCI NVSwitch 的平台（B200/B300 集成式）——NVSwitch 固件来自 HMC/Redfish，
+    #   此时 CSV 里没有 switch 记录，判定文案改用 Redfish 版本（否则显示「NVSwitch 固件 —」）。
+    if [ "${_ns_n:-0}" -eq 0 ] 2>/dev/null && [ -n "${NVS_REDFISH_ROWS:-}" ]; then
+        _ns_list=$(printf '%s\n' "$NVS_REDFISH_ROWS" | awk -F'|' '{v=$3; gsub(/ /,"",v); if (v!="") c[v]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
+        _ns_n=$(printf '%s\n' "$NVS_REDFISH_ROWS" | awk -F'|' '{v=$3; gsub(/ /,"",v); if (v!="") c[v]++} END {print length(c)}')
+    fi
 
     if [ "${_g_rom_n:-0}" -eq 0 ] 2>/dev/null; then
         GPUFW_VERDICT="INFO"

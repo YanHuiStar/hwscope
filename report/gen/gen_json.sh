@@ -209,6 +209,16 @@ _gpufw_json_records() {
 _gpufw_gpu_json=$(_gpufw_json_records "${_gpufw_dir}/nvflash_devices.csv" dev GPU | sed '$ s/,$//')
 _gpufw_ns_json=$(_gpufw_json_records "${_gpufw_dir}/nvswitch_fw.csv" nvswitch | sed '$ s/,$//')
 _gpufw_pex_json=$(_gpufw_json_records "${_gpufw_dir}/pex_fw.csv" pex | sed '$ s/,$//')
+# HMC/Redfish 的 NVSwitch 固件（无 PCI NVSwitch 的平台）：id|version → JSON，尾逗号法同上
+_gpufw_ns_redfish_json() {
+    local f="${OUT}/bmc/redfish_fw_versions.log" first=1 id ver
+    [ -f "$f" ] || return 0
+    grep -a -E '^HGX_FW_(ERoT_)?NVSwitch_[0-9]+=' "$f" 2>/dev/null | while IFS='=' read -r id ver; do
+        [ "$first" -eq 1 ] || printf ',\n'
+        first=0
+        printf '    {"id": "%s", "version": "%s"}' "${id#HGX_FW_}" "$ver"
+    done
+}
 
 
     cat > "$f" << EOF
@@ -521,6 +531,9 @@ ${_gpufw_gpu_json}
     ],
     "nvswitch": [
 ${_gpufw_ns_json}
+    ],
+    "nvswitch_redfish": [
+$(_gpufw_ns_redfish_json)
     ],
     "pex": [
 ${_gpufw_pex_json}

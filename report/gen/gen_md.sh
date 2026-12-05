@@ -1198,6 +1198,16 @@ $(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
         echo "|---|-----|---------|---------|----------|"
         printf '%s' "$GPUFW_NS_ROWS"
         echo ""
+    elif [ -n "${NVS_REDFISH_ROWS:-}" ]; then
+        # v1.66.12：集成式平台（B200/B300）主机侧无 NVSwitch PCI 设备，固件从 HMC Redfish 取
+        echo "### NVSwitch 固件（HMC / Redfish）"
+        echo ""
+        echo "| 组件 | 固件版本 |"
+        echo "|------|---------|"
+        printf '%s' "$NVS_REDFISH_ROWS"
+        echo ""
+        echo "> 本机主机侧无独立 NVSwitch PCI 设备（集成式平台），版本取自 HMC 的固件清单（Redfish FirmwareInventory）。"
+        echo ""
     fi
     if [ -n "${GPUFW_PEX_ROWS:-}" ]; then
         echo "### PEX 交换机固件"
