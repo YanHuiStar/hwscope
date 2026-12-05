@@ -515,40 +515,26 @@ if [ -f "${dmidecode_memory_full}" ]; then
         }
     ' "${dmidecode_memory_full}" 2>/dev/null)
 fi
-# v1.62.39：内存厂商（配置单要显示，实测客户会问"这 32 条是谁家的"）
-#   取已插 DIMM 的 Manufacturer，按出现次数聚合为「Samsung×32」/「Samsung×16 / SK hynix×16」。
-MEM_VENDORS=""
-if [ -n "${MEM_DIMMS:-}" ]; then
-    MEM_VENDORS=$(printf '%s\n' "$MEM_DIMMS" | awk -F'|' '
-        $2 != "EMPTY_SLOT" && $3 != "" && $3 != "—" && $3 != "N/A" { c[$3]++ }
-        END {
-            n = 0
-            for (k in c) { printf "%s%s×%d", (n++ ? " / " : ""), k, c[k] }
-        }')
-fi
 
 # v1.62.39：内存厂商（配置单要显示，实测客户会问"这 32 条是谁家的"）
 #   取已插 DIMM 的 Manufacturer，按出现次数聚合为「Samsung×32」/「Samsung×16 / SK hynix×16」。
+# v1.62.42：内存厂商——**只取厂名、不拼数量**（数量在「条」列已有，拼成「SK Hynix×32」是重复）；
+#   同时过滤 DMIDECODE 脏值：实测有机器厂商字段填的是一串 JEDEC 十六进制码而不是厂名，
+#   原样渲染等于把编码当品牌名给客户看；多个厂牌时用「 / 」并列。
 MEM_VENDORS=""
 if [ -n "${MEM_DIMMS:-}" ]; then
     MEM_VENDORS=$(printf '%s\n' "$MEM_DIMMS" | awk -F'|' '
-        $2 != "EMPTY_SLOT" && $3 != "" && $3 != "—" && $3 != "N/A" { c[$3]++ }
-        END {
-            n = 0
-            for (k in c) { printf "%s%s×%d", (n++ ? " / " : ""), k, c[k] }
-        }')
-fi
-
-# v1.62.39：内存厂商（配置单要显示，实测客户会问"这 32 条是谁家的"）
-#   取已插 DIMM 的 Manufacturer，按出现次数聚合为「Samsung×32」/「Samsung×16 / SK hynix×16」。
-MEM_VENDORS=""
-if [ -n "${MEM_DIMMS:-}" ]; then
-    MEM_VENDORS=$(printf '%s\n' "$MEM_DIMMS" | awk -F'|' '
-        $2 != "EMPTY_SLOT" && $3 != "" && $3 != "—" && $3 != "N/A" { c[$3]++ }
-        END {
-            n = 0
-            for (k in c) { printf "%s%s×%d", (n++ ? " / " : ""), k, c[k] }
-        }')
+        {
+            if ($2 == "EMPTY_SLOT" || $3 == "" || $3 == "—" || $3 == "N/A") next
+            v = $3; gsub(/^[ \t]+|[ \t]+$/, "", v)
+            u = toupper(v)
+            if (u ~ /^[0-9A-F]{6,}$/) next
+            if (v !~ /[A-Za-z]{2,}/) next
+            gsub(/[ \t]*Technology[ \t]*$/, "", v)
+            gsub(/[ \t]+$/, "", v)
+            if (v != "") c[v]++
+        }
+        END { n = 0; for (k in c) printf "%s%s", (n++ ? " / " : ""), k }')
 fi
 
 # 部件号 → 芯片位宽推断（v1.45.13：x4/x8；未知=空——报告整列全空时动态隐藏该列）
