@@ -14,11 +14,14 @@
 #EN:   hwscope_report.md      master report (human-readable)
 #EN:   hwscope_report.txt     plain-text version
 #EN:   hwscope_report.html    styled HTML with a side navigation bar
+#EN:   hwscope_hwinfo.{md,html,csv}  hardware info sheet (copy-friendly: model + qty, no caveats,
+#EN:                          plus per-part serials; CSV = whole-machine SN table, Excel-ready)
 #EN:
 #EN: Options:
 #EN:   --acceptance           acceptance sheet hwscope_acceptance.{md,html}
 #EN:                          ** separate branch ** — after a parser/render change run the
 #EN:                          script twice (plain, then with this flag) or the sheet stays stale
+#EN:   --hwinfo               only the hardware info sheet hwscope_hwinfo.{md,html,csv}
 #EN:   --json | --md | --txt  write a single format only (--md also regenerates the .html)
 #EN:   --both                 legacy alias: json + md (+ html)
 #EN:   --baseline <dir>       diff against a previous collection (scalars / SN sets / firmware)
@@ -41,11 +44,14 @@
 #   hwscope_report.md      主报告（给人看）
 #   hwscope_report.txt     纯文本版
 #   hwscope_report.html    带侧边目录的样式化 HTML
+#   hwscope_hwinfo.{md,html,csv}  硬件信息清单（面向复制：型号+数量不带括号解释，另附逐件 SN；
+#                          CSV = 全机 SN 总表，Excel 直接打开）
 #
 # 选项:
 #   --acceptance           验收清单 hwscope_acceptance.{md,html}
 #                          **独立分支**——改动解析/渲染后必须调用两次（先不带、再带该参数），
 #                          否则验收清单仍是上一次的内容
+#   --hwinfo               只生成硬件信息清单 hwscope_hwinfo.{md,html,csv}
 #   --json | --md | --txt  只生成单一格式（--md 会一并刷新 .html）
 #   --both                 兼容旧写法：json + md（含 html）
 #   --baseline <目录>      与上一次采集对比（标量 / SN 集合 / 固件版本变化）

@@ -177,8 +177,9 @@ sudo bash hwscope.sh --bmc-ip <BMC-IP> --hgx-bmc-ip <HGX-BMC-IP>   # HGX 双 BMC
 > 报告体系为独立的 `report/` 模块（v1.35.0）。主入口 `report/report.sh`（v1.35.3 起移除 `tools/` 兼容入口，统一新路径）。
 
 ```bash
-bash report/report.sh <采集目录>                          # json/md/txt/html 四件套
+bash report/report.sh <采集目录>                          # json/md/txt/html 四件套 + 硬件信息清单三件
 bash report/report.sh <采集目录> --acceptance             # 验收清单 md/html
+bash report/report.sh <采集目录> --hwinfo                 # 只生成硬件信息清单 md/html/csv（v1.63.0）
 bash report/report.sh <采集目录> --baseline <历史目录>     # 时序差异对比
 bash report/report.sh <采集目录> --test-dir <压测目录>     # 关联压测归档
 bash report/report.sh <采集目录> --fld-dir <FLD日志目录>    # 关联 DGX FLD 诊断日志（logs-<TS>/，生成「FLD 诊断参考」段，v1.37.0）
@@ -187,6 +188,8 @@ bash report/report.sh <采集目录> --json                   # 仅生成 json�
 ```
 
 报告**只读日志、不重新采集**，可反复生成；日志缺失的字段显示 N/A。四件套与验收清单为两个独立分支：`--acceptance` 只生成 `hwscope_acceptance.{md,html}`，需要更新 `hwscope_report.{json,md,txt,html}` 时另行调用一次（v1.48.91）。
+
+**硬件信息清单（v1.63.0）**：`hwscope_hwinfo.{md,html,csv}`，面向复制——硬件预览只写「型号 + 数量」不带括号解释（与验收清单「硬件概览」刻意区分），另附逐类配件 SN 清单（CPU/内存/GPU/网卡/硬盘/电源）；CSV 为全机 SN 总表（UTF-8 BOM + CRLF，Excel 双击不乱码）。默认随报告生成，也可用 `--hwinfo` 单独生成。
 
 验收清单的判定项最多 17 项（按平台能力裁剪，无数据项不渲染），平台固有 N/A 折叠到表尾汇总且不计入「数据不足」；GPU XID 错误历史、CPU MCE、RAID 缓存电池等 6 项仅在检出时追加，不改变默认项数。
 
