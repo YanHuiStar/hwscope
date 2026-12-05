@@ -177,6 +177,40 @@ gen_json() {
     #   ② "sel_critical"：改用**未解除**的 Critical 数（SEL_CRIT_UNRESOLVED）。原值 SEL_CRIT 是
     #      `grep -ciE "critical|fatal"` 的行数，把 Deasserted（已自愈）行也算进去（v1.48.86 已判该
     #      口径错误，验收端改了、JSON 端漏改）→ 消费方读到虚高的故障数。原口径留在 sel_critical_any。
+# ─── v1.66.7：深度固件（nvflash）写进 JSON ───────────────────────────────
+#   报告正文有「深度固件（nvflash）」段，但 JSON 之前没有 —— 机器消费侧拿不到这三类版本。
+#   数据来源：gpufw/nvflash_devices.csv、nvswitch_fw.csv、pex_fw.csv（旧采集在 firmware/ 下）。
+#   实现要点：**每条记录自带尾逗号，最后一行再用 sed 去掉** —— 这样不会出现"过滤掉某行留下孤立逗号"的坑。
+_gpufw_dir="${OUT}/gpufw"
+[ -f "${_gpufw_dir}/nvflash_devices.csv" ] || _gpufw_dir="${OUT}/firmware"
+_gpufw_json_records() {
+    # 用法: _gpufw_json_records <csv> <dev|nvswitch|pex> [type 过滤]
+    local file="$1" kind="$2" only="$3" line
+    [ -f "$file" ] || return 0
+    while IFS= read -r line; do
+        case "$line" in ''|idx,*|index,*|\#*) continue ;; esac
+        local IFS=','
+        set -- $line
+        [ -n "$only" ] && [ "$2" != "$only" ] && continue
+        # CSV 字段可能带引号（如 cec 列存的是 "Not Present"）——去壳并转义，否则 JSON 会坏
+        _dq() { local v="$1"; v="${v#\"}"; v="${v%\"}"; v="${v//\\/\\\\}"; v="${v//\"/\\\"}"; printf '%s' "$v"; }
+        local f1 f2 f3 f4 f5 f6 f7 f8 f9 f10
+        f1="$(_dq "$1")"; f2="$(_dq "$2")"; f3="$(_dq "$3")"; f4="$(_dq "$4")"; f5="$(_dq "$5")"
+        f6="$(_dq "$6")"; f7="$(_dq "$7")"; f8="$(_dq "$8")"; f9="$(_dq "$9")"; f10="$(_dq "${10}")"
+        case "$kind" in
+            dev)      printf '    {"idx": "%s", "type": "%s", "bdf": "%s", "device_id": "%s", "version": "%s", "infrom": "%s", "uefi": "%s", "build_guid": "%s", "build_number": "%s", "build_date": "%s"},\n' \
+                        "$f1" "$f2" "$f3" "$f4" "$f5" "$f6" "$f7" "$f8" "$f9" "$f10" ;;
+            nvswitch) printf '    {"index": "%s", "bdf": "%s", "version": "%s", "infrom": "%s", "build_guid": "%s", "build_number": "%s", "build_date": "%s", "cec": "%s"},\n' \
+                        "$f1" "$f2" "$f3" "$f4" "$f5" "$f6" "$f7" "$f8" ;;
+            pex)      printf '    {"index": "%s", "bdf": "%s", "model": "%s", "version": "%s"},\n' "$f1" "$f2" "$f3" "$f4" ;;
+        esac
+    done < "$file"
+}
+_gpufw_gpu_json=$(_gpufw_json_records "${_gpufw_dir}/nvflash_devices.csv" dev GPU | sed '$ s/,$//')
+_gpufw_ns_json=$(_gpufw_json_records "${_gpufw_dir}/nvswitch_fw.csv" nvswitch | sed '$ s/,$//')
+_gpufw_pex_json=$(_gpufw_json_records "${_gpufw_dir}/pex_fw.csv" pex | sed '$ s/,$//')
+
+
     cat > "$f" << EOF
 {
   "hwscope": {
@@ -476,6 +510,20 @@ $(printf '%s' "$nvs_json")
     "summary": "${FW_SUMMARY:-N/A}",
     "items": [
 ${fw_details_json}
+    ]
+  },
+  "deep_firmware": {
+    "active": ${GPUFW_ACTIVE:-0},
+    "verdict": "$(jesc "${GPUFW_VERDICT:-}")",
+    "detail": "$(jesc "${GPUFW_DETAIL:-}")",
+    "gpu": [
+${_gpufw_gpu_json}
+    ],
+    "nvswitch": [
+${_gpufw_ns_json}
+    ],
+    "pex": [
+${_gpufw_pex_json}
     ]
   },
   "power_ledger": {

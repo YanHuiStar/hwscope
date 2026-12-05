@@ -85,6 +85,7 @@ CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、�
   远程采集同理：把 nvflash 放进目标机的项目目录（`tools/bin/nvflash/<版本>/`）就能采；没放就跳过并留日志。
 - 产出：`gpufw/nvflash_devices.csv`（v1.65.7 起；旧采集在 `firmware/` 下，报告端两种都能读）（逐设备）、`nvswitch_fw.csv`、`pex_fw.csv`、`nvflash_consistency.txt`、
   `nvflash_list.log` / `nvflash_lspci.log`（全量兜底）、`nvflash_audit.log`（停机起止与恢复结果）。
+- JSON：`deep_firmware` 块（v1.66.7）—— `active`/`verdict`/`detail` + `gpu[]`/`nvswitch[]`/`pex[]`，字段与 CSV 同源
 - 报告：有数据才出「深度固件（nvflash）」段（GPU / NVSwitch / PEX 三张表）；
   **同机 GPU VBIOS 或 InfoROM 不一致 → ⚠️ WARN**（实测案例：8 张 A100 中 1 张 VBIOS 92.00.45.00.03、其余 92.00.81.00.01）。
   验收清单对应项「GPU 固件一致」，**无深度数据时不加该项**（不把 N/A 计入数据不足）。
