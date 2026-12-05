@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.66.2 (2026-10)
+# Version : 1.66.3 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.66.2"
+HWSCOPE_VERSION="v1.66.3"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -799,6 +799,7 @@ if [ "$PARALLEL" -eq 1 ]; then
         for info in "${TAIL_INFO[@]}"; do
             IFS='|' read -r num id desc <<< "$info"
             MODULE_SCRIPT="${SCRIPT_DIR}/modules/${num}_${id}.sh"
+            echo ""   # v1.66.3：与上一条模块日志之间留空行（实测会粘在「[BMC] 采集完成」后面）
             echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（会停 GPU 服务并卸载驱动，约 1–2 分钟）"
             (
                 start_ts=$(date +%s)
@@ -932,6 +933,7 @@ else
             IFS='|' read -r num id desc <<< "$info"
             MODULE_SCRIPT="${SCRIPT_DIR}/modules/${num}_${id}.sh"
             [ -f "$MODULE_SCRIPT" ] || continue
+            echo ""   # v1.66.3：串行分支同补空行
             echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（会停 GPU 服务并卸载驱动，约 1–2 分钟）"
             start_ts=$(date +%s); mkdir -p "${OUTPUT_BASE}/${id}"
             reset_warn_count
