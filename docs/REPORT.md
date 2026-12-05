@@ -112,6 +112,23 @@ HGX 整机（B200/B300）的**模组底板**（GPU baseboard）不在主机 PCIe
   **同机 GPU VBIOS 或 InfoROM 不一致 → ⚠️ WARN**（实测案例：8 张 A100 中 1 张 VBIOS 92.00.45.00.03、其余 92.00.81.00.01）。
   验收清单对应项「GPU 固件一致」，**无深度数据时不加该项**（不把 N/A 计入数据不足）。
 
+### FRU 内容有效性（v1.67.3）
+
+"字段存在"不等于"内容有效"。实测 B300 的 `GPU_MB_FRU`（ID 193）读到的是**未编程 EEPROM**：
+ipmitool 把每个字节输出成 `0xFF`，报告渲染后 `.md` 里出现非法 UTF-8 字节（`grep` 直接判成 binary，
+HTML 也乱码），而「Chassis Type」等字段仍是正常 ASCII —— 于是同一台机出现「FRU 完整性：全部可读」
+与「FRU 设备：1 个异常」两行互相矛盾。
+
+判定与处置：
+- **判据**：字段值里出现 `0xFF` / `0xFE` 填充字节或被映成 `U+FFFD`（EF BF BD）→ 该设备 `内容无效`；
+  **不**放宽到"所有高位字节"——部分 OEM 的 Product Name 写中文（合法 UTF-8），放宽会误判正常部件。
+- **三处实现必须同一口径**：`report/lib/fru_devices.awk`（设备状态）、`report/lib/fru_table.awk`（明细表取值）、
+  `report/sections/40_network_bmc.sh` 内联的「FRU 完整性」统计；awk 均以 `LC_ALL=C` 运行才按字节匹配。
+- **报告表现**：内容无效的设备**不进**「FRU 部件清单」表（避免乱码进正文），
+  「FRU 完整性」与「FRU 设备」两行都如实列出（`ℹ️ 1 个内容为空或无效（GPU_MB_FRU(ID 193)）`）；
+  该部件的序列号改由 HMC Redfish 提供（见上节「模组底板 SN」）。
+- **grep 类标量提取仍用清洗副本**（`iconv -f UTF-8 -t UTF-8 -c`），原始日志保持不动可回溯。
+
 ## 1d. FRU 部件清单（v1.66.8）
 
 BMC 段新增「FRU 部件清单」表（ID / 部件 / 型号 / 部件号 / SN），数据来自 `bmc/ipmi_fru_all.log` 全量：

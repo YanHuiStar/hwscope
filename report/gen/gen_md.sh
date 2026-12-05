@@ -965,11 +965,14 @@ $(rf_line=""
 [ -n "${RF_FW_CPLD:-}" ] && rf_line="${rf_line}CPLD=${RF_FW_CPLD}, "
 [ -n "${RF_FW_PSU:-}" ] && rf_line="${rf_line}PSU=${RF_FW_PSU}, "
 [ -n "${RF_FW_OTHER:-}" ] && rf_line="${rf_line}${RF_FW_OTHER}"
+if [ "${RF_FW_HGX_N:-0}" -gt 0 ] 2>/dev/null; then
+    rf_line="${rf_line}另有 ${RF_FW_HGX_N} 项 HGX 组件固件（见「HGX 底板组件固件」表）"
+fi
 if [ -n "$rf_line" ]; then echo "| Redfish 固件明细 | $(echo "$rf_line" | sed 's/, $//') |"; fi)
 | IP | $(if [ "${BMC_IP:-}" = "0.0.0.0" ]; then echo "0.0.0.0（未配置）"; else printf '%s' "${BMC_IP:-N/A}$([ -n "${BMC_IP_SRC:-}" ] && printf '（%s）' "${BMC_IP_SRC}")"; fi) |
 | MAC | ${BMC_MAC:-N/A} |
 | SEL 事件 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then echo "${SEL_TOTAL:-0} 条（未解除告警 ${SEL_CRIT_UNRESOLVED:-0}${SEL_CRIT_RECOVERED:+$([ "${SEL_CRIT_RECOVERED}" -gt 0 ] 2>/dev/null && printf "；已解除历史记录 %s" "$SEL_CRIT_RECOVERED")}${SEL_NONCRIT_NOTES:+；$SEL_NONCRIT_NOTES}）"; else echo "⚠️ 数据不可用"; fi) |
-| FRU 完整性 | $(if [ "${FRU_SUMMARY_ONLY:-0}" = "1" ] && [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then echo "ℹ️ 仅摘要可用（整机/主板/机箱字段已取到；无逐设备块，逐块完整性不可判）"; elif [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then echo "N/A（未取到 FRU 数据${FRU_FAIL_REASON:+——}${FRU_FAIL_REASON:-}）"; elif [ "${FRU_BAD_N:-0}" -gt 0 ] 2>/dev/null; then if [ "${SEL_FRU_FAIL:-0}" -gt 0 ] 2>/dev/null; then echo "⚠️ ${FRU_BAD_N} 个读不出（${FRU_BAD_LIST}）——BMC 报 FRU failure，前面板故障灯可能点亮"; else echo "ℹ️ ${FRU_BAD_N} 个内容为空（${FRU_BAD_LIST}）——BMC 未报 FRU failure"; fi; elif [ "${FRU_POP_N:-0}" -gt 0 ] 2>/dev/null; then echo "${FRU_POP_N} 个在位部件全部可读"; else echo "N/A（未枚举到在位部件）"; fi) |
+| FRU 完整性 | $(if [ "${FRU_SUMMARY_ONLY:-0}" = "1" ] && [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then echo "ℹ️ 仅摘要可用（整机/主板/机箱字段已取到；无逐设备块，逐块完整性不可判）"; elif [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then echo "N/A（未取到 FRU 数据${FRU_FAIL_REASON:+——}${FRU_FAIL_REASON:-}）"; elif [ "${FRU_BAD_N:-0}" -gt 0 ] 2>/dev/null; then if [ "${SEL_FRU_FAIL:-0}" -gt 0 ] 2>/dev/null; then echo "⚠️ ${FRU_BAD_N} 个读不出（${FRU_BAD_LIST}）——BMC 报 FRU failure，前面板故障灯可能点亮"; else echo "ℹ️ ${FRU_BAD_N} 个内容为空或无效（${FRU_BAD_LIST}）——BMC 未报 FRU failure"; fi; elif [ "${FRU_POP_N:-0}" -gt 0 ] 2>/dev/null; then echo "${FRU_POP_N} 个在位部件全部可读"; else echo "N/A（未枚举到在位部件）"; fi) |
 | FRU 设备 | $(if [ -z "${FRU_DEVICES:-}" ]; then echo '未取到逐设备清单（见 FRU 完整性）'; else _n=$(printf '%s
 ' "$FRU_DEVICES" | grep -c .); _bad=$(printf '%s
 ' "$FRU_DEVICES" | awk -F'|' '$3 != "可读" {printf "%s(ID %s,%s) ", $2, $1, $3}'); if [ -z "$_bad" ]; then echo "${_n} 个设备全部可读"; else echo "${_n} 个设备，其中异常: ${_bad% }"; fi; fi) |
@@ -997,9 +1000,12 @@ $(if [ -n "${CHASSIS_ROWS:-}" ]; then
     if [ -z "${HGX_BOARD_SN:-}" ]; then
         echo "> ⚠️ 未取到模组底板序列号（Redfish 无 Zone 类型成员）——若该机为 HGX 整机，请核对 HMC 固件版本。"
         echo ""
-    elif [ -n "${FRU_DEVICES:-}" ] && printf '%s
-' "$FRU_DEVICES" | grep -q 'GPU_MB_FRU.*可读=否'; then
-        echo "> 注：模组底板的 IPMI FRU（GPU_MB_FRU）内容为空，序列号取自 HMC 的 Redfish Chassis（ChassisType=Zone）。"
+    elif printf '%s\n' "${FRU_DEVICES:-}" | grep -q 'GPU_MB_FRU' && \
+         ! printf '%s\n' "${FRU_DEVICES:-}" | grep -q '|GPU_MB_FRU|可读$'; then
+        # v1.67.3：判据改为「FRU 清单里 GPU_MB_FRU 的状态不是可读」——
+        #   旧实现找 '可读=否' 字符串，但 fru_devices.awk 输出的是 `id|名称|状态`，
+        #   该条件永不成立（注记形同虚设）。实测该 FRU 常为未编程 EEPROM（内容无效）。
+        echo "> 注：模组底板的 IPMI FRU（GPU_MB_FRU）内容无效或为空，序列号取自 HMC 的 Redfish Chassis（ChassisType=Zone）。"
         echo ""
     fi
 fi)

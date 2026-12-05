@@ -337,6 +337,24 @@ FRU_DEVICES=""
 _fru_has_content() { grep -qvE '^[[:space:]]*(#|$)' "$1" 2>/dev/null; }
 _fru_full="${BMC_DIR}/ipmi_fru_all.log"
 _fru_has_content "$_fru_full" || _fru_full="${BMC_DIR}/ipmi_fru.log"
+# v1.67.3：**清洗无效字节**——未编程的 FRU EEPROM 会被 ipmitool 逐字节映成 U+FFFD（EF BF BD），
+#   原样读进报告会让 hwscope_report.md 含非法 UTF-8 字节（grep 直接判为 binary、HTML 也乱码）。
+#   这里只把「清洗后的副本」喂给解析用（原始日志保持不动，仍可回溯）。
+_fru_sanitize() {
+    local src="$1" dst="$2"
+    [ -s "$src" ] || return 1
+    if command -v iconv >/dev/null 2>&1; then
+        iconv -f UTF-8 -t UTF-8 -c "$src" > "$dst" 2>/dev/null && return 0
+    fi
+    tr -d '\000' < "$src" > "$dst" 2>/dev/null
+}
+_FRU_RAW="$_fru_full"     # v1.67.3：awk 用原件（严格判据要看高位字节），grep 用清洗副本
+_FRU_TMP=""
+if [ -s "$_fru_full" ]; then
+    _FRU_TMP=$(mktemp "${TMPDIR:-/tmp}/fru_san_XXXXXX" 2>/dev/null || mktemp /tmp/fru_san_XXXXXX)
+    _fru_sanitize "$_fru_full" "$_FRU_TMP" || cp "$_fru_full" "$_FRU_TMP" 2>/dev/null
+    [ -s "$_FRU_TMP" ] && _fru_full="$_FRU_TMP"
+fi
 # v1.62.23：全量与 fru.log 都空时回退摘要——旧采集（<v1.62.19）里常见「全量超时为空、
 #   摘要（只查 Product/Board/Chassis）成功」，实测某机 all/fru 各 0 行、摘要 25 行有整机/主板/机箱
 #   全部字段，报告却判「未取到 FRU 数据」。摘要没有逐设备块（FRU 设备清单仍为空，如实标注）。
@@ -349,11 +367,13 @@ if [ -s "$_fru_full" ]; then
     BMC_CHASSIS_SN=$(grep -v '^#' "$_fru_full" 2>/dev/null | grep -m1 'Chassis Serial' | cut -d: -f2- | xargs 2>/dev/null)
     BMC_CHASSIS_TYPE=$(grep -v '^#' "$_fru_full" 2>/dev/null | grep -m1 'Chassis Type' | cut -d: -f2- | xargs 2>/dev/null)
     # 逻辑放在 report/lib/fru_devices.awk（独立文件，避免 shell 转义层破坏 awk 程序）
-    FRU_DEVICES=$(awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/fru_devices.awk" "$_fru_full" 2>/dev/null)
+    FRU_DEVICES=$(LC_ALL=C awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/fru_devices.awk" "$_FRU_RAW" 2>/dev/null)
     # v1.66.8：逐部件明细（设备 | 型号/名称 | 部件号 | SN）—— HMC 卡 / PDB / FCB / IOEL / IOER / GPU_MB
     #   这些子板的 SN 一直采到了（ipmi_fru_all.log 全量），但报告只写「N 个设备全部可读」，客户无法逐块对 SN。
-    FRU_TABLE=$(awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/fru_table.awk" "$_fru_full" 2>/dev/null)
+    FRU_TABLE=$(LC_ALL=C awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/fru_table.awk" "$_FRU_RAW" 2>/dev/null)
 fi
+# v1.67.3：清理清洗用临时文件（原始日志不动）
+[ -n "${_FRU_TMP:-}" ] && rm -f "$_FRU_TMP" 2>/dev/null
 
 # ─── HMC / Redfish Chassis 清单（v1.67.0）─────────────────────────────────────
 #   HGX 平台（B200/B300）的**模组底板**不在主机 PCIe 上，且其 IPMI FRU（GPU_MB_FRU）
@@ -382,8 +402,9 @@ fi
 BMC_FW=$(extract "Firmware Revision" "${ipmi_mc}")
 # v1.48.46：Redfish FirmwareInventory——AMI BMC 固件完整版（ipmitool mc info 只给主次 1.01，
 # FirmwareInventory 给完整号如 1.01.00）；BIOS/CPLD/PSU 成员 Version 空 = AMI 实现不填——如实标注不伪造
+# ─── Redfish 固件清单（含 HGX 底板组件）─────────────────────────────────────
 load_manifest "${BMC_DIR}" redfish_fw_versions "redfish_fw_versions.log"
-RF_FW_BMC=""; RF_FW_BIOS=""; RF_FW_CPLD=""; RF_FW_PSU=""; RF_FW_OTHER=""
+RF_FW_BMC=""; RF_FW_BIOS=""; RF_FW_CPLD=""; RF_FW_PSU=""; RF_FW_OTHER=""; RF_FW_HGX_N=0
 if [ -f "${redfish_fw_versions}" ]; then
     # v1.54.20：只认「名字=版本」且版本以数字开头。旧采集/异常输出（整行被 | 拼一起、混入
     #   "# Command"/"# --- output end ---"）一律忽略——原来会把命令行本身塞进表格，渲染成
@@ -395,6 +416,12 @@ if [ -f "${redfish_fw_versions}" ]; then
         _rfname=$(printf '%s' "$_rfname" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
         _rfver=$(printf '%s' "${_rfver:-}" | tr -d ' \r' | head -c 40)
         case "$_rfver" in [0-9]*) : ;; *) continue ;; esac
+        # v1.67.3：**HGX_FW_* 不进明细行** —— 它们在「深度固件」段已有专门表
+        #   （NVSwitch 固件 / HGX 底板组件固件）。旧实现把它们全丢进 OTHER，
+        #   实测 B300 一行里挤了 38 条，客户向报告变成噪音；这里只计数。
+        case "$_rfname" in
+            HGX_FW_*) RF_FW_HGX_N=$((RF_FW_HGX_N + 1)); continue ;;
+        esac
         # 名字用两侧通配：Redfish 的 Name 常带前缀（"System BIOS" / "BMC Firmware" / "PSU 1"）
         case "$_rfname" in
             *BMC*)  [ -n "$_rfver" ] && RF_FW_BMC="$_rfver" ;;
@@ -611,7 +638,7 @@ else
 fi
 if [ -s "$_fru_log" ] && grep -q 'FRU Device Description' "$_fru_log" 2>/dev/null; then
     FRU_DATA_OK=1
-    _fru_stat=$(awk '
+    _fru_stat=$(LC_ALL=C awk '
         function flush() {
             if (name == "") return
             if (np)      { print "SKIP|" name; np=0 }
@@ -625,7 +652,7 @@ if [ -s "$_fru_log" ] && grep -q 'FRU Device Description' "$_fru_log" 2>/dev/nul
             name=$0
             sub(/.*FRU Device Description[ ]*:[ ]*/, "", name)
             sub(/[ ]*\(ID [0-9]+\)$/, "", name)
-            rd=0; np=0
+            rd=0; np=0; bad=0
             next
         }
         {
@@ -633,7 +660,14 @@ if [ -s "$_fru_log" ] && grep -q 'FRU Device Description' "$_fru_log" 2>/dev/nul
             # 其余出现 **任意 "字段: 值" 行** 即视为该 FRU 内容可读——不枚举具体字段名，
             # 免得 Board Extra / Asset Tag / Custom Field 这类少见字段被漏判成"读不出"。
             if ($0 ~ /Device not present/) np=1
-            else if ($0 ~ /^[ ]*[A-Za-z][A-Za-z0-9 .\/_-]*[ ]*:/) rd=1
+            else if ($0 ~ /^[ ]*[A-Za-z][A-Za-z0-9 .\/_-]*[ ]*:/) {
+                # v1.67.3：字段存在 ≠ 内容有效 —— 未编程 EEPROM 实测是 0xFF 填充（GC 到报告里
+                #   会写出非法 UTF-8 字节）。值里出现高位字节即判不可读，与 fru_devices.awk 同一口径。
+                v = $0
+                sub(/^[^:]*:[ ]*/, "", v)
+                if (index(v, "\377") > 0 || index(v, "\376") > 0) bad = 1
+                else if (v !~ /^[ ]*$/)  rd = 1
+            }
         }
         END { flush() }' "$_fru_log" 2>/dev/null)
     if [ -n "$_fru_stat" ]; then
@@ -658,6 +692,24 @@ if [ -s "$_fru_log" ] && grep -q 'FRU Device Description' "$_fru_log" 2>/dev/nul
             FRU_BAD_LIST="${FRU_BAD_LIST}${FRU_BAD_LIST:+、}${_fl}"
         done < <(printf '%s\n' "$_fru_stat" | grep '^BAD|' | sed 's/^BAD|//')
         FRU_POP_N=${FRU_POP_N:-0}; FRU_BAD_N=${FRU_BAD_N:-0}
+    fi
+    # v1.67.3：**口径统一**——以 FRU_DEVICES（判据=SN/部件号是否可读）为准。
+    #   上面那段内联 awk 只要段内有「字段: 值」就算可读，而实测 GPU_MB_FRU(193) 的
+    #   Chassis Type 是正常 ASCII、SN/部件号却是 0xFF 填充，于是「FRU 完整性」说全可读、
+    #   紧接着「FRU 设备」又列出 1 个异常 —— 同一台机两行结论矛盾。
+    if [ -n "${FRU_DEVICES:-}" ]; then
+        _pop=$(printf '%s
+' "$FRU_DEVICES" | grep -vc '|设备未装$' || true)
+        _bad=$(printf '%s
+' "$FRU_DEVICES" | grep -v '|可读$' | grep -vc '|设备未装$' || true)
+        FRU_POP_N=${_pop:-0}
+        FRU_BAD_N=${_bad:-0}
+        if [ "${FRU_BAD_N:-0}" -gt 0 ]; then
+            FRU_BAD_LIST=$(printf '%s
+' "$FRU_DEVICES" | grep -v '|可读$' | grep -v '|设备未装$'                 | awk -F'|' '{printf "%s(ID %s)、", $2, $1}' | sed 's/、$//')
+        else
+            FRU_BAD_LIST=""
+        fi
     fi
 fi
 # SEL 侧的 `FRU failure`（BMC 自判，未解除才算当前故障）

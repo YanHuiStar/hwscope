@@ -10,15 +10,26 @@
 #   Board/Product 两段都有值 —— 取 Board 段（子板本体）更贴近实物。
 #   两者都保留不了时留空，由渲染端显示 —。
 
+function clean(v,   t) {
+    # v1.67.3：值里出现高位字节（>=0x80）即判无效并留空 —— 未编程 EEPROM 实测是 0xFF 填充，
+    #   原样写进报告会让 .md 含非法 UTF-8 字节（grep 直接判为 binary、HTML 也乱码）。
+    #   FRU 的 SN/部件号按 IPMI 规范是 ASCII，因此这里从严；awk 需 LC_ALL=C（调用处已设）。
+    # 只判未编程填充（0xFF/0xFE）与 U+FFFD；合法 UTF-8 中文（0xC0~0xF4 首字节）照常保留
+    if (index(v, "\377") > 0) return ""
+    if (index(v, "\376") > 0) return ""
+    if (index(v, "\357\277\275") > 0) return ""
+    t = v
+    gsub(/^[ \t]+|[ \t]+$/, "", t)
+    gsub(/\r/, "", t)
+    return t
+}
+
 function flush() {
     if (name == "") return
-    prod = (bproduct != "" ? bproduct : pname)
-    pn   = (bpn != "" ? bpn : ppn)
-    sn   = (bsn != "" ? bsn : psn)
-    gsub(/^[ \t]+|[ \t]+$/, "", prod)
-    gsub(/^[ \t]+|[ \t]+$/, "", pn)
-    gsub(/^[ \t]+|[ \t]+$/, "", sn)
-    if (prod == "" && pn == "" && sn == "") return     # 空块（设备枚举到但读不到内容）不列
+    prod = clean(bproduct != "" ? bproduct : pname)
+    pn   = clean(bpn != "" ? bpn : ppn)
+    sn   = clean(bsn != "" ? bsn : psn)
+    if (prod == "" && pn == "" && sn == "") return     # 全空/全乱码（设备枚举到但内容无效）不列
     printf "%s|%s|%s|%s|%s\n", (id == "" ? "?" : id), name, prod, pn, sn
 }
 
