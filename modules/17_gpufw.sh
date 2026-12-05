@@ -75,6 +75,33 @@ _gpufw_find_nvflash() {
     return 1
 }
 
+# 列出机器上**所有**可用的 nvflash 候选（按版本号从高到低）——
+#   实测教训：某台 Gigabyte G894-SD1 上只有 A100 时代的 nvflash 5.815，
+#   `--list` 直接 "No NVIDIA display adapters found"（不认识该机芯片）；
+#   而机器上往往还有别的 FLD 包副本（更新版本）。所以 --list 为空时要换一个再试。
+_gpufw_candidates() {
+    local -a found=()
+    [ -n "${NVFLASH_BIN:-}" ] && [ -x "${NVFLASH_BIN}" ] && found+=("${NVFLASH_BIN}")
+    local c
+    for c in "${SCRIPT_DIR}/../tools/bin/nvflash"/*/nvflash; do
+        [ -x "$c" ] && found+=("$c")
+    done
+    c=$(command -v nvflash 2>/dev/null) && found+=("$c")
+    local pat
+    for pat in /tools/nvidia/*/nvflash /tools/nvidia/*/*/nvflash /opt/nvidia/*/nvflash \
+               /tools/nvidia/*/dgx/tests/tools/nvflash.*/nvflash \
+               /tools/nvidia/*/*/dgx/tests/tools/nvflash.*/nvflash \
+               /opt/nvidia/*/dgx/tests/tools/nvflash.*/nvflash; do
+        for c in $pat; do [ -x "$c" ] && found+=("$c"); done
+    done
+    # 去重 + 按路径里的版本号排序（5.871 > 5.866 > 5.815 ...），同版本保持原序
+    # 排序键 = 版本目录名（路径倒数第二段），版本号降序；sort 的 rV 必须写在 key 上
+    #   （实测 `-k1,1V -r` 不反向，`-k1,1rV` 才正确）
+    printf '%s
+' "${found[@]}" | awk '!seen[$0]++' \
+        | awk -F/ '{print $(NF-1) "	" $0}' | sort -k1,1rV | cut -f2-
+}
+
 # 从 --version 输出里取字段
 _gpufw_field() { grep -m1 -E "^$2" "$1" 2>/dev/null | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r'; }
 
@@ -247,7 +274,24 @@ run_gpufw() {
     # ⑥ 设备清单
     timeout 120 "$nvf" --list 2>&1 | tr -d '\r' > "${dir}/nvflash_list.log"
     # nvflash 版本与芯片代际绑定：新版向后兼容老卡（实测 5.871 能列 A100），
-    # 老版未必认识新卡。--list 空但 PCI 上有 NVIDIA 设备 → 多半是版本不匹配。
+    # 老版未必认识新卡。--list 空 → **先自动换本机其它 nvflash 重试**（实测 Gigabyte G894 上只有 A100 版 5.815，
+    #   换新版就能读），全都读不出才放弃。
+    if ! grep -qE '^<[0-9]+>' "${dir}/nvflash_list.log" 2>/dev/null; then
+        local cand
+        while IFS= read -r cand; do
+            [ -z "$cand" ] && continue
+            [ "$cand" = "$nvf" ] && continue
+            echo "尝试其它 nvflash: ${cand}（当前 $(basename "$(dirname "$nvf")")/nvflash 不认识本机芯片）" >> "${dir}/nvflash_audit.log"
+            if timeout 120 "$cand" --list 2>&1 | tr -d '\r' > "${dir}/nvflash_list_$(basename "$(dirname "$cand")").log"; then
+                if grep -qE '^<[0-9]+>' "${dir}/nvflash_list_$(basename "$(dirname "$cand")").log" 2>/dev/null; then
+                    cp -f "${dir}/nvflash_list_$(basename "$(dirname "$cand")").log" "${dir}/nvflash_list.log"
+                    nvf="$cand"
+                    echo "改用 nvflash: ${nvf}（能识别本机设备）" >> "${dir}/nvflash_audit.log"
+                    break
+                fi
+            fi
+        done < <(_gpufw_candidates)
+    fi
     if ! grep -qE '^<[0-9]+>' "${dir}/nvflash_list.log" 2>/dev/null; then
         _pci_n=$(lspci 2>/dev/null | grep -c 'NVIDIA')
         {

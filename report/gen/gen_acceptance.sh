@@ -236,13 +236,21 @@ gen_acceptance() {
             add_item "GPU VBIOS 版本一致" "N/A" "无 VBIOS 数据（旧采集或驱动不可用）"
         fi
     elif echo "$GPU_VBIOS" | grep -q "不一致"; then
-        add_item "GPU VBIOS 版本一致" "WARN" "${GPU_VBIOS#⚠️ }"
+        _gpufw_inf_note=""
+        [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null && [ "${GPUFW_INF_N:-0}" -gt 1 ] 2>/dev/null \
+            && _gpufw_inf_note="；InfoROM（nvflash 深度采集）${GPUFW_INF_LIST:-不一致}"
+        add_item "GPU VBIOS 版本一致" "WARN" "${GPU_VBIOS#⚠️ }${_gpufw_inf_note}"
     else
         _vb_scope=""
         if [ "${GPU_VBIOS_MISS:-0}" -gt 0 ] 2>/dev/null; then
             _vb_scope="<br>注：仅 ${GPU_VBIOS_COVER}/${GPU_COUNT:-0} 张取到 VBIOS（${GPU_VBIOS_MISS} 张无日志，见 GPU 段「数量差异」）"
         fi
-        add_item "GPU VBIOS 版本一致" "PASS" "${GPU_VBIOS}${_vb_scope}"
+        # 深度采集发现 InfoROM 批次不一致（VBIOS 号相同也可能混批次）→ 同样按固件一致性问题报
+        if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null && [ "${GPUFW_INF_N:-0}" -gt 1 ] 2>/dev/null; then
+            add_item "GPU VBIOS 版本一致" "WARN" "VBIOS 号一致，但 InfoROM 批次不一致（nvflash 深度采集）：${GPUFW_INF_LIST:-}——建议统一刷到同批次固件"
+        else
+            add_item "GPU VBIOS 版本一致" "PASS" "${GPU_VBIOS}${_vb_scope}"
+        fi
     fi
     # v1.54.25：GPU 功耗上限被改（Current ≠ Default）——仅检出时追加，不改变无此项机器的项数
     if [ -n "${GPU_PL_MISMATCH:-}" ]; then
@@ -709,17 +717,8 @@ gen_acceptance() {
     if [ "${GPU_PCI_N:-0}" -gt "${GPU_NVML_N:-0}" ] 2>/dev/null; then
         _miss_n=$(( GPU_PCI_N - GPU_NVML_N ))
         add_item "GPU 数量完整" "FAIL" "PCI 枚举 ${GPU_PCI_N} 张，驱动仅接管 ${GPU_NVML_N} 张——**${_miss_n} 张未接管**（BDF ${GPU_MISSING_BDFS:-未知}）${GPU_MISSING_CAUSE:+<br>dmesg: ${GPU_MISSING_CAUSE}}<br>处置：重插该卡 / 查供电与固件，必要时 RMA；此项反映「卡在但驱动起不来」，与「平台无卡」不同"
-add_item "GPU 数量完整" "FAIL" "PCI 枚举 ${GPU_PCI_N} 张，驱动仅接管 ${GPU_NVML_N} 张——**${_miss_n} 张未接管**（BDF ${GPU_MISSING_BDFS:-未知}）${GPU_MISSING_CAUSE:+<br>dmesg: ${GPU_MISSING_CAUSE}}<br>处置：重插该卡 / 查供电与固件，必要时 RMA；此项反映「卡在但驱动起不来」，与「平台无卡」不同"
+    fi
 
-    # v1.64.0：深度固件（仅当采集时开了 --gpu-fw 才有数据；无数据不加项，避免把 N/A 计入「数据不足」）
-    if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
-        case "${GPUFW_VERDICT:-PASS}" in
-            WARN) add_item "GPU 固件一致" "WARN" "${GPUFW_DETAIL}" ;;
-            INFO) : ;;   # 没有 GPU 侧数据时不加项（不加 N/A，也不计入数据不足）
-            *)    add_item "GPU 固件一致" "PASS" "${GPUFW_DETAIL}" ;;
-        esac
-    fi
-    fi
 
     # ── v1.53.37：PCIe AER 错误（仅检出才追加项，不改变默认项数）──
     #   与「PCIe 链路完整」互补：后者只看 LnkCap vs LnkSta（速率/宽度），

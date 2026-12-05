@@ -217,6 +217,10 @@ if [ "${_gpufw_data_n:-0}" -gt 0 ] 2>/dev/null; then
     _g_inf_n=$(grep -v '^idx,' "$gpufw_devices" | awk -F, '$2=="GPU" {print $6}' | sort -u | grep -c .)
     _g_rom_list=$(grep -v '^idx,' "$gpufw_devices" | awk -F, '$2=="GPU" {c[$5]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
     _g_inf_list=$(grep -v '^idx,' "$gpufw_devices" | awk -F, '$2=="GPU" {c[$6]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
+    # v1.65.8：把 InfoROM 的差异**并入既有「GPU VBIOS 版本一致」项**展示，
+    #   不再单独加一项（原来会与 VBIOS 项重复告警，判定里同一件事算两次）。
+    GPUFW_INF_N=${_g_inf_n:-0}
+    GPUFW_INF_LIST="${_g_inf_list:-}"
     _ns_n=$(grep -v '^index,' "${gpufw_nvswitch:-/nonexistent}" 2>/dev/null | awk -F, 'NF>=3 {print $3}' | sort -u | grep -c .)
     _ns_list=$(grep -v '^index,' "${gpufw_nvswitch:-/nonexistent}" 2>/dev/null | awk -F, 'NF>=3 {c[$3]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
 

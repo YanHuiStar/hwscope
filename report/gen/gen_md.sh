@@ -1186,7 +1186,7 @@ $(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
     fi
     if [ -n "${GPUFW_DETAIL:-}" ]; then
         case "${GPUFW_VERDICT:-}" in
-            WARN) echo "> ⚠️ ${GPUFW_DETAIL}" ;;
+            WARN) echo "> ⚠️ ${GPUFW_DETAIL}（验收清单中并入「GPU VBIOS 版本一致」项呈现，不重复计数）" ;;
             INFO) echo "> ℹ️ ${GPUFW_DETAIL}" ;;
             *)    echo "> ✅ ${GPUFW_DETAIL}" ;;
         esac
