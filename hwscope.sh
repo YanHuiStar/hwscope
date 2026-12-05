@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.65.4 (2026-10)
+# Version : 1.65.5 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.65.4"
+HWSCOPE_VERSION="v1.65.5"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -658,6 +658,10 @@ export BMC_IP BMC_USER BMC_PASS BMC_INTERFACE HGX_BMC_IP HGX_BMC_USER HGX_BMC_PA
 TIMEOUT_PREFIX="timeout ${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}}"
 # v1.65.3：深度固件模块（17_gpufw）逐设备读 EEPROM（每颗 10–30s，HGX 可到 16 个设备），
 #   600s 默认时限可能不够 → 单独给 3 倍（下限 900s）。模块内部已各自 timeout，这里只兜总时长。
+# v1.65.5：**尾部模块**（必须等其它模块全部采完才能跑）——目前只有 gpufw：
+#   它会停 nvidia-dcgm/fabricmanager/persistenced 并卸载 nvidia 驱动，若与 04_gpu/05_nvswitch/14_dcgm
+#   并行执行，后者会在驱动被卸载的窗口里采集失败（nvidia-smi 报错）。
+TAIL_MODULES="gpufw"
 GPUFW_TIMEOUT=$(( ${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}} * 3 ))
 [ "${GPUFW_TIMEOUT}" -lt 900 ] && GPUFW_TIMEOUT=900
 check_cmd timeout || TIMEOUT_PREFIX=""
@@ -666,7 +670,7 @@ if [ "$PARALLEL" -eq 1 ]; then
     # ═══════════════ 并行模式 ═══════════════
     echo -e "${CYAN}[QUEUE]${NC} 并行启动全部模块"
 
-    MODULE_INFO=()
+    MODULE_INFO=(); TAIL_INFO=()
     for mod_info in "${MODULES[@]}"; do
         IFS=':' read -r num id fn desc <<< "$mod_info"
         [ -n "$SELECTED_MODULES" ] && ! echo ",${SELECTED_MODULES}," | grep -qi ",${id}," && continue
@@ -678,6 +682,13 @@ if [ "$PARALLEL" -eq 1 ]; then
             echo -e "${RED}[ERROR] 模块脚本不存在: ${MODULE_SCRIPT}${NC}" >&2
             continue
         fi
+        # v1.65.5：尾部模块先不启动，等其它模块全部完成后再串行执行
+        case " ${TAIL_MODULES} " in
+            *" ${id} "*)
+                TAIL_INFO+=("${num}|${id}|${desc}")
+                [ "$QUIET" -eq 1 ] || echo -e "${CYAN}[QUEUE]${NC} ${id} 为尾部模块（会中断 GPU），待其它模块完成后再采集"
+                continue ;;
+        esac
         # v1.52.3（C6）：不再 source 模块。模块顶层会做 MODULE_DIR 计算并 source
         #   lib/common.sh + lib/platform.sh，在 hwscope.sh 上下文里重复加载一遍；
         #   这里改为按"函数定义行"判定模块是否可用。定义形式非常规时退回 source 方式
@@ -721,6 +732,49 @@ if [ "$PARALLEL" -eq 1 ]; then
             MODULE_INFO+=("${num}|${id}|${desc}")
         fi
     done
+
+    # ─── v1.65.5：先执行尾部模块（此时其它模块已全部派发，但可能仍在跑 → 等它们完成）──
+    if [ ${#TAIL_INFO[@]} -gt 0 ]; then
+        # 等所有已派发模块完成（只看 .done 标记，不打印——正式输出由下面的等待循环做）
+        _tail_wait=$(( $(date +%s) + ${#MODULE_INFO[@]} * ${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}} + 180 ))
+        while :; do
+            _undone=0
+            for info in "${MODULE_INFO[@]}"; do
+                IFS='|' read -r _n _i _d <<< "$info"
+                [ -f "${OUTPUT_BASE}/.${_i}_done" ] || _undone=$((_undone + 1))
+            done
+            [ "$_undone" -eq 0 ] && break
+            [ "$(date +%s)" -gt "$_tail_wait" ] && { echo -e "${YELLOW}[WARN] 尾部模块前置等待超时（仍有 ${_undone} 个模块未完成），继续执行${NC}" >&2; break; }
+            sleep 2
+        done
+        for info in "${TAIL_INFO[@]}"; do
+            IFS='|' read -r num id desc <<< "$info"
+            MODULE_SCRIPT="${SCRIPT_DIR}/modules/${num}_${id}.sh"
+            echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（会停 GPU 服务并卸载驱动，约 1–2 分钟）"
+            (
+                start_ts=$(date +%s)
+                reset_warn_count
+                export OUTPUT_DIR="${OUTPUT_BASE}/${id}"
+                export MODULE_ID="$id"
+                mkdir -p "${OUTPUT_BASE}/${id}"
+                timeout ${GPUFW_TIMEOUT} bash "${MODULE_SCRIPT}" "$OUTPUT_BASE" 2>&1
+                mod_rc=$?
+                echo "$(( $(date +%s) - start_ts ))" > "${OUTPUT_BASE}/.${id}_time"
+                warn=$(cat "${OUTPUT_BASE}/${id}/.warn_count" 2>/dev/null || echo 0)
+                if [ "$mod_rc" -eq 124 ] 2>/dev/null || [ "$mod_rc" -gt 128 ] 2>/dev/null; then
+                    warn=$((warn + 1))
+                    echo "[WARN] 模块超时/中断（exit=${mod_rc}，时限 ${GPUFW_TIMEOUT}s）"
+                fi
+                echo "$warn" > "${OUTPUT_BASE}/.${id}_warn"
+                rm -f "${OUTPUT_BASE}/${id}/.warn_count"
+                find "${OUTPUT_BASE}/${id}" -type f 2>/dev/null | wc -l > "${OUTPUT_BASE}/.${id}_files"
+                touch "${OUTPUT_BASE}/.${id}_done"
+            ) > "${OUTPUT_BASE}/${id}_log" 2>&1
+            MODULE_INFO+=("${num}|${id}|${desc}")
+        done
+        # 汇总按注册序号：把合并后的 MODULE_INFO 排序（尾部模块仍显示在 17 的位置）
+        mapfile -t MODULE_INFO < <(printf '%s\n' "${MODULE_INFO[@]}" | sort -t'|' -k1,1n)
+    fi
 
     # ─── 等待循环：动画 + 模块完成即输出该模块完整日志 ───
     total=${#MODULE_INFO[@]}
@@ -807,7 +861,7 @@ else
     # ═══════════════ 串行模式 ═══════════════
     # v1.52.3（C1）：串行分支此前从未初始化、也从不打印 SUMMARY_TABLE（并行分支才有），
     #   set -u 下读它会直接 unbound variable；这里初始化，循环结束后统一打印。
-    SUMMARY_TABLE=""
+    SUMMARY_TABLE=""; SERIAL_TAIL=()
     for mod_info in "${MODULES[@]}"; do
         IFS=':' read -r num id fn desc <<< "$mod_info"
         [ -n "$SELECTED_MODULES" ] && ! echo ",${SELECTED_MODULES}," | grep -qi ",${id}," && { [ "$QUIET" -eq 1 ] || echo -e "${YELLOW}[SKIP] ${id} - 未在 --modules 列表中${NC}"; continue; }
@@ -816,6 +870,13 @@ else
 
         MODULE_SCRIPT="${SCRIPT_DIR}/modules/${num}_${id}.sh"
         [ ! -f "$MODULE_SCRIPT" ] && { echo -e "${RED}[ERROR] 模块脚本不存在: ${MODULE_SCRIPT}${NC}"; continue; }
+        # v1.65.5：尾部模块（会中断 GPU）延后到所有模块之后执行
+        case " ${TAIL_MODULES} " in
+            *" ${id} "*)
+                SERIAL_TAIL+=("${num}|${id}|${desc}")
+                [ "$QUIET" -eq 1 ] || echo -e "${CYAN}[QUEUE]${NC} ${id} 为尾部模块（会中断 GPU），将在所有模块之后执行"
+                continue ;;
+        esac
         # v1.52.3（C6）：不再 source 模块。模块顶层会做 MODULE_DIR 计算并 source
         #   lib/common.sh + lib/platform.sh，在 hwscope.sh 上下文里重复加载一遍；
         #   这里改为按"函数定义行"判定模块是否可用。定义形式非常规时退回 source 方式
@@ -860,6 +921,44 @@ else
         fi
 
     done
+
+    # ─── v1.65.5：串行分支同样把尾部模块放到最后执行（会中断 GPU）───
+    if [ ${#SERIAL_TAIL[@]} -gt 0 ]; then
+        for info in "${SERIAL_TAIL[@]}"; do
+            IFS='|' read -r num id desc <<< "$info"
+            MODULE_SCRIPT="${SCRIPT_DIR}/modules/${num}_${id}.sh"
+            [ -f "$MODULE_SCRIPT" ] || continue
+            echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（会停 GPU 服务并卸载驱动，约 1–2 分钟）"
+            start_ts=$(date +%s); mkdir -p "${OUTPUT_BASE}/${id}"
+            reset_warn_count
+            export OUTPUT_DIR="${OUTPUT_BASE}/${id}"
+            export MODULE_ID="$id"
+            timeout ${GPUFW_TIMEOUT} bash "${MODULE_SCRIPT}" "$OUTPUT_BASE" 2>&1
+            mod_rc=$?
+            warn_count=$(cat "${OUTPUT_BASE}/${id}/.warn_count" 2>/dev/null || echo 0)
+            if [ "$mod_rc" -eq 124 ] 2>/dev/null || [ "$mod_rc" -gt 128 ] 2>/dev/null; then
+                warn_count=$((warn_count + 1))
+                echo -e "${YELLOW}[WARN] 模块超时/中断（exit=${mod_rc}，时限 ${GPUFW_TIMEOUT}s）${NC}"
+            fi
+            rm -f "${OUTPUT_BASE}/${id}/.warn_count"
+            end_ts=$(date +%s); elapsed=$((end_ts - start_ts))
+            mod_file_count=$(find "${OUTPUT_BASE}/${id}" -type f 2>/dev/null | wc -l)
+            FILE_COUNT=$((FILE_COUNT + mod_file_count))
+            summary_append "$SUMMARY_FILE" "${num}.${id} (${desc})" "${mod_file_count} files, ${elapsed}s, ${warn_count} WARN"
+            MOD_TIMES="${MOD_TIMES}${num}.${id}|${elapsed}"$'\n'
+            TOTAL_COUNT=$((TOTAL_COUNT + 1))
+            _st="OK"
+            [ -f "${OUTPUT_BASE}/.${id}_skip" ] && _st="SKIP"
+            [ "$_st" = "OK" ] && [ "${warn_count:-0}" -gt 0 ] 2>/dev/null && _st="WARN"
+            SUMMARY_TABLE="${SUMMARY_TABLE}$(printf '%-14s %-5s %9s %7s' "${num}/${id}" "$_st" "${elapsed}s" "${mod_file_count}")"$'\n'
+            rm -f "${OUTPUT_BASE}/.${id}_skip"
+        done
+    fi
+
+    # v1.65.5：串行分支里尾部模块是最后补跑的，汇总表要按模块序号重排（否则 17 显示在 99 之后）
+    if [ -n "$SUMMARY_TABLE" ]; then
+        SUMMARY_TABLE=$(printf '%s' "$SUMMARY_TABLE" | sort -t/ -k1,1n)
+    fi
 
     # v1.52.3（C1）：串行分支此前只收集不打印——--serial 下完全看不到「按模块序号」的
     #   汇总表（并行分支一直都有）。这里补上与并行分支一致的打印块

@@ -74,6 +74,8 @@ CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、�
 
 常规采集拿不到的三类版本，只有用 nvflash 直接读 ROM 才有：**NVSwitch 固件、PEX 交换机固件、GPU InfoROM/构建批次**。
 
+- **采集顺序**：`17_gpufw` 是**尾部模块** —— 无论并行（默认）还是 `--serial`，都固定等其它模块全部采完后才执行；
+  因为它停 GPU 服务、卸驱动，与 04_gpu / 05_nvswitch / 14_dcgm 并行会让后者采集失败。
 - 采集：`sudo bash hwscope.sh --gpu-fw`（或 `MODULE_GPUFW=1`）——**默认关闭**，因为 nvflash 读 ROM 前必须卸载 NVIDIA 驱动，
   模块会停 `nvidia-dcgm / nvidia-fabricmanager / nvidia-persistenced` 并 `rmmod`，GPU 约 1–2 分钟不可用，
   采完自动恢复并校验「GPU 张数 / NVSwitch 节点数 / 三服务状态」。
