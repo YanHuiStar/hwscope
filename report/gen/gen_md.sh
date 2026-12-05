@@ -702,8 +702,19 @@ elif [ -z "${NVS_DETAILS:-}" ] && [ "${GPU_PLATFORM:-}" = "nvidia" ] && [ "${GPU
     #   还是「采集没取到」。实测 8×B200 的机头/整机上 nvswitch 与 fabric 均为空，
     #   报告里 NVSwitch 段直接不见。这里显式写「未采到 + 可能原因」，并指路 NVLink 行。
     echo ""
+    # v1.66.10：先判「平台是否根本没有独立 NVSwitch 设备」——比笼统说"驱动不支持"准确。
+    #   实测 B300 SXM6（ASUS XA NB3I-E12）：lspci 只有 8 张加速卡(10de:3182)、没有任何 NVSwitch PCI 设备，
+    #   nvswitch-audit 亦报 "no supported NVSwitch"；这类平台 NVLink 交换集成在模组/基板里，非独立卡。
+    _nvs_pci=$(lspci 2>/dev/null | grep -ciE 'NVSwitch' || true)
+    _nvs_pci=${_nvs_pci:-0}
     echo "## NVSwitch 域（Fabric）"
-    echo "本次未采集到 NVSwitch 信息（无 nvswitch 查询数据、也无可达性矩阵）——常见原因：驱动/工具不支持该子命令（如部分 B300/B200 驱动无 \`nvidia-smi nvswitch\`）、未运行 fabricmanager，或该机型为纯 PCIe 互联（无 NVSwitch）。GPU 间互联状态见「GPU」段的 NVLink 行。"
+    if [ "${_nvs_pci:-0}" -eq 0 ] 2>/dev/null; then
+        echo "本机 **lspci 未发现独立 NVSwitch 设备**（无 \`NVSwitch\` PCI 条目）——该类平台把 NVLink 交换集成在 GPU 模组/基板上，"
+        echo "不作为独立可查询/可刷写的设备暴露；因此不存在「NVSwitch 固件版本」这一项（GPU 间 NVLink 状态见 \`GPU\` 段与 NVLink 计数）。"
+        echo "若该机型说明书标注有独立 NVSwitch，请检查 lspci 采集是否完整。"
+    else
+        echo "本次未采集到 NVSwitch 信息（无 nvswitch 查询数据、也无可达性矩阵）——常见原因：驱动/工具不支持该子命令（如部分 B300/B200 驱动无 \`nvidia-smi nvswitch\`），或 fabricmanager 未运行；GPU 间 NVLink 状态仍见 GPU 段。"
+    fi
 fi)
 
 
