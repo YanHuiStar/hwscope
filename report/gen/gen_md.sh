@@ -820,6 +820,7 @@ fi)
 | 协议分布 | $(if [ -n "${NIC_LINKTYPE_SUMMARY:-}" ]; then printf '%s（按网卡固件 mlxconfig 统计，与上面接口数不同源）' "${NIC_LINKTYPE_SUMMARY}"; elif [ "${IB_COUNT:-0}" -gt 0 ] 2>/dev/null; then printf '未识别（无 mlxconfig 数据）——本机有 %s 个 Mellanox CA，需安装 MFT（DOCA/ofed 自带）并执行 `mst start` 后复采；失败原因见 network/mst_notice.log' "${IB_COUNT}"; else printf '未识别（无 mlxconfig 数据）'; fi) |
 | 速率 | ${IB_NOMINAL_BREAKDOWN:-额定 ${IB_NOMINAL:-N/A}}${IB_ACTIVE_SPEED:+ · 协商 ${IB_ACTIVE_SPEED}} |$(if [ -n "${IB_FW_INCONSISTENT}" ]; then printf '\n| IB 固件一致性 | ⚠️ 同型号卡固件版本不一致（仅供核对，非故障判定）：%s |' "${IB_FW_INCONSISTENT}"; fi)
 $(if [ "${ACC_NIC_IB_NONE:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | 无（本机网卡均为通用 PCIe 网卡） |"; elif [ "${ACC_NIC_IB_UNKNOWN:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | 待确认（$(if [ "${GPU_TOPO_STATE:-none}" = "none" ]; then echo '本次未采集到 GPU 拓扑输出'; else echo 'GPU 拓扑输出未含网卡列'; fi)，无法判定直连关系） |"; elif [ "${ACC_NIC_IB_INFERRED:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | ${ACC_NIC_IB_COUNT} 张 / ${ACC_NIC_IB_PORT} 口（按设备配置推定） |"; elif [ "${ACC_NIC_IB_COUNT:-0}" -gt 0 ]; then echo "| 计算网卡（GPU 直连） | ${ACC_NIC_IB_COUNT} 张 / ${ACC_NIC_IB_PORT} 口（与硬件概览同源口径） |"; fi)
+$(if [ "${ACC_NIC_DPU_COUNT:-0}" -gt 0 ] 2>/dev/null; then echo "| DPU | ${ACC_NIC_DPU:-N/A}（${ACC_NIC_DPU_COUNT} 张 / ${ACC_NIC_DPU_PORT:-0} 口）——BlueField 系列，按 DPU 归类，不计入计算网卡 |"; fi)
 $(if [ -n "${NIC_SRIOV_SUMMARY:-}" ]; then echo "| SR-IOV | ${NIC_SRIOV_SUMMARY} |"; fi)
 $(net_extra_md)
 
