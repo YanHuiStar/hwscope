@@ -106,6 +106,7 @@ HGX 整机（B200/B300）的**模组底板**（GPU baseboard）不在主机 PCIe
     → 「**HGX 底板组件固件（HMC / Redfish）**」表，同前缀同版本合并成 `ConnectX_0..7` 一行（`report/lib/hgx_fw_table.awk`）；
   - JSON：`deep_firmware.nvswitch_redfish[]` 与 `deep_firmware.hgx_components[]`（逐条不合并，便于程序消费）；
   - 判定文案里的 NVSwitch 版本同步改用该来源，避免显示「NVSwitch 固件 —（0 种版本）」。
+- **nvflash 可读字段已全取（v1.67.2）**：`gpufw/nvflash_devices.csv` 追加 4 列 —— `board_id`（NVIDIA 板号）、`project`（工程代号，与 InfoROM 系列对应）、`chip_sku`、`modify_date`（与 `build_date` 不同）；JSON `deep_firmware.gpu[]` 同步多出这 4 个字段（旧采集为空串）。报告表格仍只显示 BDF/VBIOS/InfoROM/构建日期，不再加宽。
 - JSON：`deep_firmware` 块（v1.66.7）—— `active`/`verdict`/`detail` + `gpu[]`/`nvswitch[]`/`pex[]`，字段与 CSV 同源
 - 报告：有数据才出「深度固件（nvflash）」段（GPU / NVSwitch / PEX 三张表）；
   **同机 GPU VBIOS 或 InfoROM 不一致 → ⚠️ WARN**（实测案例：8 张 A100 中 1 张 VBIOS 92.00.45.00.03、其余 92.00.81.00.01）。

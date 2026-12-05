@@ -293,11 +293,14 @@ run_gpufw() {
 
     # ⑦ 逐设备读版本（GPU + NVSwitch + PEX）
     : > "${dir}/nvflash_devices.csv"
-    echo "idx,type,bdf,device_id,version,infrom,uefi,build_guid,build_number,build_date" > "${dir}/nvflash_devices.csv"
+    echo "idx,type,bdf,device_id,version,infrom,uefi,build_guid,build_number,build_date,board_id,project,chip_sku,modify_date" > "${dir}/nvflash_devices.csv"
+    # v1.67.2：CSV 追加 4 列（board_id/project/chip_sku/modify_date）——nvflash --version 本来就给了这些，
+    #   换板/批次核对要用（Project 对应 InfoROM 系列，Modification Date 与 Build Date 不同，
+    #   Board ID 是 NVIDIA 板号）。**新列只追加在末尾**，报告端按列号取前 10 列不受影响。
     : > "${dir}/nvswitch_fw.csv";  echo "index,bdf,version,infrom,build_guid,build_number,build_date,cec" > "${dir}/nvswitch_fw.csv"
     : > "${dir}/pex_fw.csv";       echo "index,bdf,model,version" > "${dir}/pex_fw.csv"
 
-    local idx dtype tbdf dmodel dver dinf duef dguid dnum ddate did
+    local idx dtype tbdf dmodel dver dinf duef dguid dnum ddate did dboard dproj dsku dmod
     while read -r idx dtype tbdf dmodel; do
         [ -z "$idx" ] && continue
         # v1.66.9：Blackwell（B200/B300）的 --version 输出夹着 component 二进制块（含 NUL），带 NUL 的文件会被 grep 判为 binary → 字段解析全空（实测 B300 上 8 张卡版本全显示 "—"）
@@ -310,9 +313,14 @@ run_gpufw() {
         dnum=$(_gpufw_field "$f" "Build Number")
         ddate=$(_gpufw_field "$f" "Build Date")
         did=$(_gpufw_field "$f" "Device ID")
-        printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
+        dboard=$(_gpufw_field "$f" "Board ID")
+        dproj=$(_gpufw_field "$f" "Project")
+        dsku=$(_gpufw_field "$f" "Chip SKU")
+        dmod=$(_gpufw_field "$f" "Modification Date")
+        printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
             "$idx" "$dtype" "$tbdf" "${did:-—}" "${dver:-—}" "${dinf:-—}" "${duef:-—}" \
-            "${dguid:-—}" "${dnum:-—}" "${ddate:-—}" >> "${dir}/nvflash_devices.csv"
+            "${dguid:-—}" "${dnum:-—}" "${ddate:-—}" \
+            "${dboard:-—}" "${dproj:-—}" "${dsku:-—}" "${dmod:-—}" >> "${dir}/nvflash_devices.csv"
         case "$dtype" in
             NVSwitch)
                 local cec

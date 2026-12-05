@@ -194,12 +194,15 @@ _gpufw_json_records() {
         [ -n "$only" ] && [ "$2" != "$only" ] && continue
         # CSV 字段可能带引号（如 cec 列存的是 "Not Present"）——去壳并转义，否则 JSON 会坏
         _dq() { local v="$1"; v="${v#\"}"; v="${v%\"}"; v="${v//\\/\\\\}"; v="${v//\"/\\\"}"; printf '%s' "$v"; }
-        local f1 f2 f3 f4 f5 f6 f7 f8 f9 f10
+        local f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14
         f1="$(_dq "$1")"; f2="$(_dq "$2")"; f3="$(_dq "$3")"; f4="$(_dq "$4")"; f5="$(_dq "$5")"
         f6="$(_dq "$6")"; f7="$(_dq "$7")"; f8="$(_dq "$8")"; f9="$(_dq "$9")"; f10="$(_dq "${10}")"
+        # v1.67.2：v1.67.2 起 CSV 末尾多 4 列（board_id/project/chip_sku/modify_date）；
+        #   旧采集没有这些列 → 变量为空，JSON 里输出空串（不报错，也不伪造值）
+        f11="$(_dq "${11:-}")"; f12="$(_dq "${12:-}")"; f13="$(_dq "${13:-}")"; f14="$(_dq "${14:-}")"
         case "$kind" in
-            dev)      printf '    {"idx": "%s", "type": "%s", "bdf": "%s", "device_id": "%s", "version": "%s", "infrom": "%s", "uefi": "%s", "build_guid": "%s", "build_number": "%s", "build_date": "%s"},\n' \
-                        "$f1" "$f2" "$f3" "$f4" "$f5" "$f6" "$f7" "$f8" "$f9" "$f10" ;;
+            dev)      printf '    {"idx": "%s", "type": "%s", "bdf": "%s", "device_id": "%s", "version": "%s", "infrom": "%s", "uefi": "%s", "build_guid": "%s", "build_number": "%s", "build_date": "%s", "board_id": "%s", "project": "%s", "chip_sku": "%s", "modify_date": "%s"},\n' \
+                        "$f1" "$f2" "$f3" "$f4" "$f5" "$f6" "$f7" "$f8" "$f9" "$f10" "$f11" "$f12" "$f13" "$f14" ;;
             nvswitch) printf '    {"index": "%s", "bdf": "%s", "version": "%s", "infrom": "%s", "build_guid": "%s", "build_number": "%s", "build_date": "%s", "cec": "%s"},\n' \
                         "$f1" "$f2" "$f3" "$f4" "$f5" "$f6" "$f7" "$f8" ;;
             pex)      printf '    {"index": "%s", "bdf": "%s", "model": "%s", "version": "%s"},\n' "$f1" "$f2" "$f3" "$f4" ;;

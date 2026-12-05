@@ -52,13 +52,13 @@ _g() { curl -sk --connect-timeout 5 --max-time 40 --netrc-file "$NETRC" "$1" 2>/
 # 取得 JSON 中某个 key 的字符串值（首个），空则输出 "-"
 _jget() {
     printf '%s' "$1" \
-        | tr -d '\' \
+        | tr -d '\\' \
         | grep -oE "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" \
         | head -1 | sed 's/.*:[[:space:]]*"//; s/"$//' \
         | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
 }
 
-_root=$(_g "https://${BMC_IP}/redfish/v1/Chassis" | tr -d '\')
+_root=$(_g "https://${BMC_IP}/redfish/v1/Chassis" | tr -d '\\')
 [ -n "$_root" ] || exit 0
 
 _ids=$(printf '%s' "$_root" | grep -oE '"@odata.id"[[:space:]]*:[[:space:]]*"/redfish/v1/Chassis/[A-Za-z0-9_.-]+"' \
