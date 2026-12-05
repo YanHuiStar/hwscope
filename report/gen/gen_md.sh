@@ -1209,6 +1209,18 @@ $(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
         echo "> 本机主机侧无独立 NVSwitch PCI 设备（集成式平台），版本取自 HMC 的固件清单（Redfish FirmwareInventory）。"
         echo ""
     fi
+    if [ -n "${HGFW_ROWS:-}" ]; then
+        # v1.66.13：HMC/Redfish 的 HGX 底板组件固件（HMC/SMA/FPGA/CPLD/ConnectX/ERoT 等）
+        echo "### HGX 底板组件固件（HMC / Redfish）"
+        echo ""
+        echo "| 组件 | 固件版本 |"
+        echo "|------|---------|"
+        printf '%s' "$HGFW_ROWS"
+        echo ""
+        echo "> 数据来源：HMC 固件清单（Redfish FirmwareInventory）。这些部件不在主机 PCIe 上，主机侧工具取不到；"
+        echo "> NVSwitch 见上表，GPU VBIOS 以上表 nvflash 结果为准。"
+        echo ""
+    fi
     if [ -n "${GPUFW_PEX_ROWS:-}" ]; then
         echo "### PEX 交换机固件"
         echo ""

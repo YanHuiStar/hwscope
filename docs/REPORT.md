@@ -85,6 +85,14 @@ CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、�
   远程采集同理：把 nvflash 放进目标机的项目目录（`tools/bin/nvflash/<版本>/`）就能采；没放就跳过并留日志。
 - 产出：`gpufw/nvflash_devices.csv`（v1.65.7 起；旧采集在 `firmware/` 下，报告端两种都能读）（逐设备）、`nvswitch_fw.csv`、`pex_fw.csv`、`nvflash_consistency.txt`、
   `nvflash_list.log` / `nvflash_lspci.log`（全量兜底）、`nvflash_audit.log`（停机起止与恢复结果）。
+- **集成式平台（B200/B300）的 NVSwitch 与 HGX 底板组件（v1.66.12/.13）**：这类平台把 NVSwitch 集成在模组/基板上，
+  **主机侧看不到**（`lspci` 无 NVSwitch 设备、`nvswitch-audit` 报 no supported NVSwitch、`nvflash --list` 只列 GPU），
+  版本只能从 **HMC 的固件清单（Redfish `UpdateService/FirmwareInventory`）**取，日志落在 `bmc/redfish_fw_versions.log`：
+  - `HGX_FW_NVSwitch_*` / `HGX_FW_ERoT_NVSwitch_*` → 报告渲染「**NVSwitch 固件（HMC / Redfish）**」表（替代 nvflash 表）；
+  - 其余 `HGX_FW_*`（HMC 本体 `BMC_0`、`ConnectX_*`、`SXM_SMA_*`、`FPGA_*`、`ERoT_*`、`NVLinkManagementNIC_*`）
+    → 「**HGX 底板组件固件（HMC / Redfish）**」表，同前缀同版本合并成 `ConnectX_0..7` 一行（`report/lib/hgx_fw_table.awk`）；
+  - JSON：`deep_firmware.nvswitch_redfish[]` 与 `deep_firmware.hgx_components[]`（逐条不合并，便于程序消费）；
+  - 判定文案里的 NVSwitch 版本同步改用该来源，避免显示「NVSwitch 固件 —（0 种版本）」。
 - JSON：`deep_firmware` 块（v1.66.7）—— `active`/`verdict`/`detail` + `gpu[]`/`nvswitch[]`/`pex[]`，字段与 CSV 同源
 - 报告：有数据才出「深度固件（nvflash）」段（GPU / NVSwitch / PEX 三张表）；
   **同机 GPU VBIOS 或 InfoROM 不一致 → ⚠️ WARN**（实测案例：8 张 A100 中 1 张 VBIOS 92.00.45.00.03、其余 92.00.81.00.01）。

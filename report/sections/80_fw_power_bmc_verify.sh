@@ -225,9 +225,22 @@ if [ "${_gpufw_data_n:-0}" -gt 0 ] 2>/dev/null; then
     #   HGX_FW_NVSwitch_0/1 与 HGX_FW_ERoT_NVSwitch_0/1 —— 这是该平台唯一途径。
     if [ -z "${GPUFW_NS_ROWS:-}" ] && [ -f "${BMC_DIR}/redfish_fw_versions.log" ]; then
         NVS_REDFISH_ROWS=$(grep -a -E '^HGX_FW_(ERoT_)?NVSwitch_[0-9]+=' "${BMC_DIR}/redfish_fw_versions.log" 2>/dev/null \
-            | sed 's/^HGX_FW_//' | awk -F= '{printf "| %s | %s |\n", $1, $2}')
+            | awk -F= '{printf "| %s | %s |\n", $1, $2}')
         NVS_REDFISH_N=$(printf '%s\n' "${NVS_REDFISH_ROWS:-}" | grep -c . 2>/dev/null)
         [ "${NVS_REDFISH_N:-0}" -gt 0 ] 2>/dev/null && GPUFW_ACTIVE=1
+    fi
+
+    # v1.66.13：**HMC/Redfish 的 HGX 底板组件固件**（不在主机 PCIe 上的部件）。
+    #   NVSwitch / ERoT_NVSwitch 已在上面的 NVSwitch 表、GPU 已由 nvflash 列（含 InfoROM/构建日期），
+    #   故这里排除这两类，只列 HMC(整机管理) / SMA / FPGA / CPLD / ConnectX / ERoT 等。
+    if [ -f "${BMC_DIR}/redfish_fw_versions.log" ]; then
+        HGFW_ROWS=$(grep -a -E '^HGX_FW_[A-Za-z0-9_]+=' "${BMC_DIR}/redfish_fw_versions.log" 2>/dev/null \
+            | grep -avE '^HGX_FW_(ERoT_)?NVSwitch_[0-9]+=' \
+            | grep -avE '^HGX_FW_GPU_[0-9]+=' \
+            | sed 's/^HGX_FW_//' \
+            | awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/hgx_fw_table.awk")
+        HGFW_N=$(printf '%s' "${HGFW_ROWS:-}" | grep -c . 2>/dev/null)
+        [ "${HGFW_N:-0}" -gt 0 ] 2>/dev/null && GPUFW_ACTIVE=1
     fi
     GPUFW_INF_LIST="${_g_inf_list:-}"
     _ns_list=$(grep -v '^index,' "${gpufw_nvswitch:-/nonexistent}" 2>/dev/null | awk -F, 'NF>=3 {c[$3]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
