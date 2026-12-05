@@ -70,6 +70,20 @@ bash report/report.sh <采集目录> --hwinfo   # 只生成硬件信息清单
 CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、网卡逐口（含 MAC、PSID、固件、位置）、
 硬盘逐块、电源逐颗、风扇逐组。空值统一 `—`；零新采集，全部取自既有解析结果。
 
+## 1c. 深度固件段（`--gpu-fw`，v1.64.0）
+
+常规采集拿不到的三类版本，只有用 nvflash 直接读 ROM 才有：**NVSwitch 固件、PEX 交换机固件、GPU InfoROM/构建批次**。
+
+- 采集：`sudo bash hwscope.sh --gpu-fw`（或 `MODULE_GPUFW=1`）——**默认关闭**，因为 nvflash 读 ROM 前必须卸载 NVIDIA 驱动，
+  模块会停 `nvidia-dcgm / nvidia-fabricmanager / nvidia-persistenced` 并 `rmmod`，GPU 约 1–2 分钟不可用，
+  采完自动恢复并校验「GPU 张数 / NVSwitch 节点数 / 三服务状态」。
+- 何时用：**验收时开，交付时一般不开**（到货点亮、业务未上线，或刷固件前后做对比）。
+- 产出：`firmware/nvflash_devices.csv`（逐设备）、`nvswitch_fw.csv`、`pex_fw.csv`、`nvflash_consistency.txt`、
+  `nvflash_list.log` / `nvflash_lspci.log`（全量兜底）、`nvflash_audit.log`（停机起止与恢复结果）。
+- 报告：有数据才出「深度固件（nvflash）」段（GPU / NVSwitch / PEX 三张表）；
+  **同机 GPU VBIOS 或 InfoROM 不一致 → ⚠️ WARN**（实测案例：8 张 A100 中 1 张 VBIOS 92.00.45.00.03、其余 92.00.81.00.01）。
+  验收清单对应项「GPU 固件一致」，**无深度数据时不加该项**（不把 N/A 计入数据不足）。
+
 ## 2. 章节结构
 
 Markdown 报告的章节顺序如下（`##` 级标题即 HTML 卡片与侧栏目录项）：

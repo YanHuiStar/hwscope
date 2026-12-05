@@ -1,0 +1,262 @@
+#!/bin/bash
+# =============================================================================
+#EN: gpufw module — deep GPU / NVSwitch / PEX firmware readout via nvflash
+#EN:
+#EN: **Off by default** (MODULE_GPUFW=0). Unlike every other module this one is
+#EN: NOT read-only with respect to the running system: nvflash refuses to answer
+#EN: while the NVIDIA kernel driver is loaded, so the module stops the GPU
+#EN: services (nvidia-dcgm / nvidia-fabricmanager / nvidia-persistenced),
+#EN: unloads the driver, reads the firmware, then restores everything.
+#EN: GPU work is paused for ~1-2 minutes — use it at acceptance time, not for
+#EN: routine delivery sweeps.
+#EN:
+#EN: Usage:
+#EN:   bash modules/17_gpufw.sh <output-dir>            # collect into <output-dir>/firmware/
+#EN:   bash modules/17_gpufw.sh <output-dir> -h [zh]    # this help
+#EN:   sudo bash hwscope.sh --gpu-fw                   # one-shot enable for a full run
+#EN:   MODULE_GPUFW=1 sudo bash hwscope.sh             # enable via environment
+#EN:
+#EN: Notes:
+#EN:   - Requires an `nvflash` binary: set NVFLASH_BIN, or have it on PATH,
+#EN:     or point at the copy bundled inside an NVIDIA FLD package.
+#EN:   - Refuses to run while compute processes hold the GPUs (override with
+#EN:     GPUFW_FORCE=1, e.g. after confirming the box is truly idle).
+#EN:   - Restores services and verifies GPU count / NVSwitch nodes afterwards;
+#EN:     the audit trail goes to firmware/nvflash_audit.log.
+#EN:
+#EN: Language: `-h zh` / `--help=zh` / HWSCOPE_LANG=zh.
+#EN:
+# 模块: 17_gpufw.sh — GPU/NVSwitch/PEX 深度固件（nvflash，默认关闭）
+# 输出目录: <OUTPUT_DIR>/firmware/
+#
+# 【为什么必须卸驱动】实测 DGX A100（A100-SXM4-40GB ×8 + NVSwitch ×6）：
+#   nvflash -i <idx> --version 在驱动加载时恒报
+#   "ERROR: ... it is necessary to unload the NVIDIA kernel driver first"，
+#   加 --offswdriver 也绕不过。只停 fabricmanager + persistenced 仍失败，
+#   必须连 nvidia-dcgm 一起停（dcgm hostengine 持有 /dev/nvidia*），
+#   之后 rmmod nvidia_uvm nvidia_drm nvidia_modeset nvidia 才能成功。
+# 【能拿到什么】GPU VBIOS / InfoROM / Build GUID / Build Date / UEFI-GOP；
+#   NVSwitch 固件 + InfoROM + CEC；PEX 交换机固件（这三类是 nvidia-smi 给不了的）。
+# =============================================================================
+
+MODULE_NAME="GPU/NVSwitch 深度固件"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+source "${SCRIPT_DIR}/../lib/common.sh" 2>/dev/null || true
+parse_help "$@"
+
+# 找 nvflash：显式指定 > PATH > FLD 包内的副本
+_gpufw_find_nvflash() {
+    if [ -n "${NVFLASH_BIN:-}" ] && [ -x "${NVFLASH_BIN}" ]; then
+        printf '%s' "${NVFLASH_BIN}"; return 0
+    fi
+    if command -v nvflash >/dev/null 2>&1; then
+        command -v nvflash; return 0
+    fi
+    local c
+    for c in /tools/nvidia/*/nvflash /tools/nvidia/*/*/nvflash /opt/nvidia/*/nvflash; do
+        [ -x "$c" ] && { printf '%s' "$c"; return 0; }
+    done
+    return 1
+}
+
+# 从 --version 输出里取字段
+_gpufw_field() { grep -m1 -E "^$2" "$1" 2>/dev/null | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r'; }
+
+run_gpufw() {
+    local output_dir="$1"
+    local dir="${output_dir}/firmware"
+    mkdir -p "$dir"
+
+    module_start "$MODULE_NAME"
+
+    # ① 平台门禁：无 NVIDIA GPU 直接跳过（AMD/昇腾无此能力）
+    if ! has_nvidia_gpu; then
+        module_skip "深度固件仅适用于 NVIDIA 平台（本机未识别到 NVIDIA GPU）"
+        { echo "# --- SKIP: 本机无 NVIDIA GPU，GPU/NVSwitch 深度固件读取不适用 ---"
+        } > "${dir}/00_skip_gpufw_no_nvidia.log"
+        module_end "$MODULE_NAME"
+        return 0
+    fi
+
+    # ② nvflash 工具门禁
+    local nvf
+    if ! nvf="$(_gpufw_find_nvflash)"; then
+        module_skip "未找到 nvflash（可 export NVFLASH_BIN=/path/to/nvflash，或指定 FLD 包内的副本）"
+        { echo "# --- SKIP: nvflash 不可用（nvflash 是读取 GPU/NVSwitch ROM 的唯一手段，nvidia-smi 无此字段）"
+          echo "# 获取途径：NVIDIA FLD 诊断包内 dgx/tests/tools/nvflash.*/nvflash，或厂商提供"
+          echo "# 指定方式：export NVFLASH_BIN=/path/to/nvflash"
+        } > "${dir}/00_skip_gpufw_no_nvflash.log"
+        module_end "$MODULE_NAME"
+        return 0
+    fi
+    run_and_log "${nvf} --list 2>&1 | head -1" "${dir}/nvflash_version.log"
+
+    # ③ 记录环境基线（用于恢复校验）
+    #   ★必须是模块级变量：restore 由 trap 在函数返回后触发，local 变量此时已销毁
+    #   （实测第一版用 local → 恢复校验里「卸载前」为空、被误判为校验不通过）
+    GPUFW_GPU_BEFORE=$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | grep -c .)
+    GPUFW_NS_BEFORE=$(ls /dev/nvidia-nvswitch* 2>/dev/null | wc -l)
+    GPUFW_RESTORED=0
+
+    # ④ 有用例占用时拒绝（除非显式强制）
+    local busy
+    busy=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null | grep -c .)
+    if [ "${busy:-0}" -gt 0 ] && [ "${GPUFW_FORCE:-0}" != "1" ]; then
+        { echo "# --- SKIP: 有 ${busy} 个计算进程占用 GPU，深度固件采集会中断它们"
+          echo "#        确认机器空闲后重跑；确需强行采集设 GPUFW_FORCE=1"
+          nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader 2>/dev/null
+        } > "${dir}/00_skip_gpufw_busy.log"
+        module_skip "有 ${busy} 个计算进程占用 GPU，跳过深度固件采集（不中断业务）"
+        module_end "$MODULE_NAME"
+        return 0
+    fi
+
+    # ★必须模块级：trap 在函数返回后触发，local 变量已销毁（实测因此服务没被拉起）
+    GPUFW_SVC_LIST="${GPUFW_SERVICES:-nvidia-dcgm nvidia-fabricmanager nvidia-persistenced}"
+    local t_start; t_start=$(date '+%Y-%m-%d %H:%M:%S')
+
+    _gpufw_restore() {
+        [ "${GPUFW_RESTORED:-0}" = "1" ] && return 0
+        GPUFW_RESTORED=1
+        local s gpu_after ns_after
+        modprobe nvidia 2>/dev/null
+        for s in ${GPUFW_SVC_LIST:-}; do systemctl start "$s" >/dev/null 2>&1; done
+        sleep 8
+        # 有的平台上 fabricmanager/dcgm 首次 start 会因驱动刚加载而失败 → 逐个复查，未起来的再 restart 一次
+        local _retry=""
+        for s in ${GPUFW_SVC_LIST:-}; do
+            [ "$(systemctl is-active "$s" 2>/dev/null)" = "active" ] || _retry="${_retry} $s"
+        done
+        if [ -n "$_retry" ]; then
+            for s in $_retry; do systemctl restart "$s" >/dev/null 2>&1; done
+            sleep 6
+        fi
+        gpu_after=$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | grep -c .)
+        ns_after=$(ls /dev/nvidia-nvswitch* 2>/dev/null | wc -l)
+        {
+            echo "===== 恢复 ====="
+            for s in ${GPUFW_SVC_LIST:-}; do printf '%-24s %s\n' "$s" "$(systemctl is-active "$s" 2>&1)"; done
+            printf 'GPU 数量   : %s（卸载前 %s）\n' "$gpu_after" "${GPUFW_GPU_BEFORE:-?}"
+            printf 'NVSwitch节点: %s（卸载前 %s）\n' "$ns_after" "${GPUFW_NS_BEFORE:-?}"
+            if [ "$gpu_after" != "${GPUFW_GPU_BEFORE:-0}" ] || [ "$ns_after" != "${GPUFW_NS_BEFORE:-0}" ]; then
+                echo "⚠️ 恢复校验不通过！请立刻人工核对："
+                echo "   modprobe nvidia && systemctl restart nvidia-persistenced nvidia-fabricmanager nvidia-dcgm"
+            else
+                echo "恢复校验通过 ✓"
+            fi
+        } 2>&1 | tee -a "${dir}/nvflash_audit.log"
+    }
+    trap _gpufw_restore EXIT INT TERM
+
+    # ⑤ 停服务 + 卸驱动
+    {
+        echo "===== 深度固件采集审计 ====="
+        echo "开始时间   : ${t_start}"
+        echo "nvflash    : ${nvf}"
+        echo "停止服务   : ${GPUFW_SVC_LIST}"
+        echo "前置基线   : GPU ${GPUFW_GPU_BEFORE} 张 / NVSwitch 节点 ${GPUFW_NS_BEFORE} 个"
+    } > "${dir}/nvflash_audit.log"
+
+    local s m
+    for s in ${GPUFW_SVC_LIST:-}; do systemctl stop "$s" >/dev/null 2>&1; done
+    sleep 4
+    for m in nvidia_uvm nvidia_drm nvidia_modeset nvidia; do rmmod "$m" 2>/dev/null; done
+    sleep 2
+    if [ -n "$(lsmod 2>/dev/null | awk '/^nvidia/ {print $1}')" ]; then
+        {
+            echo "卸载失败：仍加载 [$(lsmod | awk '/^nvidia/ {print $1}' | tr '\n' ' ')]"
+            echo "常见原因：仍有进程持有 /dev/nvidia*（docker 容器、自定义服务）；用 fuser -v /dev/nvidia* 排查"
+        } >> "${dir}/nvflash_audit.log"
+        echo -e "${YELLOW:-}[WARN] 驱动未能完全卸载，深度固件采集放弃（已恢复服务）${NC:-}"
+        module_end "$MODULE_NAME"
+        return 0
+    fi
+
+    # ⑥ 设备清单
+    timeout 120 "$nvf" --list 2>&1 | tr -d '\r' > "${dir}/nvflash_list.log"
+    timeout 120 "$nvf" --lspci 2>&1 | tr -d '\r' > "${dir}/nvflash_lspci.log"
+
+    # ⑦ 逐设备读版本（GPU + NVSwitch + PEX）
+    : > "${dir}/nvflash_devices.csv"
+    echo "idx,type,bdf,device_id,version,infrom,uefi,build_guid,build_number,build_date" > "${dir}/nvflash_devices.csv"
+    : > "${dir}/nvswitch_fw.csv";  echo "index,bdf,version,infrom,build_guid,build_number,build_date,cec" > "${dir}/nvswitch_fw.csv"
+    : > "${dir}/pex_fw.csv";       echo "index,bdf,model,version" > "${dir}/pex_fw.csv"
+
+    local idx dtype tbdf dmodel dver dinf duef dguid dnum ddate did
+    while read -r idx dtype tbdf dmodel; do
+        [ -z "$idx" ] && continue
+        timeout 90 "$nvf" -i "$idx" --version 2>&1 | tr -d '\r' > "${dir}/nvflash_idx_${idx}.log"
+        local f="${dir}/nvflash_idx_${idx}.log"
+        dver=$(_gpufw_field "$f" "Version")
+        dinf=$(_gpufw_field "$f" "InfoROM Version")
+        duef=$(_gpufw_field "$f" "UEFI Version")
+        dguid=$(_gpufw_field "$f" "Build GUID")
+        dnum=$(_gpufw_field "$f" "Build Number")
+        ddate=$(_gpufw_field "$f" "Build Date")
+        did=$(_gpufw_field "$f" "Device ID")
+        printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
+            "$idx" "$dtype" "$tbdf" "${did:-—}" "${dver:-—}" "${dinf:-—}" "${duef:-—}" \
+            "${dguid:-—}" "${dnum:-—}" "${ddate:-—}" >> "${dir}/nvflash_devices.csv"
+        case "$dtype" in
+            NVSwitch)
+                local cec
+                cec=$(timeout 60 "$nvf" -i "$idx" --querycec 2>&1 | tr -d '\r' | grep -iE 'cec|error' | head -1)
+                case "$cec" in *"No NVIDIA display adapters"*) cec="Not Present" ;; esac
+                printf '%s,%s,%s,%s,%s,%s,%s,"%s"\n' "$idx" "$tbdf" "${dver:-—}" "${dinf:-—}" \
+                    "${dguid:-—}" "${dnum:-—}" "${ddate:-—}" "${cec:-—}" >> "${dir}/nvswitch_fw.csv" ;;
+            PEX)
+                printf '%s,%s,%s,%s\n' "$idx" "$tbdf" "$dmodel" "${dver:-—}" >> "${dir}/pex_fw.csv" ;;
+        esac
+    done < <(awk '
+        # nvflash --list 行格式：<0>  Graphics Device      (10DE,20B0,10DE,134F) S:00,B:07,D:00,F:00
+        #   字段按空白切分后 $1=<0> $2=Graphics/PEXxxxx $3=Device $4=(ids) $5=S:..,B:..,D:..,F:..
+        /^<[0-9]+>/ {
+            idx = $1; gsub(/[<>]/, "", idx)
+            model = $2
+            bdf = ""
+            for (i = 2; i <= NF; i++) {
+                if ($i ~ /B:[0-9A-Fa-f]+/) {
+                    bus = $i; sub(/.*B:/, "", bus); sub(/,.*/, "", bus)
+                    dev = $i; sub(/.*D:/, "", dev); sub(/,.*/, "", dev)
+                    bdf = bus ":" dev ".0"
+                    break
+                }
+            }
+            type = "Other"
+            if ($0 ~ /1AF1|1AF2|22A3|22A4/)        type = "NVSwitch"
+            else if (model ~ /^PEX/)                type = "PEX"
+            else if (model == "Graphics")           type = "GPU"
+            printf "%s|%s|%s|%s\n", idx, type, bdf, model
+        }' "${dir}/nvflash_list.log" | tr '|' '\t')
+
+    # ⑧ 一致性快照（供报告端判定，不在这里下结论）
+    {
+        echo "GPU VBIOS 版本分布:"
+        awk -F, '$2=="GPU" {c[$5]++} END {for (k in c) printf "  %s ×%d\n", k, c[k]}' "${dir}/nvflash_devices.csv"
+        echo "GPU InfoROM 分布:"
+        awk -F, '$2=="GPU" {c[$6]++} END {for (k in c) printf "  %s ×%d\n", k, c[k]}' "${dir}/nvflash_devices.csv"
+        echo "NVSwitch 固件分布:"
+        awk -F, 'NR>1 {c[$3]++} END {for (k in c) printf "  %s ×%d\n", k, c[k]}' "${dir}/nvswitch_fw.csv"
+        echo "PEX 固件分布:"
+        awk -F, 'NR>1 {c[$4]++} END {for (k in c) printf "  %s ×%d\n", k, c[k]}' "${dir}/pex_fw.csv"
+    } > "${dir}/nvflash_consistency.txt" 2>/dev/null
+
+    write_manifest "${dir}/manifest.txt" \
+        "gpufw_devices" "nvflash_devices.csv" \
+        "gpufw_nvswitch" "nvswitch_fw.csv" \
+        "gpufw_pex" "pex_fw.csv" \
+        "gpufw_consistency" "nvflash_consistency.txt" \
+        "gpufw_list" "nvflash_list.log" \
+        "gpufw_lspci" "nvflash_lspci.log" \
+        "gpufw_audit" "nvflash_audit.log"
+
+    module_end "$MODULE_NAME"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    if [ -z "$1" ]; then
+        echo "Usage: $0 <output_dir>"
+        exit 1
+    fi
+    run_gpufw "$1"
+fi

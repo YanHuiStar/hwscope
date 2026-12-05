@@ -709,6 +709,16 @@ gen_acceptance() {
     if [ "${GPU_PCI_N:-0}" -gt "${GPU_NVML_N:-0}" ] 2>/dev/null; then
         _miss_n=$(( GPU_PCI_N - GPU_NVML_N ))
         add_item "GPU 数量完整" "FAIL" "PCI 枚举 ${GPU_PCI_N} 张，驱动仅接管 ${GPU_NVML_N} 张——**${_miss_n} 张未接管**（BDF ${GPU_MISSING_BDFS:-未知}）${GPU_MISSING_CAUSE:+<br>dmesg: ${GPU_MISSING_CAUSE}}<br>处置：重插该卡 / 查供电与固件，必要时 RMA；此项反映「卡在但驱动起不来」，与「平台无卡」不同"
+add_item "GPU 数量完整" "FAIL" "PCI 枚举 ${GPU_PCI_N} 张，驱动仅接管 ${GPU_NVML_N} 张——**${_miss_n} 张未接管**（BDF ${GPU_MISSING_BDFS:-未知}）${GPU_MISSING_CAUSE:+<br>dmesg: ${GPU_MISSING_CAUSE}}<br>处置：重插该卡 / 查供电与固件，必要时 RMA；此项反映「卡在但驱动起不来」，与「平台无卡」不同"
+
+    # v1.64.0：深度固件（仅当采集时开了 --gpu-fw 才有数据；无数据不加项，避免把 N/A 计入「数据不足」）
+    if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
+        if [ "${GPUFW_VERDICT:-PASS}" = "WARN" ]; then
+            add_item "GPU 固件一致" "WARN" "${GPUFW_DETAIL}"
+        else
+            add_item "GPU 固件一致" "PASS" "${GPUFW_DETAIL}"
+        fi
+    fi
     fi
 
     # ── v1.53.37：PCIe AER 错误（仅检出才追加项，不改变默认项数）──

@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.63.3 (2026-10)
+# Version : 1.64.0 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -70,6 +70,7 @@ MODULES=(
     "14:dcgm:run_dcgm:DCGM 诊断(条件)"
     "15:firmware:run_firmware:固件合规 (VBIOS/BMC/NIC/NVSwitch)"
     "16:power:run_power:能耗台账 (累计能耗)"
+    "17:gpufw:run_gpufw:深度固件 GPU/NVSwitch/PEX (nvflash，默认关)"
     "99:os:run_os:OS 基础信息"
 )
 
@@ -83,9 +84,10 @@ MODULE_SWITCH[raid]="${MODULE_RAID:-1}"; MODULE_SWITCH[psu]="${MODULE_PSU:-1}"
 MODULE_SWITCH[fan]="${MODULE_FAN:-1}"; MODULE_SWITCH[bmc]="${MODULE_BMC:-1}"
 MODULE_SWITCH[nvsm]="${MODULE_NVSM:-1}"; MODULE_SWITCH[dcgm]="${MODULE_DCGM:-1}"
 MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_POWER:-1}"
+MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.63.3"
+HWSCOPE_VERSION="v1.64.0"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -121,6 +123,7 @@ usage() {
         echo "  --hgx-bmc-ip <IP>               HGX 基板 BMC 地址"
         echo "  --hgx-bmc-user <user>           HGX 基板 BMC 用户名（默认 admin）"
         echo "  --hgx-bmc-pass <pass>           HGX 基板 BMC 密码（明文参数）"
+        echo "  --gpu-fw                        采集 GPU/NVSwitch/PEX 深度固件（nvflash；会停 GPU 服务约 1–2 分钟，验收时用）"
         echo "  --lang en|zh                    本次运行的语言（默认 en；等同 '-h zh' 的持久形式）"
         echo "  -q, --quiet                     静默模式（仅输出异常）"
         echo "  -h, --help [en|zh]              显示此帮助（默认英文；'-h zh' 看中文）"
@@ -167,6 +170,7 @@ usage() {
     echo "  --hgx-bmc-ip <IP>               HGX baseboard BMC address"
     echo "  --hgx-bmc-user <user>           HGX baseboard BMC user name (default admin)"
     echo "  --hgx-bmc-pass <pass>           HGX baseboard BMC password (plain argument)"
+    echo "  --gpu-fw                        collect deep GPU/NVSwitch/PEX firmware (nvflash; pauses GPU services ~1-2 min)"
     echo "  --lang en|zh                    session-wide language (default en; same as '-h zh' but persistent)"
     echo "  -q, --quiet                     quiet mode (warnings and errors only)"
     echo "  -h, --help [en|zh]              show this help (default English; '-h zh' for Chinese)"
@@ -228,6 +232,8 @@ while [[ $# -gt 0 ]]; do
             # 模拟模式：每模块等待 N 秒（--sim 或 --sim N，N 默认 5）
             if [[ "${2:-}" =~ ^[0-9]+$ ]]; then SIM_DELAY="$2"; shift 2; else SIM_DELAY=5; shift; fi ;;
         --no-module) NO_MODULE=1; shift ;;
+        # v1.64.0：深度固件（GPU/NVSwitch/PEX，需停 GPU 服务卸驱动）——默认关，本参数一次性开启
+        --gpu-fw|--deep-fw) MODULE_GPUFW=1; shift ;;
         --test-dir)
             if [ -z "${2:-}" ] || [ ! -d "$2" ]; then
                 echo -e "${RED}错误: --test-dir 需要有效压测目录路径（如 logs/test/20260818120000）${NC}"; exit 1

@@ -1153,6 +1153,45 @@ $(if [ "${FW_COMPLIANCE_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
     [ -n "$FW_SUMMARY" ] && echo "> ${FW_SUMMARY}"
 fi)
 
+$(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
+    echo ""
+    echo "## 深度固件（nvflash）"
+    echo ""
+    # 注意：这里不能出现反引号——双引号内的反引号会被 bash 当命令替换执行（实测把整段 nvidia-smi 输出塞进了说明行）
+    echo "> 采集时开启深度模式（停 GPU 服务后由 nvflash 直接读 ROM）：这部分版本 nvidia-smi 读不到，含 NVSwitch 与 PEX 交换机固件。"
+    echo ""
+    if [ -n "${GPUFW_DEV_ROWS:-}" ]; then
+        echo "### GPU 固件"
+        echo ""
+        echo "| # | BDF | VBIOS | InfoROM | 构建日期 |"
+        echo "|---|-----|-------|---------|----------|"
+        printf '%s' "$GPUFW_DEV_ROWS"
+        echo ""
+    fi
+    if [ -n "${GPUFW_NS_ROWS:-}" ]; then
+        echo "### NVSwitch 固件"
+        echo ""
+        echo "| # | BDF | 固件版本 | InfoROM | 构建日期 |"
+        echo "|---|-----|---------|---------|----------|"
+        printf '%s' "$GPUFW_NS_ROWS"
+        echo ""
+    fi
+    if [ -n "${GPUFW_PEX_ROWS:-}" ]; then
+        echo "### PEX 交换机固件"
+        echo ""
+        echo "| # | BDF | 型号 | 固件版本 |"
+        echo "|---|-----|------|---------|"
+        printf '%s' "$GPUFW_PEX_ROWS"
+        echo ""
+    fi
+    if [ -n "${GPUFW_DETAIL:-}" ]; then
+        case "${GPUFW_VERDICT:-}" in
+            WARN) echo "> ⚠️ ${GPUFW_DETAIL}" ;;
+            *)    echo "> ✅ ${GPUFW_DETAIL}" ;;
+        esac
+    fi
+fi)
+
 ## 健康检查
 | 项 | 状态 |
 |----|------|

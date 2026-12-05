@@ -114,6 +114,7 @@ bash modules/04_gpu.sh /path/output           # 单模块（调试）
 | 14 | dcgm | DCGM 诊断（条件执行）| dcgmi | `MODULE_DCGM` |
 | 15 | firmware | 固件清单与合规（BIOS / BMC / GPU VBIOS / 微码 / 网卡 / 存储 / NVSwitch，厂商无关）| 对照 `conf/fw_required.txt` | `MODULE_FIRMWARE` |
 | 16 | power | 能耗台账（累计能耗）| BMC 累计能耗 + DCMI/Redfish 快照 | `MODULE_POWER` |
+| 17 | gpufw | 深度固件：GPU VBIOS/InfoROM、NVSwitch、PEX 交换机（nvflash 直读 ROM）| 默认 **关**，`--gpu-fw` 或 `MODULE_GPUFW=1` 开启；会停 GPU 服务并卸驱动约 1–2 分钟，**验收时用、交付时一般不用** |
 | 99 | os | OS 基础信息 | — | `MODULE_OS` |
 
 > 单模块调试：`bash modules/<NN>_<模块>.sh <输出目录>`；开关默认全开，在 `conf/hwscope.conf` 置 0 即关闭对应模块。

@@ -177,3 +177,45 @@ if [ "$BMC_VERIFY" -eq 1 ] && [ "$BMC_PRESENT" -eq 1 ]; then
     _res=$(consistency_verdict "$_os_v" "$_bmc_v" ""); BMC_CONSISTENCY="${BMC_CONSISTENCY}CPU型号|${_os_v}|${_bmc_v}|${_res}"$'\n'
     BMC_CONSISTENCY=$(printf '%b' "$BMC_CONSISTENCY")
 fi
+
+
+# ─── v1.64.0：深度固件（GPU/NVSwitch/PEX，nvflash 读出）───────────────────────
+#   只在采集时开了 MODULE_GPUFW（`--gpu-fw`）才有数据；没有就整段不显示，
+#   与「固件合规」段同一原则（未采集不显示，不制造空表）。
+#   数据来源：firmware/nvflash_devices.csv（GPU+NVSwitch+PEX 逐设备）、
+#             nvswitch_fw.csv、pex_fw.csv、nvflash_consistency.txt
+GPUFW_ACTIVE=0
+GPUFW_DEV_ROWS=""; GPUFW_NS_ROWS=""; GPUFW_PEX_ROWS=""
+GPUFW_VERDICT=""; GPUFW_DETAIL=""
+load_manifest "${FW_DIR}" gpufw_devices "nvflash_devices.csv"
+load_manifest "${FW_DIR}" gpufw_nvswitch "nvswitch_fw.csv"
+load_manifest "${FW_DIR}" gpufw_pex "pex_fw.csv"
+
+if [ -f "${gpufw_devices:-/nonexistent}" ] && grep -qv '^#' "${gpufw_devices}" 2>/dev/null; then
+    GPUFW_ACTIVE=1
+    # GPU 逐卡（一致性问题最常出在这里）
+    GPUFW_DEV_ROWS=$(grep -v '^idx,' "${gpufw_devices}" 2>/dev/null | awk -F, '
+        $2 == "GPU" { n++; printf "| %s | %s | %s | %s | %s |\n", n, $3, $5, $6, $10 }')
+    # NVSwitch 逐颗
+    GPUFW_NS_ROWS=$(grep -v '^index,' "${gpufw_nvswitch:-/nonexistent}" 2>/dev/null | awk -F, '
+        NF >= 3 { n++; printf "| %s | %s | %s | %s | %s |\n", n, $2, $3, $4, $7 }')
+    # PEX 交换机
+    GPUFW_PEX_ROWS=$(grep -v '^index,' "${gpufw_pex:-/nonexistent}" 2>/dev/null | awk -F, '
+        NF >= 4 { n++; printf "| %s | %s | %s | %s |\n", n, $2, $3, $4 }')
+
+    # 一致性判定：GPU VBIOS / InfoROM 分几种版本
+    _g_rom_n=$(grep -v '^idx,' "$gpufw_devices" | awk -F, '$2=="GPU" {print $5}' | sort -u | grep -c .)
+    _g_inf_n=$(grep -v '^idx,' "$gpufw_devices" | awk -F, '$2=="GPU" {print $6}' | sort -u | grep -c .)
+    _g_rom_list=$(grep -v '^idx,' "$gpufw_devices" | awk -F, '$2=="GPU" {c[$5]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
+    _g_inf_list=$(grep -v '^idx,' "$gpufw_devices" | awk -F, '$2=="GPU" {c[$6]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
+    _ns_n=$(grep -v '^index,' "${gpufw_nvswitch:-/nonexistent}" 2>/dev/null | awk -F, 'NF>=3 {print $3}' | sort -u | grep -c .)
+    _ns_list=$(grep -v '^index,' "${gpufw_nvswitch:-/nonexistent}" 2>/dev/null | awk -F, 'NF>=3 {c[$3]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
+
+    if [ "${_g_rom_n:-0}" -gt 1 ] || [ "${_g_inf_n:-0}" -gt 1 ]; then
+        GPUFW_VERDICT="WARN"
+        GPUFW_DETAIL="同机 GPU 固件不一致 —— VBIOS：${_g_rom_list:-—}；InfoROM：${_g_inf_list:-—}（建议统一刷到同版本后再交付）"
+    else
+        GPUFW_VERDICT="PASS"
+        GPUFW_DETAIL="GPU 固件一致（VBIOS ${_g_rom_list:-—}）；NVSwitch 固件 ${_ns_list:-—}${_ns_n:+（${_ns_n} 种版本）}"
+    fi
+fi
