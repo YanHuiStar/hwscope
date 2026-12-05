@@ -235,7 +235,7 @@ tools\win\remote_collect.ps1 -H root@<target-IP> -Modules gpu,cpu -OutDir D:\hwo
 tools\win\remote_collect.bat -H root@<target-IP> -InstallItems 1,2   # 先远端安装基础与压测依赖再采集（v1.42.1）
 ```
 
-- **与 sh 版的差异**：root 或免 sudo 场景走单次认证模式（v1.48.63，一条 ssh 完成推送 → 采集 → 回拉，只需输入 1 次密码；普通用户加 sudo 仍为 3 次）；采集进度实时显示（远端输出经 stderr 透传）；host key 变更自动处理（v1.48.82：备份 known_hosts → 清旧记录 → 打印新旧指纹 → 自动重试一次）；无 ControlMaster（Windows OpenSSH 不支持）
+- **与 sh 版的差异**：走 `scp 推送 → ssh 执行 → scp 回拉` 三步（v1.67.4 起统一，密码仍只输 1 次，经 SSH_ASKPASS 复用；原「一条 ssh 塞包」模式因 Windows 上会挂死已移除）
 - 依赖：Windows 自带的 OpenSSH 客户端与 tar（零新依赖）
 - 认证：交互式密码，每步失败自动重试 3 次
 - `-InstallItems <1,2,...>`：远端先执行 `install_tool.sh -c <列表> -y` 非交互安装依赖（安装与采集合并为一条 ssh 命令）

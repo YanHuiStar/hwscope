@@ -167,6 +167,10 @@ bash tools/cleanup.sh --force   # 跳过确认
 | `-h` / `--help` | 显示帮助 |
 
 删除 `output/` 与 `logs/`（先显示各自体积与文件数），不触碰源码。v1.50.5 起未知参数明确报错退出；
+- **Windows 远程采集认证流程（v1.67.4）**：统一走 `scp 推送 → ssh 执行 → scp 回拉`；原先的
+  「单次认证模式」（项目包经 ssh stdin 灌入、一条连接完成）已删除 —— 实测在 OpenSSH for Windows 上
+  会挂死（远端 `tar xzf -` 空转、目标目录为空、本机堆多个 ssh.exe）。密码仍只输一次（SSH_ASKPASS）。
+
 此前仅识别 `--force`，其余参数被静默忽略后仍进入清理流程。Windows 版：`tools/win/cleanup.ps1` / `.bat`。
 
 ---

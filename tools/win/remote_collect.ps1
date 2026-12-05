@@ -470,37 +470,15 @@ try {
     # v1.48.57：回拉前快照 remote_output 已有目录——本次导入的机器目录 = 新增目录（历史多机目录时不可全局搜 json，否则会取到旧机器）
     $dirsBefore = @(Get-ChildItem $remoteOutDir -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
 
-    if ((-not $Sudo) -and (-not $NeedBmcPipe)) {
-        # ── 单次认证模式（v1.48.63）：一条 ssh 连接完成 推送 → 采集 → 回拉，全程只输 1 次密码 ──
-        # 做法：本地 tar 经 stdin 送入（远端 `tar xzf -` 直接解包）；远端采集输出重定向到 stderr
-        #       （本地仍逐行实时可见）；结果 tar 从 stdout 回来，由 cmd /c 重定向落盘（二进制安全，
-        #       不经 PowerShell 管道）。对比原三步：不再有三次独立认证（原每步各带 ConnectTimeout=10，
-        #       密码输得慢就容易超时），也没有步骤间的等待。
-        # 限制：stdin 要承载数据，故不能加 -t —— 仅适用于 root/免 sudo 场景（普通用户 + sudo 需 tty
-        #       交互输 sudo 密码，与 stdin 冲突 → 走下方原三步流程）。
-        # 注意：远端脚本只用 ; 连接、不用 &&（cmd 会剥 ssh 命令引号并把 && 当本地分隔符）；
-        #       双引号串内的 $? / $rc 必须用反引号转义，否则会被 PowerShell 本地展开。
-        Write-Host "[INFO] 单次认证模式：通过一次 ssh 连接完成推送、采集与回拉（仅需输入一次密码）" -ForegroundColor Yellow
-        $preCmd = ""
-        if ($InstallItems) {
-            $preCmd = "bash tools/install_tool.sh -c $InstallItems -y; rc=`$?; if [ `$rc -ne 0 ]; then rm -rf $RemoteDir; exit `$rc; fi; "
-            Write-Host "[INFO]   远端先非交互安装依赖: install_tool -c $InstallItems -y" -ForegroundColor Gray
-        }
-        # v1.54.15：回拉 tar **必须只用一个 -C**（`-C DIR output logs`）。
-        #   原写法 `-C $RemoteDir/output . -C $RemoteDir logs` 在 GNU tar 下报
-        #   "-C ... has no effect / Exiting with failure status"（exit=2），**logs/ 根本没进包**
-        #   （实测 291KB vs 607KB），而单次认证模式用 `exit $rc` 吞掉了这个错误码 → 静默丢日志包。
-        $rs = "cd /tmp; rm -rf $RemoteDir; mkdir -p $RemoteDir; tar xzf - -C $RemoteDir 2>/dev/null; cd $RemoteDir; find . -type f \( -name '*.sh' -o -name '*.conf' -o -name '*.awk' \) -exec sed -i 's/\r$//' {} + 2>/dev/null; find . -type f -name '*.sh' -exec chmod +x {} + 2>/dev/null; chmod +x tools/bin/nvflash/*/nvflash 2>/dev/null; # ^ v1.66.6：把推过去的脚本行尾归一为 LF（Windows 工作区可能是 CRLF；CRLF 会让 bash 续行/awk 失效 → 模块静默取不到数据）
- ${preCmd}bash hwscope.sh$hwArgStr >&2; rc=`$?; if [ `$rc -eq 0 ]; then mkdir -p $RemoteDir/.pack; cp -a $RemoteDir/output/. $RemoteDir/.pack/ 2>/dev/null; cp -a $RemoteDir/logs $RemoteDir/.pack/logs 2>/dev/null; tar czf - --warning=no-timestamp -C $RemoteDir/.pack .; fi; rm -rf $RemoteDir; exit `$rc"
-        $rc = Invoke-SSHRetry "远程采集" { & cmd /c ("ssh $SSHOpts -T $H `"$rs`" < `"$pushFile`" > `"$pullFile`"") } -HostName $H
-        if ($rc -ne 0) {
-            if ($InstallItems) { Write-Host "[ERROR] 远端安装/采集失败 (exit=$rc；安装失败请检查目标机包源可达性)" -ForegroundColor Red }
-            else { Write-Host "[ERROR] 远程采集失败 (exit=$rc)" -ForegroundColor Red }
-            exit $rc
-        }
-    } else {
+    # v1.67.4：**移除「单次认证模式」（tar 经 ssh stdin 推送）** —— 实测 Windows 上会挂死：
+    #   现象：本地卡在「[INFO] 单次认证模式…」不动，远端 `tar xzf -` 空转数分钟、目标目录始终为空，
+    #   本机残留多个 ssh.exe（每次重试各一个）。原因是 24MB tar 走 ssh stdin + stderr 经 PowerShell
+    #   管道流式转发这条组合在 OpenSSH for Windows 上不稳定（管道一侧阻塞后两侧互等）。
+    #   密码只输一次这点由 v1.54.16 的 SSH_ASKPASS 保证，不依赖「一条连接」，故一律走
+    #   「scp 推送 → ssh 执行 → scp 回拉」三步（与 Linux 版同构，Windows 上已验证稳定）。
+    Write-Host "[INFO] 推送 → 采集 → 回拉（密码只输一次，走 scp/ssh 三步）" -ForegroundColor Gray
         # ── 原三步模式：普通用户 + sudo（sudo 需 tty 交互输密码，无法与 stdin 传数据共存） ──
-        Write-Host "[INFO] 三步模式（普通用户 + sudo 需 tty）：推送 → 执行 → 回拉（3 次密码）..." -ForegroundColor Yellow
+        Write-Host "[INFO] 推送 → 执行 → 回拉（scp/ssh；密码已缓存，本次不再提示）" -ForegroundColor Gray
         # 2. scp 推送（认证失败自动重试）
         $rc = Invoke-SSHRetry "scp 推送" { & scp $SSHOpts.Split(" ") $pushFile "${H}:${RemoteDir}.tgz" } -HostName $H
         if ($rc -ne 0) { Write-Host "[ERROR] 项目推送失败 (exit=$rc)" -ForegroundColor Red; exit 1 }
@@ -587,7 +565,6 @@ try {
         #   远端临时目录与 pull 包留在 /tmp，由系统清理策略回收；如要立刻清，可手工：
         #     ssh <host> "rm -rf /tmp/hwscope_remote_*"
         Write-Host "[INFO] 远端临时目录保留（/tmp/hwscope_remote_*），由系统清理" -ForegroundColor Gray
-    }
     Remove-Item $pushFile -Force -ErrorAction SilentlyContinue
 
     # v1.48.99：改为**先解到暂存目录**再逐机器精准替换——原实现直接 `tar x -C remoteOutDir` 是纯覆盖式解包，

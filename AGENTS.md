@@ -300,6 +300,16 @@ HwScope (Hardware Scope) — 服务器硬件一键巡检采集系统。逐件、
   **注意区分两种情形**：有 BMC 但 KCS 无响应（`ipmitool mc info` 失败）**仍应询问**，因为用户可能知道带外 IP。
   另：无 BMC 的机器采集照常进行，BMC/IPMI 相关验收项按「平台固有 N/A」处理、不计入数据不足——
   「没有 BMC 就用不了」是误解，核心采集（主板/CPU/内存/GPU/存储/网络/风扇/电源）全都不依赖 BMC。
+- **Windows 远程采集禁止把项目包从 ssh stdin 灌入（v1.67.4 立规，真挂死）**：`tar czf - | ssh host 'tar xzf -'`
+  这种"一条连接塞包"在小包（<1 MB）上能用，包一变大就挂死 —— **实测 24 MB 包**：界面停在提示行不动，
+  远端 `tar xzf -` 空转数分钟、目标目录始终为空，本机残留多个 `ssh.exe`（每次重试各一个），
+  即 stdin 与 stderr 管道互等（OpenSSH for Windows 特有；Linux 版同写法没这问题）。**规则**：
+  ① Windows 侧一律 `scp 推送 → ssh 执行 → scp 回拉`，密码只输一次靠 `SSH_ASKPASS`，与"几条连接"无关；
+  ② **改动推送包内容（如把 `tools/bin/nvflash` 加回去）＝改了数据量，必须在该平台上实跑一次全链路**，
+  不能只看打包成功、`bash -n`/ParseFile 通过；
+  ③ 判断"输出被吞"还是"真挂死"的取证顺序：本机 `tasklist | grep ssh.exe` 是否有残留 + 远端
+  `ps -eo pid,etime,cmd | grep hwscope_remote` 与目标目录是否为空 —— 目录空+进程在转＝没推上去，不是排版问题。
+
 - **Windows 自带的是 bsdtar，不认 GNU tar 的选项（v1.56.4 立规，真实事故）**：`tools/win/*.ps1` 里本地打包走
   `tar.exe`（`C:\Windows\System32\tar.exe`，libarchive/bsdtar），**不支持** `--warning=no-timestamp` 这类
   GNU 扩展——加了会打印 `Option --warning=no-timestamp is not supported` + usage 并直接让打包失败

@@ -100,9 +100,13 @@ tools\win\remote_collect.bat -H root@<host> --BmcIp <BMC-IP> --HgxBmcIp <HGX-BMC
 
 #### 认证与会话
 
-- **单次认证模式**（v1.48.63）：root 或 `--NoSudo` 时，一条 ssh 内完成推送 → 采集 → 回拉，只需一次密码。
-- **三步模式**：给出 BMC 参数且远端免 sudo 时自动改走此模式 —— 单次认证模式的 stdin 被项目包占用，
-  无法同时携带 BMC 密码。
+- **固定三步流程**（v1.67.4 起统一）：`scp 推送 → ssh 执行 → scp 回拉`，与 Linux 版同构。
+  **原来的「单次认证模式」（v1.48.63：把项目 tar 从 ssh stdin 灌进去，一条连接完成全部）已移除** ——
+  实测 Windows 上会挂死：界面停在该提示行不动，远端 `tar xzf -` 空转数分钟、目标目录始终为空，
+  本机残留多个 `ssh.exe`（每次重试各一个）。24 MB 包走 ssh stdin、同时 stderr 又要经 PowerShell
+  管道流式转发，这条组合在 OpenSSH for Windows 上不稳定（一侧阻塞后两侧互等）。
+  密码只输一次这点由 `SSH_ASKPASS` 保证，与「一条连接」无关。
+- **BMC 密码通道**：远端免 sudo 时经 stdin 送入（`read -r` 后 export），完全不进命令行。
 - **SSH 密码只输一次**（v1.54.16）：开头提示一次，经 OpenSSH 原生 `SSH_ASKPASS` 复用（askpass 脚本内只有
   变量名、无密码本体）；探测失败（旧版 OpenSSH）自动退回逐条提示。
 - Windows OpenSSH 无 ControlMaster，每步认证失败自动重试 3 次（最多 3 次密码输入）。
