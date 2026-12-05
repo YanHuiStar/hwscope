@@ -17,8 +17,9 @@
 #EN:   MODULE_GPUFW=1 sudo bash hwscope.sh             # enable via environment
 #EN:
 #EN: Notes:
-#EN:   - Requires an `nvflash` binary: set NVFLASH_BIN, or put a copy in
-#EN:     tools/bin/nvflash/<version>/nvflash (see tools/nvflash_extract.sh), or have it on PATH,
+#EN:   - Requires an `nvflash` binary **inside the project**: tools/bin/nvflash/<version>/nvflash
+#EN:     (prepare it with tools/nvflash_extract.sh, or push one with remote_collect --with-nvflash).
+#EN:     No project copy -> the module skips (no PATH / /tools scanning),
 #EN:     or point at the copy bundled inside an NVIDIA FLD package.
 #EN:   - Refuses to run while compute processes hold the GPUs (override with
 #EN:     GPUFW_FORCE=1, e.g. after confirming the box is truly idle).
@@ -66,15 +67,11 @@ _gpufw_candidates() {
     local -a found=()
     [ -n "${NVFLASH_BIN:-}" ] && [ -x "${NVFLASH_BIN}" ] && found+=("${NVFLASH_BIN}")
     local c
-    # v1.66.0：**不再把项目缓存（tools/bin/nvflash）纳入自动探测** —— 用户口径「本机有就用，没有就跳过」。
-    #   缓存只在显式 `remote_collect --with-nvflash` 推送时作为来源使用（脚本会自己找）。
-    c=$(command -v nvflash 2>/dev/null) && found+=("$c")
-    local pat
-    for pat in /tools/nvidia/*/nvflash /tools/nvidia/*/*/nvflash /opt/nvidia/*/nvflash \
-               /tools/nvidia/*/dgx/tests/tools/nvflash.*/nvflash \
-               /tools/nvidia/*/*/dgx/tests/tools/nvflash.*/nvflash \
-               /opt/nvidia/*/dgx/tests/tools/nvflash.*/nvflash; do
-        for c in $pat; do [ -x "$c" ] && found+=("$c"); done
+    # v1.66.1：**只认「项目里的」nvflash** —— 用户口径「项目里有就用，没有就跳过」。
+    #   项目里 = tools/bin/nvflash/<版本>/nvflash（含 `remote_collect --with-nvflash` 推到目标机项目目录的那一份）。
+    #   不再扫描 PATH 与 /tools,/opt 下的 FLD 包副本 —— 那些属于「项目外」的额外查找。
+    for c in "${SCRIPT_DIR}/../tools/bin/nvflash"/*/nvflash; do
+        [ -x "$c" ] && found+=("$c")
     done
     # 去重 + 按路径里的版本号排序（5.871 > 5.866 > 5.815 ...），同版本保持原序
     # 排序键 = 版本目录名（路径倒数第二段），版本号降序；sort 的 rV 必须写在 key 上

@@ -123,7 +123,7 @@ bash tools/nvflash_extract.sh --verify [版本]                    # 校验 sha2
 ```
 
 - 缓存目录：`tools/bin/nvflash/<版本>/nvflash`，登记表 `tools/bin/nvflash/MANIFEST.tsv`（版本｜来源包｜SKU｜sha256｜大小｜提取时间）
-- 探测优先级（`17_gpufw` 内）：`NVFLASH_BIN` > 本地缓存（版本最高）> `PATH` > `/tools`、`/opt` 下 FLD 解包副本 > 浅层 `find` 兜底
+- 探测优先级（`17_gpufw` 内，v1.66.1）：`NVFLASH_BIN`（推送时设置）> `tools/bin/nvflash/<版本>/nvflash`（版本最高）> 跳过
 - 现场机器一般已有配对版本的 FLD 包副本，本工具主要给**开发机/运维机**预置用
 
 ### `gpu_driver_recover.sh` — FLD 卡死后的驱动修复助手
@@ -234,7 +234,7 @@ bash tools/remote_collect.sh -H root@host --gpu-fw --with-nvflash 5.871.0    # �
 ```
 Windows：`remote_collect.bat -H root@host -GpuFw -WithNvflash [-NvflashVer 5.871.0]`
 
-- 缓存来源：`tools/bin/nvflash/<版本>/nvflash`（**不参与自动探测**，仅作推送来源；自动探测只认本机 PATH 与 FLD 包副本）（`tools/nvflash_extract.sh` 从 FLD 包提取，git 忽略不入库）
+- 缓存位置：`tools/bin/nvflash/<版本>/nvflash` —— 这就是模块**唯一**认的 nvflash 来源（项目里没有就跳过）（`tools/nvflash_extract.sh` 从 FLD 包提取，git 忽略不入库）
 - 机制：打包时只带上选中那一个版本（其余版本排除），远端 `NVFLASH_BIN=<远端路径>` 生效
 - 代价：推送包 700KB → 约 8MB
 
