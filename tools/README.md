@@ -254,6 +254,18 @@ bash tools/remote_run.sh -H root@<h1> --script ./diag.sh --pull-logs /tmp/diag
 
 v1.43.0 由 `remote_batch.sh` 改名；凭据同 `remote_collect.sh`（交互式密码，不使用 `sshpass`）。
 
+### `gpu_baseboard_probe.sh` — GPU 模组底板 SN 探测（v1.67.7，只读）
+
+```bash
+sudo bash tools/gpu_baseboard_probe.sh --bmc-ip <IP> --bmc-pass '<pw>' [--expect <SN>]
+```
+
+把「哪条接口能读到 GPU 模组底板序列号」一次问清：A) HMC Redfish（`/Chassis` 成员 + `Assembly`/`Links`/`Oem`
+子资源、`/Systems`、`/Managers`）；B) IPMI FRU（已枚举设备 + **未枚举 FRU id 的 RAW 直读** 0..254，
+带时间预算与连续未命中早退）；C) NVIDIA 侧（`nvsm inventory`、`nvidia-smi -q` 的 board 字段、
+fabricmanager 日志）。最后汇总所有 13–17 位候选并与 `--expect` 比对。
+**只读**：不停服务、不卸驱动、不写硬件。原始响应落在 `logs/gpu_baseboard_probe/<时间戳>/`。
+
 ### `redfish_chassis_list.sh` — Redfish Chassis 清单（v1.67.0）
 
 ```bash

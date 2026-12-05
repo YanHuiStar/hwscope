@@ -97,6 +97,7 @@ bash test/report.sh logs/test/<SN>/       # 由压测日志生成报告
 | `remote_run.sh` | 多机命令执行 / 推送文件 / 推送执行脚本 / 日志回拉 | `-H`（可多台） · `-c` · `--push <本地> <远端>` · `--script <本地脚本>` · `--pull-logs <远端路径>` · `-o`；v1.43.0 由 `remote_batch.sh` 改名 |
 | `redfish_fw_list.sh` | Redfish 固件版本收集（v1.54.22） | `<BMC_IP> <NETRC_FILE>`；逐行输出 `名字=版本` |
 | `redfish_chassis_list.sh` | Redfish Chassis 清单（v1.67.0） | `<BMC_IP> <NETRC_FILE>`；逐行输出 `Id\|类型\|型号\|P/N\|SN`。HGX 平台（B200/B300）的**模组底板**不在主机 PCIe 上、IPMI FRU（GPU_MB_FRU）可能为空 EEPROM，序列号只能从 HMC 的 Chassis 树取（底板 = ChassisType:Zone） |
+| `gpu_baseboard_probe.sh` | GPU 模组底板 SN 探测（v1.67.7，只读） | `--bmc-ip <IP> --bmc-pass '<pw>' [--expect <SN>]`；一次跑完 Redfish 全路径 + IPMI FRU RAW 直读 + nvsm/nvidia-smi，汇总候选值并与期望值比对 |
 
 `remote_collect.sh` 的实现约束：
 
