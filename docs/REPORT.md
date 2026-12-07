@@ -77,7 +77,7 @@ CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、�
 | 位置 | 内容 |
 |------|------|
 | `## 主板` 段 | 整机型号/SN/P/N + **主机基板型号 / 主机基板 SN / 主机基板 P/N**（SMBIOS Type 2 / FRU Builtin） |
-| `## GPU 模组与底板` 段（GPU 段之后） | 模组底板（型号/SN/P/N/**来源**）、HMC 小卡（型号/SN/来源）、GPU 模组与 NVSwitch/ConnectX 逐件清单（Redfish Chassis） |
+| `## GPU 模组` 段（GPU 段之后） | 模组底板（型号/SN/P/N/**来源**）、HMC 小卡（型号/SN/来源）、GPU 模组与 NVSwitch/ConnectX 逐件清单（Redfish Chassis） |
 | `## BMC` 段 | 只保留主机侧 FRU 表（PSU/PDB/FCB/IO 板等），加一行指针指向上面那段 |
 
 采集来源（**人工录入 > IPMI FRU > Redfish**）：

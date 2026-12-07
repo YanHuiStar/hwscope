@@ -377,12 +377,18 @@ gen_md() {
 | 主机基板型号 | ${MB_BOARD_MODEL:-N/A} |
 | 主机基板 SN | ${MB_BOARD_SN_DISP:-N/A} |
 | 主机基板 P/N | ${BMC_BOARD_PN:-N/A} |
+| 机箱类型 | ${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-N/A}} |
+| 机箱 SN | ${CHASSIS_SN:-N/A} |
+| 机箱 P/N | ${BMC_CHASSIS_PN:-N/A} |
+| UUID | ${SYSTEM_UUID:-N/A} |
+| BIOS | ${BIOS_VERSION:-N/A} |
+| BMC IP | ${BMC_IP:-N/A} |
+| BMC MAC | ${BMC_MAC:-N/A} |
 $(if [ -n "${HGX_BOARD_MODEL:-}" ] || [ -n "${HGX_BOARD_SN:-}" ]; then
-    # v1.67.7：模组底板/ GPU 模组清单已独立成段（见「GPU 模组与底板」），这里只留指针
-    printf '> GPU 模组底板与 GPU 模组清单见下方「GPU 模组与底板」段。\n'
+    # v1.67.24：模组底板 / HMC 已独立成段（见「GPU 模组」），这里只留指针
+    printf '> GPU 模组（底板 / 装配件 / HMC 小卡）见下方「GPU 模组」段。\n'
 fi)
-    echo ""
-fi)
+
 ## PCIe 拓扑与链路
 $(if [ -n "$PCIE_PEX_DETAILS" ] || [ -n "$PCIE_SLOW_LINKS" ] || [ "$PCIE_LINKS_TOTAL" -gt 0 ]; then
     if [ -n "$PCIE_PEX_DETAILS" ]; then
@@ -665,7 +671,7 @@ fi)
 
 $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-}" ]; then
     echo ""
-    echo "## GPU 模组与底板"
+    echo "## GPU 模组"
     echo ""
     echo "> 与上方「主板」段的区别：**主板/主机基板是 CPU 所在的板**（SMBIOS Type 2 / FRU Builtin）；"
     echo "> 本段是 **GPU 所在的模组底板（HGX baseboard）及其上的 GPU 模组、HMC 小卡**，"
@@ -1027,8 +1033,8 @@ $(if [ -n "${FRU_TABLE:-}" ]; then
     done
 fi)
 $(if [ -n "${CHASSIS_ROWS:-}${HGX_BOARD_SN:-}${HMC_CARD_SN:-}" ]; then
-    # v1.67.7：底板 / HMC / GPU 模组清单已移到「GPU 模组与底板」段，BMC 段只留指针
-    echo "> GPU 模组底板、HMC 小卡与 GPU 模组清单见「GPU 模组与底板」段。"
+    # v1.67.24：底板 / HMC / GPU 模组清单已移到「GPU 模组」段，BMC 段只留指针
+    echo "> GPU 模组（底板 / HMC 小卡 / 模组清单）见「GPU 模组」段。"
     echo ""
 fi)
 | 掉电/重启统计 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then _t=""; [ "${SEL_AC_LOST:-0}" -gt 0 ] 2>/dev/null && _t="${_t}AC 断电 ${SEL_AC_LOST} 次 ｜ "; [ "${SEL_PWR_OFF:-0}" -gt 0 ] 2>/dev/null && _t="${_t}关机 ${SEL_PWR_OFF} 次 ｜ "; [ "${SEL_WARM_RESET:-0}" -gt 0 ] 2>/dev/null && _t="${_t}重启 ${SEL_WARM_RESET} 次 ｜ "; [ "${SEL_HW_CHANGE:-0}" -gt 0 ] 2>/dev/null && _t="${_t}硬件变更记录 ${SEL_HW_CHANGE} 次 ｜ "; _t="${_t% ｜ }"; if [ -z "$_t" ]; then echo "无掉电/重启记录"; elif [ "${SEL_AC_LOST:-0}" -ge 3 ] 2>/dev/null; then echo "${_t}（AC 断电次数偏多，多为验收过程反复上下电，非硬件故障；建议交付记录中写明）"; else echo "$_t"; fi; else echo "N/A（SEL 不可用）"; fi) |

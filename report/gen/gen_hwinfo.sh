@@ -123,7 +123,7 @@ gen_hwinfo() {
         echo "| 电源 | $(hw_md "$p_psu") | 个 | ${_psu_n:-0} |"
         echo "| 风扇 | 风扇组 | 个 | ${FAN_COUNT:-0} |"   # 不写「系统风扇」——部分平台的计数含电源仓风扇
         echo
-        echo "## 整机与主机基板"
+        echo "## 主板"
         echo
         echo "| 项 | 值 |"
         echo "|----|----|"
@@ -145,7 +145,7 @@ gen_hwinfo() {
         # v1.67.7：GPU 模组底板与 HMC 小卡**单独成段**——它们与 CPU 所在的主机基板是不同物理板卡
         if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${HMC_CARD_SN:-}" ]; then
             echo
-            echo "## GPU 模组底板与 HMC"
+            echo "## GPU 模组"
             echo
             echo "| 项 | 值 |"
             echo "|----|----|"
