@@ -266,6 +266,25 @@ sudo bash tools/gpu_baseboard_probe.sh --bmc-ip <IP> --bmc-pass '<pw>' [--expect
 fabricmanager 日志）。最后汇总所有 13–17 位候选并与 `--expect` 比对。
 **只读**：不停服务、不卸驱动、不写硬件。原始响应落在 `logs/gpu_baseboard_probe/<时间戳>/`。
 
+### `redfish_discover.sh` — 查 BMC 支持哪些 Redfish 资源（v1.67.19，只读）
+
+```bash
+bash tools/redfish_discover.sh <BMC_IP> <NETRC_FILE> [--out DIR]
+```
+
+Redfish 自带"接口清单"，本工具一次抓三份权威来源：
+
+| 来源 | 内容 | 实测（B200 / A100） |
+|---|---|---|
+| `/redfish/v1/`（Service Root） | 顶层资源列表 + 每项 HTTP 码与成员数 | 20 / 16 个资源 |
+| `/$metadata`（CSDL） | 全量资源类型与属性定义 | 125 KB / 78 KB |
+| `/JsonSchemas` + `/Registries` | JSON 架构与消息注册表 | 50+19 / 17+14 |
+
+并逐项标注 **已采集 / 未采集 / 内置**，用来区分「平台不支持（404）」与「我们没采」。
+实测差异举例：B200 有 `Fabrics`(9)、`ComponentIntegrity`(13)、`TelemetryService`(7)；
+A100 的 `Fabrics` 直接 404、但多出 `Oem/Ami/InventoryData`、`DynamicExtension`。
+输出行格式：`[Root] <资源名>|<URL>|HTTP <code>|members=<n>|<覆盖状态>`；原始响应存 `--out` 目录。
+
 ### `redfish_extra_list.sh` — 补采通用 Redfish 资源（v1.67.10 起，v1.67.14 扩到全量）
 
 ```bash

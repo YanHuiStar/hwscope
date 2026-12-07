@@ -98,6 +98,7 @@ bash test/report.sh logs/test/<SN>/       # 由压测日志生成报告
 | `redfish_fw_list.sh` | Redfish 固件版本收集（v1.54.22） | `<BMC_IP> <NETRC_FILE>`；逐行输出 `名字=版本` |
 | `redfish_chassis_list.sh` | Redfish Chassis 清单（v1.67.0） | `<BMC_IP> <NETRC_FILE>`；逐行输出 `Id\|类型\|型号\|P/N\|SN`。HGX 平台（B200/B300）的**模组底板**不在主机 PCIe 上、IPMI FRU（GPU_MB_FRU）可能为空 EEPROM，序列号只能从 HMC 的 Chassis 树取（底板 = ChassisType:Zone） |
 | `redfish_extra_list.sh` | 补采通用 Redfish 资源（v1.67.14） | `<BMC_IP> <NETRC_FILE>`；Systems/Managers/NetworkProtocol、UpdateService(+Oem)/SoftwareInventory、每 chassis 的 Assembly（底板 SN 在此）、顶部 chassis 的 PCIeDevices/NetworkAdapters/Drives、Systems 的 Processors/Memory/Storage/EthernetInterfaces、Fabrics；带时间预算与分类封顶 |
+| `redfish_discover.sh` | 查 BMC 支持的 Redfish 资源清单（v1.67.19，只读） | `<BMC_IP> <NETRC_FILE> [--out DIR]`；抓 Service Root / $metadata / JsonSchemas / Registries，逐个顶层成员给 HTTP 码与成员数，并标「已采集/未采集」，用于区分平台不支持与采集缺失 |
 | `gpu_baseboard_probe.sh` | GPU 模组底板 SN 探测（v1.67.7，只读） | `--bmc-ip <IP> --bmc-pass '<pw>' [--expect <SN>]`；一次跑完 Redfish 全路径 + IPMI FRU RAW 直读 + nvsm/nvidia-smi，汇总候选值并与期望值比对 |
 
 `remote_collect.sh` 的实现约束：
