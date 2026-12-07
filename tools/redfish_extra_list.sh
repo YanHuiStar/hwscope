@@ -102,7 +102,18 @@ walk() {
             v=$(_jget "$j" "$f")
             [ -n "$v" ] && out="${out} | ${f}=${v}"
         done
-        [ -n "$out" ] && printf '[%s] %s%s%s\n' "$tag" "${parent:-}" "$id" "$out"
+        # v1.67.18：**成员不能因为"字段名对不上"就静默消失** —— 实测 DGX A100 的 NetworkAdapter
+        #   成员里没有 Model/PartNumber/SerialNumber（固件版本叫 FirmwarePackageVersion、嵌在
+        #   Controllers[] 里），原实现会一条都不输出，看起来像"BMC 没给网卡"。
+        #   兜底：换一组常见键再试；仍取不到就输出 Id 并标注，保证"有成员就有一行"。
+        if [ -z "$out" ]; then
+            for f in Id Name FirmwarePackageVersion PartNumber SerialNumber Model Manufacturer; do
+                v=$(_jget "$j" "$f")
+                [ -n "$v" ] && out="${out} | ${f}=${v}"
+            done
+            [ -n "$out" ] || out=" | （无标准字段，原始见 Redfish 接口）"
+        fi
+        printf '[%s] %s%s%s\n' "$tag" "${parent:-}" "$id" "$out"
         n=$((n + 1))
     done
 }

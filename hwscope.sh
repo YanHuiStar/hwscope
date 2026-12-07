@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.67.16 (2026-10)
+# Version : 1.67.18 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.67.16"
+HWSCOPE_VERSION="v1.67.18"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -431,7 +431,10 @@ ipmi_preheat
 FLD_ACTIVE=0; FLD_REASON=""
 if grep -qE '^mods[[:space:]]' /proc/modules 2>/dev/null; then
     FLD_ACTIVE=1; FLD_REASON="诊断驱动 mods.ko 已加载"
-elif pgrep -af 'fieldiag|one_?diag|nvdebug' >/dev/null 2>&1; then
+# v1.67.17：**pgrep 自匹配陷阱** —— `pgrep -f 'fieldiag|…'` 会匹配到"包含该模式的命令行"本身
+#   （实测：采集跑在 `bash -c pgrep -af 'fieldiag|…'` 这种包装里时，包装命令自匹配 → 误判诊断态，
+#   采集被永久让路）。用字符类技巧 [f]ieldiag 让模式不匹配自身。
+elif pgrep -af '[f]ieldiag|[o]ne_?diag|[n]vdebug' >/dev/null 2>&1; then
     FLD_ACTIVE=1; FLD_REASON="FLD/one-diag/nvdebug 进程在运行"
 fi
 if [ "$FLD_ACTIVE" -eq 1 ]; then
