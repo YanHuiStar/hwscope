@@ -446,6 +446,14 @@ fi)
     "hmc_card_model": "$(jesc "${HMC_CARD_MODEL:-}")",
     "hmc_card_sn": "$(jesc "${HMC_CARD_SN:-}")",
     "hmc_card_sn_source": "$(jesc "${HMC_CARD_SRC:-}")",
+    "redfish_extra_counts": {
+        "pcie_devices": ${RFX_PCIE_N:-0},
+        "network_adapters": ${RFX_NIC_N:-0},
+        "memory_modules": ${RFX_MEM_N:-0},
+        "storage_controllers": ${RFX_DRIVE_N:-0},
+        "fabrics": ${RFX_FABRIC_N:-0},
+        "software_inventory": ${RFX_SW_N:-0}
+    },
     "chassis_detail_available": $([ "${CHASSIS_SELF_ONLY:-0}" = "1" ] && echo false || echo true),
     "fru_devices": [
 ${fru_devices_json}

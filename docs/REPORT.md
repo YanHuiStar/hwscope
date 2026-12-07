@@ -92,6 +92,10 @@ CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、�
 `01234567890123456789AB`）。占位值不写进概览，段内标「未填充」并附注说明；
 JSON `hgx_board_sn_placeholder=true`。
 
+> **带外清单（Redfish，v1.67.14）**：BMC 段新增一行「PCIe 设备 / 网卡 / 内存条 / 存储控制器 / Fabric / 软件组件」
+> 的**条数**（来自 `bmc/redfish_extra.log`），用于和带内清单（lspci / ibstat / dmidecode / smartctl）对账；
+> JSON 落 `bmc.redfish_extra_counts`。目前只给计数与逐件原始记录，交叉校验结论留待后续版本。
+
 **验收清单**：HGX 平台（GPU ≥4 且 SXM/OAM 形态）追加一项 `GPU 模组底板 SN`——
 取到 → PASS（带来源）；BMC 给占位值 → ℹ️ 提示（需向厂商索取）；查过但没取到 → ℹ️ 提示
 （建议 `--gpu-baseboard-sn` 人工录入）；旧采集未含 Chassis 明细 → ℹ️ 提示（重采）。

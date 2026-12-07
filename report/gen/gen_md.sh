@@ -1005,6 +1005,10 @@ fi
 if [ -n "$rf_line" ]; then echo "| Redfish 固件明细 | $(echo "$rf_line" | sed 's/, $//') |"; fi)
 | IP | $(if [ "${BMC_IP:-}" = "0.0.0.0" ]; then echo "0.0.0.0（未配置）"; else printf '%s' "${BMC_IP:-N/A}$([ -n "${BMC_IP_SRC:-}" ] && printf '（%s）' "${BMC_IP_SRC}")"; fi) |
 | MAC | ${BMC_MAC:-N/A} |
+$(if [ "${RFX_PCIE_N:-0}" -gt 0 ] 2>/dev/null || [ "${RFX_NIC_N:-0}" -gt 0 ] 2>/dev/null || [ "${RFX_MEM_N:-0}" -gt 0 ] 2>/dev/null || [ "${RFX_FABRIC_N:-0}" -gt 0 ] 2>/dev/null; then
+    printf '| 带外清单（Redfish） | PCIe 设备 %s ｜ 网卡 %s ｜ 内存条 %s ｜ 存储控制器 %s ｜ Fabric %s ｜ 软件组件 %s |
+'         "${RFX_PCIE_N:-0}" "${RFX_NIC_N:-0}" "${RFX_MEM_N:-0}" "${RFX_DRIVE_N:-0}" "${RFX_FABRIC_N:-0}" "${RFX_SW_N:-0}"
+fi)
 | SEL 事件 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then echo "${SEL_TOTAL:-0} 条（未解除告警 ${SEL_CRIT_UNRESOLVED:-0}${SEL_CRIT_RECOVERED:+$([ "${SEL_CRIT_RECOVERED}" -gt 0 ] 2>/dev/null && printf "；已解除历史记录 %s" "$SEL_CRIT_RECOVERED")}${SEL_NONCRIT_NOTES:+；$SEL_NONCRIT_NOTES}）"; else echo "⚠️ 数据不可用"; fi) |
 | FRU 完整性 | $(if [ "${FRU_SUMMARY_ONLY:-0}" = "1" ] && [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then echo "ℹ️ 仅摘要可用（整机/主板/机箱字段已取到；无逐设备块，逐块完整性不可判）"; elif [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then echo "N/A（未取到 FRU 数据${FRU_FAIL_REASON:+——}${FRU_FAIL_REASON:-}）"; elif [ "${FRU_BAD_N:-0}" -gt 0 ] 2>/dev/null; then if [ "${SEL_FRU_FAIL:-0}" -gt 0 ] 2>/dev/null; then echo "⚠️ ${FRU_BAD_N} 个读不出（${FRU_BAD_LIST}）——BMC 报 FRU failure，前面板故障灯可能点亮"; else echo "ℹ️ ${FRU_BAD_N} 个内容为空或无效（${FRU_BAD_LIST}）——BMC 未报 FRU failure"; fi; elif [ "${FRU_POP_N:-0}" -gt 0 ] 2>/dev/null; then echo "${FRU_POP_N} 个在位部件全部可读"; else echo "N/A（未枚举到在位部件）"; fi) |
 | FRU 设备 | $(if [ -z "${FRU_DEVICES:-}" ]; then echo '未取到逐设备清单（见 FRU 完整性）'; else _n=$(printf '%s

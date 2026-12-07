@@ -1,34 +1,47 @@
 #!/bin/bash
 # =============================================================================
-#EN: redfish_extra_list.sh — pull the Redfish resources we do NOT already cover
+#EN: redfish_extra_list.sh — pull every generic Redfish resource the report can use
 #EN:
 #EN: Covers the gaps left by redfish_chassis_list.sh / redfish_fw_list.sh:
-#EN:   * /redfish/v1/Systems        — members + SerialNumber / PartNumber / Model
-#EN:   * /redfish/v1/Managers       — members + FirmwareVersion / SerialNumber / Model
-#EN:   * /redfish/v1/UpdateService  — top level + Oem (some HMCs expose the firmware
-#EN:                                   bundle id here; FirmwareInventory has no bundle entry)
-#EN:   * per-chassis Assembly / Oem — HGX baseboard serial often hides in Assembly
+#EN:   * /Systems members                 — SerialNumber / PartNumber / Model
+#EN:   * /Managers members + NetworkProtocol
+#EN:   * /UpdateService (+Oem) / SoftwareInventory   (firmware image names/versions)
+#EN:   * per-chassis Assembly (per-component rows) / Oem
+#EN:   * top-level chassis: PCIeDevices / NetworkAdapters / Drives
+#EN:   * Systems drill-down: Processors / Memory / Storage / EthernetInterfaces
+#EN:   * /Fabrics
 #EN:
-#EN: Read-only, no writes. Output is line based so the report side can grep it:
-#EN:   [Systems]  <id> | sn=<..> | pn=<..> | model=<..>
-#EN:   [Managers] <id> | fw=<..> | sn=<..> | model=<..>
-#EN:   [UpdateService] key=value ...
-#EN:   [Assembly] <chassisId>|<memberId>|<model>|<pn>|<sn>     (逐件配对，底板 SN 就在这里)
-#EN:   [Chassis/<id>/Oem] key:value ...
+#EN: Read-only. Line oriented output (report side greps by the [tag] prefix):
+#EN:   [Systems]  <id> | sn=.. | pn=.. | model=..
+#EN:   [Managers] <id> | fw=.. | sn=.. | model=..
+#EN:   [Assembly] <chassisId>|<memberId>|<model>|<pn>|<sn>
+#EN:   [PCIeDevices] <chassisId>/<id> | Model=.. | PartNumber=.. | SerialNumber=..
+#EN:
+#EN: Bounded: only top-level chassis are drilled into, members per collection capped
+#EN: (RFX_MAX_MEMBERS, default 32) and the whole run has a time budget
+#EN: (RFX_BUDGET, default 150s; the module runs it alongside 5 other Redfish calls) so a 36-member chassis tree cannot stall collection.
 #EN:
 #EN: Usage: bash tools/redfish_extra_list.sh <BMC_IP> <NETRC_FILE>
 # =============================================================================
-# redfish_extra_list.sh — 补采 Redfish 里尚未覆盖的资源（Systems / Managers / UpdateService / Assembly）
+# redfish_extra_list.sh — 补采 Redfish 里其余工具未覆盖的资源（只读）
 #   用法: bash redfish_extra_list.sh <BMC_IP> <NETRC_FILE>
 #   密码经 netrc 文件传入（调用方 mktemp 600 创建），命令行/ps 不出现密码。
 #
-#   为什么需要：现有两个工具只覆盖 /Chassis（逐件 SN）与 /UpdateService/FirmwareInventory（逐件固件）。
-#   实测 HGX 平台上还有三类值可能藏着我们要的信息，却没采：
-#     · /Systems 成员 —— 部分 HMC 把 baseboard 作为独立 System 暴露（含 SerialNumber）
-#     · /Managers 成员 —— HMC 自身型号/序列号/固件
-#     · /UpdateService 的 Oem 字段 —— 固件包（bundle）标识可能在这里
-#     · 每个 Chassis 的 Assembly 子资源 —— 底板序列号常见的落点
-#   全程只读，输出按行结构化，报告端可按 [段] 前缀 grep。
+#   覆盖范围（v1.67.14）：Systems/Managers 成员 + NetworkProtocol、UpdateService(+Oem)/SoftwareInventory、
+#   每个 Chassis 的 Assembly（逐件配对）/Oem、**顶部 chassis 的 PCIeDevices / NetworkAdapters / Drives**、
+#   Systems 的 Processors / Memory / Storage / EthernetInterfaces、Fabrics。
+#
+#   为什么要这些：带内（lspci/ibstat/smartctl/dmidecode）与带外（BMC）两份清单能互相对账——
+#   典型价值：卡在但 OS 看不到（PCIeDevices 有、lspci 无）、网卡/硬盘 BMC 侧换过而 OS 侧缓存旧值、
+#   BMC 看到未接线的口。Sensors/Thermal/Power 这类不下钻（带内有更好来源）。
+#
+#   限流：只对"顶部 chassis"下钻设备类集合；单集合成员数封顶；整轮有时间预算（RFX_BUDGET=150s；模块内与另外 5 条 Redfish 并行，实测 90s 会把设备类集合截断）。
+#
+#   输出按行结构化（报告端按 [段] 前缀 grep）：
+#     [Systems] Self | sn=.. | pn=.. | model=..
+#     [Assembly] HGX_Chassis_0|0|<model>|<pn>|<sn>
+#     [PCIeDevices] HGX_Chassis_0/<id> | Model=.. | PartNumber=.. | SerialNumber=..
+# =============================================================================
 
 if [ -f "$(dirname "$0")/../lib/help.sh" ]; then
     . "$(dirname "$0")/../lib/help.sh"
@@ -44,59 +57,114 @@ if [ -z "$BMC_IP" ] || [ -z "$NETRC" ]; then
 fi
 command -v curl >/dev/null 2>&1 || exit 0
 
-_g() { curl -sk --connect-timeout 5 --max-time 40 --netrc-file "$NETRC" "$1" 2>/dev/null | tr -d '\\'; }
-# 取 JSON 里第一个 key 的字符串值；空则 "-"
+BUDGET="${RFX_BUDGET:-150}"
+MAX_MEMBERS="${RFX_MAX_MEMBERS:-32}"
+# 单集合封顶可按类别覆盖：重的（PCIeDevices/NetworkAdapters/Memory）调小，
+# 否则会把预算吃光、后面的小项被跳过（实测 27+10+32 个成员 ≈ 90s 预算全部耗尽）。
+: "${RFX_CAP_PCIeDevices:=16}"
+: "${RFX_CAP_NetworkAdapters:=16}"
+: "${RFX_CAP_Memory:=24}"
+T0=$(date +%s)
+_budget_left() { [ $(( $(date +%s) - T0 )) -lt "$BUDGET" ]; }
+
+_g() { curl -sk --connect-timeout 5 --max-time 25 --netrc-file "$NETRC" "$1" 2>/dev/null | tr -d '\\'; }
+# 取 JSON 里第一个 key 的值（字符串/数字/布尔都吃）；取不到返回空
 _jget() {
     printf '%s' "$1" \
-        | grep -oE "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" \
-        | head -1 | sed 's/.*:[[:space:]]*"//; s/"$//' \
+        | grep -oE "\"$2\"[[:space:]]*:[[:space:]]*(\"[^\"]*\"|[0-9]+|true|false)" \
+        | head -1 | sed 's/.*:[[:space:]]*//; s/"//g' \
         | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
 }
-_ids_of() {   # <集合名>  → 成员 id 列表
-    printf '%s' "$1" | grep -oE "/redfish/v1/[A-Za-z]+/[A-Za-z0-9_.-]+" | sed 's|.*/||' | sort -u
+_ids_of() { printf '%s' "$1" | grep -oE "/redfish/v1/[A-Za-z0-9_]+/[A-Za-z0-9_.-]+" | sed 's|.*/||' | sort -u; }
+# v1.67.14：**嵌套集合**（/Chassis/Self/PCIeDevices、/Systems/Self/Memory…）必须按"集合 URL + /成员"
+#   来取 id —— 旧实现用上面那条正则，只认一级集合，对嵌套集合会取到父级 id（Self），
+#   于是 PCIeDevices/NetworkAdapters/Drives/Processors/Memory/Storage/EthernetInterfaces 全部采空（实测）。
+_ids_under() {  # $1 = 集合 URL，如 /redfish/v1/Systems/Self/Memory
+    printf '%s' "$2" | sed 's|\\/|/|g' | grep -oE "${1}/[A-Za-z0-9_.-]+" | sed "s|.*/||" | sort -u
 }
 
-# ─── /Systems ────────────────────────────────────────────────────────────
+# 遍历一个集合，逐成员输出指定字段：walk <tag> <集合URL> <父标识前缀> field...
+walk() {
+    local tag="$1" url="$2" parent="$3"; shift 3
+    _budget_left || return 0
+    local ids id j out n=0 f v capvar cap
+    capvar="RFX_CAP_${tag}"; cap=${!capvar:-$MAX_MEMBERS}
+    ids=$(_ids_under "$url" "$(_g "https://${BMC_IP}${url}")")
+    [ -z "$ids" ] && return 0
+    for id in $ids; do
+        _budget_left || return 0
+        [ "$n" -ge "$cap" ] && break
+        j=$(_g "https://${BMC_IP}${url}/${id}")
+        [ -n "$j" ] || continue
+        out=""
+        for f in "$@"; do
+            v=$(_jget "$j" "$f")
+            [ -n "$v" ] && out="${out} | ${f}=${v}"
+        done
+        [ -n "$out" ] && printf '[%s] %s%s%s\n' "$tag" "${parent:-}" "$id" "$out"
+        n=$((n + 1))
+    done
+}
+
+# ─── /Systems 成员 ───────────────────────────────────────────────────────
 _sys_all=$(_g "https://${BMC_IP}/redfish/v1/Systems")
+SYS_IDS=""
 for id in $(_ids_of "$_sys_all"); do
+    _budget_left || break
     j=$(_g "https://${BMC_IP}/redfish/v1/Systems/${id}")
     [ -n "$j" ] || continue
+    SYS_IDS="${SYS_IDS} ${id}"
     printf '[Systems] %s | sn=%s | pn=%s | model=%s\n' \
         "$id" "$(_jget "$j" SerialNumber)" "$(_jget "$j" PartNumber)" "$(_jget "$j" Model)"
 done
 
-# ─── /Managers ───────────────────────────────────────────────────────────
+# ─── /Managers 成员 + NetworkProtocol ────────────────────────────────────
 _mgr_all=$(_g "https://${BMC_IP}/redfish/v1/Managers")
+MGR_IDS=""
 for id in $(_ids_of "$_mgr_all"); do
+    _budget_left || break
     j=$(_g "https://${BMC_IP}/redfish/v1/Managers/${id}")
     [ -n "$j" ] || continue
+    MGR_IDS="${MGR_IDS} ${id}"
     printf '[Managers] %s | fw=%s | sn=%s | model=%s\n' \
         "$id" "$(_jget "$j" FirmwareVersion)" "$(_jget "$j" SerialNumber)" "$(_jget "$j" Model)"
 done
+for id in $MGR_IDS; do
+    _budget_left || break
+    j=$(_g "https://${BMC_IP}/redfish/v1/Managers/${id}/NetworkProtocol")
+    [ -n "$j" ] || continue
+    # v1.67.14：这些字段是**嵌套对象**（"HTTPS":{"ProtocolEnabled":true,…}），_jget 取不到；
+    #   改为在 JSON 里按服务名抓紧随其后的 ProtocolEnabled。
+    _np() { printf '%s' "$j" | tr -d '\n' | grep -oE "\"$1\":[[:space:]]*\{[^}]*\"ProtocolEnabled\":[[:space:]]*(true|false)" | head -1 | grep -oE '(true|false)$'; }
+    printf '[NetworkProtocol] %s | https=%s | ssh=%s | ipmi=%s | ntp=%s | dhcp=%s\n' "$id" \
+        "$(_np HTTPS)" "$(_np SSH)" "$(_np IPMI)" "$(_np NTP)" "$(_np DHCP)"
+done
 
-# ─── /UpdateService（含 Oem：固件包/bundle 标识可能的落点）───────────────
+# ─── /UpdateService（含 Oem）+ SoftwareInventory ─────────────────────────
 _us=$(_g "https://${BMC_IP}/redfish/v1/UpdateService")
 if [ -n "$_us" ]; then
     for k in ServiceEnabled MaxImageSizeBytes MultipartHttpPushUri; do
-        v=$(_jget "$_us" "$k"); [ "$v" != "-" ] && printf '[UpdateService] %s=%s\n' "$k" "$v"
+        v=$(_jget "$_us" "$k"); [ -n "$v" ] && printf '[UpdateService] %s=%s\n' "$k" "$v"
     done
-    # Oem 段：把里面所有 键:"值" 平铺出来（值可能是版本号/包名）
+    # Oem 段：把固件镜像/包相关的键值平铺出来（bundle 标识可能在这里）
     printf '%s' "$_us" | grep -oE '"[A-Za-z0-9_]*(Bundle|Firmware|Version|Image)[A-Za-z0-9_]*"[[:space:]]*:[[:space:]]*"[^"]*"' \
         | sed 's/[[:space:]]//g' | sort -u | while IFS= read -r kv; do
             printf '[UpdateService/Oem] %s\n' "$kv"
         done
 fi
+walk SoftwareInventory "/redfish/v1/UpdateService/SoftwareInventory" "" Version Name
 
-# ─── 每个 Chassis 的 Assembly（逐件配对） / Oem ─────────────────────────
-#   **关键**：Assembly 里是「多条装配件记录」，每条各有 Model/PartNumber/SerialNumber。
-#   实测 Gigabyte B200 的 HGX_Chassis_0/Assembly 有 3 条：
-#     0: P6612-A04              / 699-26612-0000-P00 / SN <示例·模组底板SN>   ← GPU 模组底板（用户核对的正是这个）
-#     1: NVIDIA HGX B200 8 GPU  / 935-26287-00A0-000 / SN <示例·系统装配件SN>   ← HGX 系统级装配件
+# ─── Chassis：Assembly（逐件配对）/ Oem / PCIeDevices / NetworkAdapters / Drives ──
+#   **关键**：Assembly 是「多条装配件记录」，每条各有 Model/PartNumber/SerialNumber。
+#   实测一台 HGX B200 的 HGX_Chassis_0/Assembly 有 3 条：
+#     0: P6612-A04              / 699-26612-0000-P00 / SN <示例·模组底板SN>  ← GPU 模组底板
+#     1: NVIDIA HGX B200 8 GPU  / 935-26287-00A0-000 / SN <示例·系统装配件SN> ← HGX 系统级装配件
 #     2: 全 0 占位
-#   所以必须**按记录配对输出**（不能像原来那样把所有 SN/PN 打散 sort -u，配不上对就没法判断哪条是底板）。
-#   输出格式：`[Assembly] <chassisId>|<memberId>|<model>|<pn>|<sn>`
+#   必须按记录配对输出（打散 sort -u 就配不上对，无法判断哪条是底板）。
 _ch=$(_g "https://${BMC_IP}/redfish/v1/Chassis")
-for id in $(_ids_of "$_ch"); do
+CH_IDS=$(_ids_of "$_ch")
+for id in $CH_IDS; do
+    _budget_left || break
     s=$(_g "https://${BMC_IP}/redfish/v1/Chassis/${id}/Assembly")
     case "$s" in ""|*'"error"'*) ;; *)
         printf '%s' "$s" | tr -s ' ' | sed 's/},{/}\n{/g' | while IFS= read -r rec; do
@@ -116,4 +184,41 @@ for id in $(_ids_of "$_ch"); do
             done ;;
     esac
 done
+
+# ─── Fabrics（便宜、信息量大：NVLink/PCIe 拓扑名）───────────────────────
+#   v1.67.14：放在设备类集合之前跑 —— 预算耗尽时宁可丢 PCIeDevices，也别丢 fabric 拓扑名。
+walk Fabrics "/redfish/v1/Fabrics" "" FabricType Model
+
+# ─── Systems 下钻：Processors / Memory / Storage / EthernetInterfaces ────
+for id in $SYS_IDS; do
+    _budget_left || break
+    # v1.67.14：GPU 基板（HGX_Baseboard_*）下的 Processors/Memory 是"每颗 GPU + 每个 DRAM 模块"，
+    #   实测 11 + 40 条、多耗 ~40s，而信息在带内 nvidia-smi 与报告 GPU 段已有 → 只对主机侧 System 下钻。
+    case "$id" in HGX_Baseboard*|*Baseboard*) continue ;; esac
+    walk Processors         "/redfish/v1/Systems/${id}/Processors"         "${id}/" \
+         Model Manufacturer SerialNumber TotalCores TotalThreads MaxSpeedMHz
+    walk Memory             "/redfish/v1/Systems/${id}/Memory"             "${id}/" \
+         PartNumber SerialNumber CapacityMiB OperatingSpeedMhz Manufacturer
+    walk Storage            "/redfish/v1/Systems/${id}/Storage"            "${id}/" \
+         Model SerialNumber FirmwareVersion Drives
+    walk EthernetInterfaces "/redfish/v1/Systems/${id}/EthernetInterfaces" "${id}/" \
+         MACAddress PermanentMACAddress SpeedMbps LinkStatus
+done
+
+# ─── 设备类集合（最重的放最后：PCIeDevices/NetworkAdapters/Drives）──────
+#   只对"顶部 chassis"下钻（36 个成员 × 3 集合会把采集拖长）；预算耗尽就自然跳过。
+for id in $CH_IDS; do
+    _budget_left || break
+    case "$id" in
+        *Zone*|Self|Chassis_[0-9]*|HGX_Baseboard*|HGX_Chassis_[0-9]*) : ;;
+        *) continue ;;
+    esac
+    walk PCIeDevices     "/redfish/v1/Chassis/${id}/PCIeDevices"     "${id}/" \
+         Model PartNumber SerialNumber DeviceType FirmwareVersion
+    walk NetworkAdapters "/redfish/v1/Chassis/${id}/NetworkAdapters" "${id}/" \
+         Model PartNumber SerialNumber Manufacturer FirmwareVersion
+    walk Drives          "/redfish/v1/Chassis/${id}/Drives"          "${id}/" \
+         Model PartNumber SerialNumber CapacityBytes MediaType Protocol FirmwareVersion
+done
+
 exit 0

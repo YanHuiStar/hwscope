@@ -266,6 +266,30 @@ sudo bash tools/gpu_baseboard_probe.sh --bmc-ip <IP> --bmc-pass '<pw>' [--expect
 fabricmanager 日志）。最后汇总所有 13–17 位候选并与 `--expect` 比对。
 **只读**：不停服务、不卸驱动、不写硬件。原始响应落在 `logs/gpu_baseboard_probe/<时间戳>/`。
 
+### `redfish_extra_list.sh` — 补采通用 Redfish 资源（v1.67.10 起，v1.67.14 扩到全量）
+
+```bash
+bash tools/redfish_extra_list.sh <BMC_IP> <NETRC_FILE>
+```
+
+抓 `redfish_chassis_list.sh` / `redfish_fw_list.sh` 之外的所有通用资源（只读）：
+
+| 段 | 内容 |
+|---|---|
+| `[Systems]` | 成员 + SerialNumber / PartNumber / Model（HMC 把底板当独立 System 暴露时能取到） |
+| `[Managers]` / `[NetworkProtocol]` | HMC 固件/型号 + HTTPS/SSH/IPMI 是否启用 |
+| `[UpdateService]` / `[UpdateService/Oem]` / `[SoftwareInventory]` | 固件镜像名/版本、驱动版本清单 |
+| `[Assembly]` | **每个 chassis 的装配件逐条配对** `chassis\|memberId\|model\|pn\|sn` —— **GPU 模组底板 SN 就在这里** |
+| `[PCIeDevices]` / `[NetworkAdapters]` / `[Drives]` | 顶部 chassis 的下钻（BMC 视角的 PCIe 卡/网卡/硬盘清单，可与 lspci/ibstat/smartctl 对账） |
+| `[Processors]` / `[Memory]` / `[Storage]` / `[EthernetInterfaces]` | 主机侧 System 的下钻（CPU/DIMM/存储/网口） |
+| `[Fabrics]` | NVLink/PCIe Fabric 拓扑名 |
+
+**限流**：只对"顶部 chassis"下钻；单集合封顶（`RFX_CAP_*`，PCIeDevices/NetworkAdapters 16、Memory 24）；
+整轮时间预算 `RFX_BUDGET`（默认 90s）；便宜的段（Fabrics / Systems 下钻）先跑，重的设备类集合最后跑，
+预算耗尽时只丢重的、不丢关键项。实测一台 HGX B200 上 88s / 103 行。
+
+报告端：BMC 段显示「带外清单（Redfish）」计数行，JSON 落 `bmc.redfish_extra_counts`。
+
 ### `redfish_chassis_list.sh` — Redfish Chassis 清单（v1.67.0）
 
 ```bash

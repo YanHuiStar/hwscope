@@ -432,6 +432,16 @@ fi
 #     判据：P/N 以 699-26 开头的装配件 = NVIDIA GPU 底板（板卡级）；935- 开头的是系统级装配件，
 #     两者都保留但分开标注，避免把"系统装配件 SN"当成"模组底板 SN"。
 load_manifest "${BMC_DIR}" redfish_extra "redfish_extra.log"
+# v1.67.14：带外（Redfish）清单条数 —— 用于报告里给出"BMC 侧看到多少"，与带内数据对账
+RFX_PCIE_N=0; RFX_NIC_N=0; RFX_MEM_N=0; RFX_DRIVE_N=0; RFX_FABRIC_N=0; RFX_SW_N=0
+if [ -f "${redfish_extra}" ]; then
+    RFX_PCIE_N=$(grep -ac '^\[PCIeDevices\]' "${redfish_extra}" 2>/dev/null || true)
+    RFX_NIC_N=$(grep -ac '^\[NetworkAdapters\]' "${redfish_extra}" 2>/dev/null || true)
+    RFX_MEM_N=$(grep -ac '^\[Memory\] ' "${redfish_extra}" 2>/dev/null || true)
+    RFX_DRIVE_N=$(grep -ac '^\[Storage\] ' "${redfish_extra}" 2>/dev/null || true)
+    RFX_FABRIC_N=$(grep -ac '^\[Fabrics\]' "${redfish_extra}" 2>/dev/null || true)
+    RFX_SW_N=$(grep -ac '^\[SoftwareInventory\]' "${redfish_extra}" 2>/dev/null || true)
+fi
 HGX_SYS_ASM_SN=""; HGX_SYS_ASM_PN=""; HGX_SYS_ASM_MODEL=""
 if [ -f "${redfish_extra}" ]; then
     _asm_dump=$(grep -a '^\[Assembly\] ' "${redfish_extra}" 2>/dev/null)
