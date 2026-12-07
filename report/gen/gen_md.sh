@@ -386,7 +386,7 @@ gen_md() {
 | BMC MAC | ${BMC_MAC:-N/A} |
 $(if [ -n "${HGX_BOARD_MODEL:-}" ] || [ -n "${HGX_BOARD_SN:-}" ]; then
     # v1.67.24：模组底板 / HMC 已独立成段（见「GPU 模组」），这里只留指针
-    printf '> GPU 模组（底板 / 装配件 / HMC 小卡）见下方「GPU 模组」段。\n'
+    printf '> 模组（底板 / 装配件 / HMC 小卡）见下方「模组」段。\n'
 fi)
 
 ## PCIe 拓扑与链路
@@ -472,7 +472,7 @@ $(if [ -n "$CPU_DETAILS" ]; then
             echo "| ${cseq} | ${cs} | ${cm} | ${cc} | ${ct} | ${cmx} | ${ccur} | ${cstep} | ${csn:-} |"
         done
         echo ""
-        echo "> **标识（DMI）**：取自 SMBIOS Type 4 Serial Number（dmidecode -t processor），由 BIOS 提供。同一颗物理 CPU 换到其他机器后该值不变，可用于配件流转核对。**非厂商印字序列号，请勿用于与原厂 SN 或跨品牌机器对账。**"
+        echo "> **标识（DMI）**：SMBIOS Type 4 Serial Number（BIOS 提供），随 CPU 走、不随机器走，可用于配件流转核对；部分平台不提供（该列自动隐藏）。定义见文末「术语说明」。"
     else
         echo "| # | Socket | 型号 | 核心 | 线程 | 最大频率 | 当前频率 | Stepping |"
         echo "|---|--------|------|------|-----------|------|---------|---------|"
@@ -671,7 +671,7 @@ fi)
 
 $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-}" ]; then
     echo ""
-    echo "## GPU 模组"
+    echo "## 模组"
     echo ""
     echo "> 与上方「主板」段的区别：**主板/主机基板是 CPU 所在的板**（SMBIOS Type 2 / FRU Builtin）；"
     echo "> 本段是 **GPU 所在的模组底板（HGX baseboard）及其上的 GPU 模组、HMC 小卡**，"
@@ -755,12 +755,13 @@ elif [ -z "${NVS_DETAILS:-}" ] && [ "${GPU_PLATFORM:-}" = "nvidia" ] && [ "${GPU
     #   GPU 基板上、不经主机 PCIe、由 HMC 管理 —— 不能说"集成进 GPU"，那会被读成"这平台没有 NVSwitch"。
     _nvs_pci=$(lspci 2>/dev/null | grep -ciE 'NVSwitch' || true)
     _nvs_pci=${_nvs_pci:-0}
-    echo "## NVSwitch 域（Fabric）"
+    # v1.67.27：主机侧无 NVSwitch PCI 设备（集成式平台，B200/B300 等）不再单列本节——
+    #   正文原本只有一段"看不到 NVSwitch"的解释，读者拿不到数据；该说明已放在「深度固件」的
+    #   NVSwitch 固件表下（v1.66.12），固件版本在那里可查。仅当主机侧确实有 NVSwitch 时保留本节。
     if [ "${_nvs_pci:-0}" -eq 0 ] 2>/dev/null; then
-        echo "本机 **主机侧看不到 NVSwitch PCI 设备**（\`lspci\` 无 \`NVSwitch\` 条目）——NVSwitch 是**独立芯片**，"
-        echo "焊在 GPU 基板上、不经主机 PCIe 总线、由 HMC 管理，因此主机侧工具（nvswitch-audit / nvflash）读不到它。"
-        echo "它确实存在：其固件版本见本报告「深度固件」段的 **NVSwitch 固件（HMC / Redfish）**；GPU 间 NVLink 状态见 \`GPU\` 段与 NVLink 计数。"
+        :
     else
+        echo "## NVSwitch 域（Fabric）"
         echo "本次未采集到 NVSwitch 信息（无 nvswitch 查询数据、也无可达性矩阵）——常见原因：驱动/工具不支持该子命令（如部分 B300/B200 驱动无 \`nvidia-smi nvswitch\`），或 fabricmanager 未运行；GPU 间 NVLink 状态仍见 GPU 段。"
     fi
 fi)
@@ -1034,7 +1035,7 @@ $(if [ -n "${FRU_TABLE:-}" ]; then
 fi)
 $(if [ -n "${CHASSIS_ROWS:-}${HGX_BOARD_SN:-}${HMC_CARD_SN:-}" ]; then
     # v1.67.24：底板 / HMC / GPU 模组清单已移到「GPU 模组」段，BMC 段只留指针
-    echo "> GPU 模组（底板 / HMC 小卡 / 模组清单）见「GPU 模组」段。"
+    echo "> 模组（底板 / HMC 小卡 / 模组清单）见「模组」段。"
     echo ""
 fi)
 | 掉电/重启统计 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then _t=""; [ "${SEL_AC_LOST:-0}" -gt 0 ] 2>/dev/null && _t="${_t}AC 断电 ${SEL_AC_LOST} 次 ｜ "; [ "${SEL_PWR_OFF:-0}" -gt 0 ] 2>/dev/null && _t="${_t}关机 ${SEL_PWR_OFF} 次 ｜ "; [ "${SEL_WARM_RESET:-0}" -gt 0 ] 2>/dev/null && _t="${_t}重启 ${SEL_WARM_RESET} 次 ｜ "; [ "${SEL_HW_CHANGE:-0}" -gt 0 ] 2>/dev/null && _t="${_t}硬件变更记录 ${SEL_HW_CHANGE} 次 ｜ "; _t="${_t% ｜ }"; if [ -z "$_t" ]; then echo "无掉电/重启记录"; elif [ "${SEL_AC_LOST:-0}" -ge 3 ] 2>/dev/null; then echo "${_t}（AC 断电次数偏多，多为验收过程反复上下电，非硬件故障；建议交付记录中写明）"; else echo "$_t"; fi; else echo "N/A（SEL 不可用）"; fi) |

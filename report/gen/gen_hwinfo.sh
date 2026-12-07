@@ -103,7 +103,7 @@ gen_hwinfo() {
         echo "| 采集时间 | $(hw_v "$_ts") |"
         echo "| 生成版本 | ${REPORT_VERSION:-unknown} |"
         echo
-        echo "## 硬件预览"
+        echo "## 预览"
         echo
         echo "| 项目 | 型号/规格 | 单位 | 数量 |"
         echo "|------|-----------|------|------|"

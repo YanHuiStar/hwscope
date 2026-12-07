@@ -252,19 +252,10 @@ gen_acceptance() {
             add_item "GPU VBIOS 版本一致" "PASS" "${GPU_VBIOS}${_vb_scope}"
         fi
     fi
-    # v1.67.7：**GPU 模组底板 SN** —— 仅「HGX 整机 + 未取到」时追加一条提示（不判 FAIL），
-    #   按项目口径「仅检出时追加」→ 有值的机器项数不变。
-    if [ "${GPU_COUNT:-0}" -ge 4 ] 2>/dev/null && [ "${PLATFORM:-}" != "${PLATFORM%_SXM}" ]; then
-        if [ -n "${HGX_BOARD_SN:-}" ]; then
-            add_item "GPU 模组底板 SN" "PASS" "SN ${HGX_BOARD_SN}（来源：${HGX_BOARD_SRC:-自动探测}）" 1
-        elif [ "${HGX_BOARD_PLACEHOLDER:-0}" = "1" ] 2>/dev/null; then
-            add_item "GPU 模组底板 SN" "INFO" "BMC 未填充（返回全 0），需向厂商索取；可用 --gpu-baseboard-sn 人工录入" 1
-        elif [ -f "${BMC_DIR}/redfish_chassis.log" ]; then
-            add_item "GPU 模组底板 SN" "INFO" "本次已查 Redfish Chassis 与 IPMI FRU，均未取到；可用 --gpu-baseboard-sn 人工录入" 1
-        else
-            add_item "GPU 模组底板 SN" "INFO" "本次采集未包含 Chassis 明细（旧版本未采集该项）；重采或改用 --gpu-baseboard-sn 人工录入" 1
-        fi
-    fi
+    # v1.67.27：原「GPU 模组底板 SN」验收项已移除——底板 SN 属配置清单信息（报告「模组」段
+    #   已给出 SN + 来源），不是合格/不合格判据；且部分平台 BMC 根本不填充，列为判据会
+    #   把平台固有形态算成"数据缺失"。
+    #   需要人工录入时仍可用 --gpu-baseboard-sn / --gpu-baseboard-pn。
 
     # v1.54.25：GPU 功耗上限被改（Current ≠ Default）——仅检出时追加，不改变无此项机器的项数
     if [ -n "${GPU_PL_MISMATCH:-}" ]; then
