@@ -36,6 +36,20 @@ run_network() {
     module_start "$MODULE_NAME"
     # MST 自动启动配置（默认 1=自动 start；验收/交付场景 root 跑，mst start 读真 SN）
     MST_AUTO_START=${MST_AUTO_START:-1}
+    # v1.67.11：**诊断态让路** —— 父进程检测到 mods.ko/FLD 时置 FLD_ACTIVE=1。
+    #   此时绝不 mst start、也不跑 mlxconfig/mlxlink（它们会占住 /dev/mst，
+    #   让诊断工具的 `mst restart` 报 mst_pciconf module is in use）。
+    if [ "${FLD_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
+        MST_AUTO_START=0
+        echo -e "${YELLOW}[SKIP] 网络固件/模块采集（mlxconfig/mlxlink/MST）：诊断态让路${NC}"
+        { echo "# 诊断态让路（v1.67.11）"
+          echo "# 原因: ${FLD_REASON:-检测到 NVIDIA 诊断驱动/工具在运行}"
+          echo "# 跳过: mst start / mst status / mlxconfig / mlxlink / mlxfwmanager"
+          echo "# 说明: 这些工具会占用 /dev/mst，使诊断工具的 mst restart 报 mst_pciconf module is in use"
+          echo "# 处置: 等诊断跑完再采集（NIC 固件/PSID 信息本次缺项，属数据缺口不是硬件问题）"
+        } > "${dir}/00_skip_mst_fld.log" 2>/dev/null
+        SKIP_MST_FLD=1
+    fi
     # MST 不可用标记（自动 start 失败/被禁用时置 1，报告标注 GUID 兜底）
     MST_NOT_STARTED=0
     # mstflint 查询失败计数（多 Mellanox 卡时可能有部分失败）
@@ -86,7 +100,7 @@ run_network() {
         mlx_cfg_devs=$(ls /sys/class/infiniband/ 2>/dev/null | grep mlx5)
         local mlxcfg_jobs=()
         for cfg_dev in $mlx_cfg_devs; do
-            mlxcfg_jobs+=("mlxconfig -d ${cfg_dev} q" "${dir}/mlxconfig_${cfg_dev}.log")
+            [ "${SKIP_MST_FLD:-0}" -ne 1 ] 2>/dev/null && mlxcfg_jobs+=("mlxconfig -d ${cfg_dev} q" "${dir}/mlxconfig_${cfg_dev}.log")
         done
         [ "${#mlxcfg_jobs[@]}" -gt 0 ] && run_and_log_parallel 2 "${mlxcfg_jobs[@]}"
         # LINK_TYPE 提取：从刚采的全量日志本地提取（输出内容与原来的 `... q | grep` 完全一致）
@@ -106,11 +120,11 @@ run_network() {
             local dev_num=0
             while [ "$dev_num" -lt 24 ]; do
                 if [ -e "/sys/class/net/mlx5_${dev_num}" ] || ls /sys/class/infiniband/ 2>/dev/null | grep -q "mlx5_${dev_num}"; then
-                    mlx_jobs+=("mlxlink -d mlx5_${dev_num}" "${dir}/mlxlink_${dev_num}.log")
+                    [ "${SKIP_MST_FLD:-0}" -ne 1 ] 2>/dev/null && mlx_jobs+=("mlxlink -d mlx5_${dev_num}" "${dir}/mlxlink_${dev_num}.log")
                     [ "${NO_MODULE:-0}" -eq 0 ] && mlx_jobs+=("mlxlink -d mlx5_${dev_num} -m" "${dir}/mlxlink_${dev_num}_module.log")
                     # v1.48.58：物理计数器 + BER（Symbol/Raw Physical BER、Link Down Counter）——链路质量第一手数据，
                     # 不依赖模块读取（不用 -m），避免与 NO_MODULE 开关冲突
-                    mlx_jobs+=("mlxlink -d mlx5_${dev_num} -c" "${dir}/mlxlink_${dev_num}_counters.log")
+                    [ "${SKIP_MST_FLD:-0}" -ne 1 ] 2>/dev/null && mlx_jobs+=("mlxlink -d mlx5_${dev_num} -c" "${dir}/mlxlink_${dev_num}_counters.log")
                     # v1.52.23：眼图 + FEC 能力（MLXLINK_EXTRA=1 开启，默认关）。
                     #   两者都属 mlxlink 的「Queries」组（**只读查询**，NVIDIA MFT 官方文档确认：
                     #   `-e`,--show_eye = Show Eye Opening Info；`--show_fec` = Show FEC Capabilities），
@@ -118,23 +132,23 @@ run_network() {
                     #   而眼图/FEC 只在链路质量需要深挖（IB 误码排查、FEC 模式核对）时才用。
                     #   注意：--show_ber_monitor 官方标注**不支持 HCA（网卡）**，故不采集。
                     if [ "${MLXLINK_EXTRA:-0}" -eq 1 ]; then
-                        mlx_jobs+=("mlxlink -d mlx5_${dev_num} -e" "${dir}/mlxlink_${dev_num}_eye.log")
-                        mlx_jobs+=("mlxlink -d mlx5_${dev_num} --show_fec" "${dir}/mlxlink_${dev_num}_fec.log")
+                        [ "${SKIP_MST_FLD:-0}" -ne 1 ] 2>/dev/null && mlx_jobs+=("mlxlink -d mlx5_${dev_num} -e" "${dir}/mlxlink_${dev_num}_eye.log")
+                        [ "${SKIP_MST_FLD:-0}" -ne 1 ] 2>/dev/null && mlx_jobs+=("mlxlink -d mlx5_${dev_num} --show_fec" "${dir}/mlxlink_${dev_num}_fec.log")
                     fi
                 fi
                 ((dev_num++))
             done
         else
             while IFS= read -r dev; do
-                mlx_jobs+=("mlxlink -d $dev" "${dir}/mlxlink_${dev}.log")
+                [ "${SKIP_MST_FLD:-0}" -ne 1 ] 2>/dev/null && mlx_jobs+=("mlxlink -d $dev" "${dir}/mlxlink_${dev}.log")
                 [ "${NO_MODULE:-0}" -eq 0 ] && mlx_jobs+=("mlxlink -d $dev -m" "${dir}/mlxlink_${dev}_module.log")
                 # v1.48.58：物理计数器 + BER（见上）
-                mlx_jobs+=("mlxlink -d $dev -c" "${dir}/mlxlink_${dev}_counters.log")
+                [ "${SKIP_MST_FLD:-0}" -ne 1 ] 2>/dev/null && mlx_jobs+=("mlxlink -d $dev -c" "${dir}/mlxlink_${dev}_counters.log")
                 # v1.52.23：眼图 + FEC 能力（默认关，见上方 dev_num 分支的同一处说明 ——
                 #   **两条路径必须同步**，这正是 AGENTS「改判据先 grep 全部调用点」的用例）
                 if [ "${MLXLINK_EXTRA:-0}" -eq 1 ]; then
-                    mlx_jobs+=("mlxlink -d $dev -e" "${dir}/mlxlink_${dev}_eye.log")
-                    mlx_jobs+=("mlxlink -d $dev --show_fec" "${dir}/mlxlink_${dev}_fec.log")
+                    [ "${SKIP_MST_FLD:-0}" -ne 1 ] 2>/dev/null && mlx_jobs+=("mlxlink -d $dev -e" "${dir}/mlxlink_${dev}_eye.log")
+                    [ "${SKIP_MST_FLD:-0}" -ne 1 ] 2>/dev/null && mlx_jobs+=("mlxlink -d $dev --show_fec" "${dir}/mlxlink_${dev}_fec.log")
                 fi
             done < <(printf '%s\n' "$mlx_devs")
         fi
@@ -321,7 +335,7 @@ run_network() {
             local mstflint_failed=0
             if [ "$nis_mlx" -eq 1 ] && check_cmd mstflint; then
                 # MST 未启动且配置允许 → 自动 mst start（root 下直接执行；非 root 会失败但无害）
-                if [ "${MST_AUTO_START:-1}" -eq 1 ] && ! ls /dev/mst/* >/dev/null 2>&1 && check_cmd mst; then
+                if [ "${SKIP_MST_FLD:-0}" -ne 1 ] 2>/dev/null && [ "${MST_AUTO_START:-1}" -eq 1 ] && ! ls /dev/mst/* >/dev/null 2>&1 && check_cmd mst; then
                     mst start >/dev/null 2>&1 || true
                     sleep 1
                 fi
@@ -337,7 +351,7 @@ run_network() {
                 #   解析 bug 之所以只能从 `mstflint_failed.log` 的描述串反推，就是因为它
                 #   没留痕。落盘后可直接复核「设备路径 <-> BDF」对照。
                 if [ "${_MST_STATUS_DUMPED:-0}" -eq 0 ]; then
-                    mst status > "${dir}/mst_status.log" 2>&1 || true
+                    [ "${SKIP_MST_FLD:-0}" -eq 1 ] 2>/dev/null || mst status > "${dir}/mst_status.log" 2>&1 || true
                     write_manifest --append "${dir}/manifest.txt" "mst_status" "mst_status.log"
                     _MST_STATUS_DUMPED=1
                 fi

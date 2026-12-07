@@ -728,7 +728,13 @@ gen_acceptance() {
     #   实测一台 H100 SXM5 8 卡机：lspci 枚举 8 张、nvidia-smi 只接管 7 张（缺 9a:00.0），
     #   而其余项全部 PASS 或只报历史事件，整机仍判「有条件通过」——**掉一张卡不进结论**。
     #   PCI 有设备但驱动没接管 = 卡在、初始化失败；PCI 也看不到 = 物理不在（另属配置问题）。
-    if [ "${GPU_PCI_N:-0}" -gt "${GPU_NVML_N:-0}" ] 2>/dev/null; then
+    # v1.67.11：**诊断态（FLD/one-diag 的诊断驱动 mods.ko 接管）下不判 FAIL** ——
+    #   实测：FLD 跑诊断时卸载 nvidia 驱动、插入自己的 mods.ko，此时 lspci 仍有 8 张、
+    #   驱动接管 0 张，若照原判据就是「GPU 掉卡 FAIL」，属误判硬件故障。
+    if [ "${GPU_PCI_N:-0}" -gt "${GPU_NVML_N:-0}" ] 2>/dev/null && [ -f "${OUT}/os/fld_active.log" ]; then
+        _fld_r=$(sed -n 's/^reason=//p' "${OUT}/os/fld_active.log" 2>/dev/null | head -1)
+        add_item "GPU 数量完整" "INFO" "本次采集处于 NVIDIA 诊断态（${_fld_r:-诊断驱动接管中}）：PCI 枚举 ${GPU_PCI_N} 张、驱动接管 ${GPU_NVML_N} 张，属诊断接管，非硬件故障；诊断结束后重采即可" 1
+    elif [ "${GPU_PCI_N:-0}" -gt "${GPU_NVML_N:-0}" ] 2>/dev/null; then
         _miss_n=$(( GPU_PCI_N - GPU_NVML_N ))
         add_item "GPU 数量完整" "FAIL" "PCI 枚举 ${GPU_PCI_N} 张，驱动仅接管 ${GPU_NVML_N} 张——**${_miss_n} 张未接管**（BDF ${GPU_MISSING_BDFS:-未知}）${GPU_MISSING_CAUSE:+<br>dmesg: ${GPU_MISSING_CAUSE}}<br>处置：重插该卡 / 查供电与固件，必要时 RMA；此项反映「卡在但驱动起不来」，与「平台无卡」不同"
     fi

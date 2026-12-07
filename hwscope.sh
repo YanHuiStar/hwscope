@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.67.10 (2026-10)
+# Version : 1.67.11 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.67.10"
+HWSCOPE_VERSION="v1.67.11"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -421,6 +421,31 @@ detect_platform
 
 # ─── IPMI 预热 ───
 ipmi_preheat
+
+# ─── v1.67.11：检测 NVIDIA 诊断态（FLD / one-diag / mods.ko 接管 GPU）───────────
+#   实测事故：FLD 跑诊断时（02:06:13 插入诊断驱动 mods.ko、nvidia 驱动被卸）另一台机器上
+#   我们并发跑采集，网络模块的 `mst status`/`mlxconfig` 占着 /dev/mst，导致 FLD 的
+#   `mst restart --with_lpcdev` 报 `mst_pciconf module is in use` → `Unable to start MST`。
+#   规则：检测到诊断态就**让路**——跳过 MST 相关采集（不碰 /dev/mst），并在报告/验收里
+#   说明「GPU 由诊断驱动接管」，不把「GPU 未接管」误判成硬件 FAIL。
+FLD_ACTIVE=0; FLD_REASON=""
+if grep -qE '^mods[[:space:]]' /proc/modules 2>/dev/null; then
+    FLD_ACTIVE=1; FLD_REASON="诊断驱动 mods.ko 已加载"
+elif pgrep -af 'fieldiag|one_?diag|nvdebug' >/dev/null 2>&1; then
+    FLD_ACTIVE=1; FLD_REASON="FLD/one-diag/nvdebug 进程在运行"
+fi
+if [ "$FLD_ACTIVE" -eq 1 ]; then
+    export FLD_ACTIVE FLD_REASON
+    echo -e "${YELLOW}[WARN] 检测到 NVIDIA 诊断态（${FLD_REASON}）：本次将跳过 MST 相关采集（mlxconfig/mlxlink/mst），"
+    echo -e "       避免与诊断工具争用 /dev/mst；GPU 相关判定按「诊断接管」处理，不当成硬件故障。${NC}"
+    # 落一个标记文件，让报告端（只读生成器）也能知道"这次是诊断态下采的"
+    mkdir -p "${OUTPUT_BASE}/os" 2>/dev/null
+    { echo "# NVIDIA 诊断态标记（v1.67.11）"
+      echo "reason=${FLD_REASON}"
+      echo "effect=跳过 MST 相关采集（mlxconfig/mlxlink/mst status）；GPU 未接管属诊断接管，非硬件故障"
+      echo "note=等诊断（FLD/one-diag/nvdebug）跑完、nvidia 驱动重新加载后再采集，才能得到完整 GPU/网络固件数据"
+    } > "${OUTPUT_BASE}/os/fld_active.log" 2>/dev/null
+fi
 
 # ─── 汇总文件 ───
 SUMMARY_FILE="${OUTPUT_BASE}/summary.txt"
