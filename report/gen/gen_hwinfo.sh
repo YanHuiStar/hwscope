@@ -70,8 +70,12 @@ gen_hwinfo() {
     _mod_c=$(printf '%s' "${_mem_mod:-}" | sed 's/[[:space:]]\{1,\}//g')
     p_mem="${MEM_VENDORS:+${MEM_VENDORS} }$(hw_v "${MEM_TYPE}")-$(hw_v "$_nom_c") $(hw_v "$_mod_c") ECC RDIMM"
     p_mem=$(printf '%s' "$p_mem" | sed 's/-—/ /g; s/[[:space:]]\{1,\}/ /g; s/^ //; s/ $//')
+    _hw_memtype=""
+    if echo "${GPU_NAMES:-}" | grep -qiE "B200|B300|H100|H200|H800|A100|A800|A30|A16|V100|P100|GH200|MI[0-9]"; then _hw_memtype="HBM"
+    elif echo "${GPU_NAMES:-}" | grep -qiE "GeForce|GTX|RTX|Quadro"; then _hw_memtype="GDDR"; fi
     p_gpu="$(hw_v "${GPU_NAMES}")"
-    [ -n "${ACC_GPU_MEMTYPE:-}" ] && p_gpu="${p_gpu} ${ACC_GPU_MEMTYPE}"
+    [ -n "${GPU_MEM_SPEC:-}" ] && p_gpu="${p_gpu}（${GPU_MEM_SPEC}${_hw_memtype:+ ${_hw_memtype}}）"   # v1.67.30：型号 + 官方额定显存
+    # v1.67.30：显存类型（HBM/GDDR）与验收概览口径一致——判据同 gen_acceptance.sh
     p_nic_c="$(hw_clean_spec "$(hw_v "${ACC_NIC_IB}")")"
     p_nic_o="$(hw_clean_spec "$(hw_v "${ACC_NIC_ETH}")")"
     p_psu="$(hw_clean_spec "${_psu_spec:-—}")"
@@ -159,7 +163,7 @@ gen_hwinfo() {
             # v1.67.29：清单不列「底板 SN 来源」——来源属采集过程信息，正文报告里已有
             if [ -n "${HMC_CARD_SN:-}" ]; then
                 [ -n "${HMC_CARD_MODEL:-}" ] && echo "| HMC 型号 | $(hw_v "${HMC_CARD_MODEL}") |"
-                echo "| HMC 小卡 SN | $(hw_v "${HMC_CARD_SN}") |"
+                echo "| HMC SN | $(hw_v "${HMC_CARD_SN}") |"
                 # v1.67.29：清单不列「HMC SN 来源」（同理）
             fi
         fi

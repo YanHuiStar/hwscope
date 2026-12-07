@@ -341,6 +341,8 @@ function toc_short(s,   r) {
     r = ""
     if (s == "硬件概览（配置单，自动生成自检测数据）") r = "硬件概览"
     else if (s == "PCIe 链路明细（附录）") r = "链路明细"
+    else if (s == "深度固件（nvflash，附录）") r = "固件"
+    else if (s == "深度固件（nvflash）") r = "固件"
     else if (s == "PCIe 拓扑与链路")      r = "链路"
     else if (s == "NVSwitch 域（Fabric）") r = "交换域"
     else if (s == "板载与外部接口")        r = "板载"

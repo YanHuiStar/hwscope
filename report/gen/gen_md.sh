@@ -363,7 +363,7 @@ gen_md() {
 | OS | ${OS_NAME:-N/A} |
 | 内核 | ${KERNEL:-N/A} |
 | 驱动 | $(if [ -f "${OUT}/os/fld_active.log" ] && [ -z "${GPU_DRIVER:-}" ]; then echo "N/A（NVIDIA 诊断态：FLD/one-diag 的诊断驱动 mods.ko 接管 GPU，nvidia 驱动未加载）"; elif [ -n "${GPU_DRIVER:-}" ]; then echo "${GPU_DRIVER}"; elif [ "${GPU_MODULE_STATE:-present}" = "unknown" ] 2>/dev/null && [ "${GPU_COUNT:-0}" -eq 0 ] 2>/dev/null; then echo "N/A（未识别到 GPU 模组，驱动信息不可用；${GPU_MODULE_REASON}）"; elif [ "${HEAD_NODE:-0}" -eq 1 ] 2>/dev/null; then echo "N/A（未识别到 GPU 模组，驱动信息不可用；采集时系统已运行 ${COLLECT_UPTIME_DISP:-较长时间}，PCI 未枚举到加速卡）"; elif [ "${GPU_COUNT:-0}" -eq 0 ] 2>/dev/null; then echo "N/A（未检测到 GPU，驱动信息不适用）"; else echo "N/A（未取到驱动版本，见 GPU 段）"; fi) |$(if [ -n "${GPU_CUDA:-}" ] || [ "${GPU_PLATFORM:-}" = "nvidia" ] 2>/dev/null; then echo "
-| CUDA | ${GPU_CUDA:-N/A} |"; fi)
+| CUDA 版本 | ${GPU_CUDA:-N/A}（驱动自带运行时） |"; fi)
 | 采集耗时 | ${TIMING_TOTAL:-N/A} |
 
 ## 主板
@@ -379,7 +379,7 @@ gen_md() {
 | 机箱类型 | ${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-N/A}} |
 | 机箱 SN | ${CHASSIS_SN:-N/A} |
 | 机箱 P/N | ${BMC_CHASSIS_PN:-N/A} |
-| UUID | ${SYSTEM_UUID:-N/A} |
+| 系统 UUID（SMBIOS Type 1） | ${SYSTEM_UUID:-N/A} |
 | BIOS | ${BIOS_VERSION:-N/A} |
 | BMC IP | ${BMC_IP:-N/A} |
 | BMC MAC | ${BMC_MAC:-N/A} |
@@ -463,21 +463,31 @@ $(if [ -n "$CPU_DETAILS" ]; then
     done < <(printf '%s\n' "$CPU_DETAILS")
     echo "### 处理器明细（CPU）"
     if [ "$c_has_sn" -eq 1 ]; then
-        echo "| # | Socket | 型号 | 核心 | 线程 | 最大频率 | 当前频率 | Stepping | 标识（DMI） |"
-        echo "|---|--------|------|------|------|---------|---------|----------|------------|"
+    # v1.67.30：加「微码」列——AMD EPYC 等平台 BIOS 不提供 Type 4 序列号，
+    #   微码版本是这类平台唯一有运维意义的 CPU 级字段（微码未更新是常见隐患）
+    _cpu_mc=$(grep -m1 -iE '^microcode' "${OUT}/cpu/proc_cpuinfo_full.log" 2>/dev/null | awk -F': *' '{print $2}' | tr -d ' \r')
+    _mc_hdr=""; [ -n "${_cpu_mc:-}" ] && _mc_hdr=" | 微码"
+    _mc_sep=""; [ -n "${_cpu_mc:-}" ] && _mc_sep="|-------"
+    _mc_cell=""; [ -n "${_cpu_mc:-}" ] && _mc_cell=" ${_cpu_mc} |"
+        echo "| # | Socket | 型号 | 核心 | 线程 | 最大频率 | 当前频率 | Stepping${_mc_hdr} | 标识（DMI） |"
+        echo "|---|--------|------|------|------|---------|---------|--------${_mc_sep}|------------|"
         echo "$CPU_DETAILS" | while IFS='|' read -r cs cm cc ct cmx ccur cstep csn; do
             cseq=$((cseq + 1))
-            echo "| ${cseq} | ${cs} | ${cm} | ${cc} | ${ct} | ${cmx} | ${ccur} | ${cstep} | ${csn:-} |"
+            echo "| ${cseq} | ${cs} | ${cm} | ${cc} | ${ct} | ${cmx} | ${ccur} | ${cstep}${_mc_cell}${csn:-} |"
         done
         echo ""
         echo "> **标识（DMI）**：SMBIOS Type 4 Serial Number（BIOS 提供），随 CPU 走、不随机器走，可用于配件流转核对；部分平台不提供（该列自动隐藏）。定义见文末「术语说明」。"
     else
-        echo "| # | Socket | 型号 | 核心 | 线程 | 最大频率 | 当前频率 | Stepping |"
-        echo "|---|--------|------|------|-----------|------|---------|---------|"
+        echo "| # | Socket | 型号 | 核心 | 线程 | 最大频率 | 当前频率 | Stepping${_mc_hdr} |"
+        echo "|---|--------|------|------|-----------|------|---------${_mc_sep}|"
         echo "$CPU_DETAILS" | while IFS='|' read -r cs cm cc ct cmx ccur cstep csn; do
             cseq=$((cseq + 1))
-            echo "| ${cseq} | ${cs} | ${cm} | ${cc} | ${ct} | ${cmx} | ${ccur} | ${cstep} |"
+            echo "| ${cseq} | ${cs} | ${cm} | ${cc} | ${ct} | ${cmx} | ${ccur} | ${cstep}${_mc_cell} |"
         done
+        echo ""
+        # v1.67.30：平台不提供 CPU 序列号时，说明用什么做配件核对（避免被当采集失败）
+        echo "> **标识（DMI）列未显示**：本平台 BIOS 未填充 SMBIOS Type 4 Serial Number（AMD EPYC 等常见）。"
+        echo "> 配件流转以 **整机 SN + 主机基板 SN** 为准；同型号多颗 CPU 可用「型号 + Stepping + 微码」核对配置一致性。"
         # `*` = 最大频率非取自 SMBIOS（BIOS 值不可信）而取自 lscpu；只说明一次
         case "$CPU_DETAILS" in
             *"*|"*)
@@ -494,7 +504,8 @@ fi)
 | 总量 | ${MEM_TOTAL:-N/A}（检测）/ $(printf '%s' "${MEM_TOTAL_PHYS:-${MEM_TOTAL:-N/A}}" | sed 's/^[0-9.]*/& /; s/  */ /g' | sed 's/ $//')（额定） |
 | 插槽 | ${MEM_POPULATED:-0}/${MEM_SLOTS:-N/A} |
 | 类型 | ${MEM_TYPE:-N/A} |
-| 速率 | ${MEM_SPEED:-N/A} ${MEM_SPEED_NOTE:-} |
+| 速率 | ${MEM_SPEED:-N/A} |
+$(if [ -n "${MEM_SPEED_NOTE:-}" ]; then printf '\n> **内存速率说明**：%s\n' "${MEM_SPEED_NOTE}"; fi)
 
 ### 内存模块明细（DIMM）
 $(if printf '%s\n' "$MEM_DIMMS" | grep -qE '\|x[0-9]+$' 2>/dev/null; then
@@ -542,11 +553,11 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
     # v1.62.39：原注释写「1 GiB≈1.074 GB」会引导读者把 558 GiB 换算成 599 GB 再与额定 560 对比，
     #   越看越像"容量不符"。实际口径是：检测=驱动可用显存（GiB），额定=厂商标称×可用卡数（GB 标法），
     #   差额来自 ECC 与驱动保留显存。改为直接说明口径，不再给换算系数。
-    _gm_unit=""
-    case "${GPU_MEM:-}" in
-        *GiB*|*MiB*) case "${GPU_MEM_SPEC_TOTAL:-}" in *GB*) _gm_unit="（检测=驱动可用显存，额定=厂商标称×可用卡数；差额来自 ECC 与驱动保留显存）" ;; esac ;;
+    # v1.67.30：原为嵌套 case（内层 `esac ;;`）——在 bash 命令替换里解析失败，改单层判断
+    echo "| 显存总量 | 检测 ${GPU_MEM:-N/A} ｜ 额定 ${GPU_MEM_SPEC_TOTAL:-${GPU_MEM:-N/A}}${GPU_MEM_SPEC:+（${GPU_MEM_SPEC}）} |"
+    case "${GPU_MEM:-}${GPU_MEM_SPEC_TOTAL:-}" in
+        *GiB*GB*) echo "> **显存口径**：检测=驱动可用显存（GiB）；额定=厂商标称×可用卡数（GB 标法）；差额来自 ECC 与驱动保留显存" ;;
     esac
-    echo "| 显存总量 | 检测 ${GPU_MEM:-N/A} ｜ 额定 ${GPU_MEM_SPEC_TOTAL:-${GPU_MEM:-N/A}}${GPU_MEM_SPEC:+（${GPU_MEM_SPEC}）}${_gm_unit}${GPU_MEM_SPEC_NOTE:+ ${GPU_MEM_SPEC_NOTE}} |"
     if [ -n "${GPU_AMD_SUSPECT:-}" ]; then
         echo "| 显存异常 | ⚠️ ${GPU_AMD_SUSPECT%, }（疑似显存魔改或伪装，需核实） |"
     fi
@@ -556,7 +567,6 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
     [ "${GPU_VBIOS_MISS:-0}" -gt 0 ] 2>/dev/null && _vb_note="（${GPU_VBIOS_COVER}/${GPU_COUNT:-0} 张取到值，${GPU_VBIOS_MISS} 张无 VBIOS 日志）"
     echo "| VBIOS | ${GPU_VBIOS:-N/A}${_vb_note} |"
     # v1.54.51：Compute Mode 原在「环境」段——它描述 GPU 运行模式，与 ECC/功耗同段才读得通
-    [ -n "${DCGM_COMPUTE_MODE:-}" ] && echo "| Compute Mode | ${DCGM_COMPUTE_MODE} |"
     # v1.48.36: 厂商感知字段——NVIDIA 显示 ECC/退役行（nvidia-smi 字段），AMD 显示 RAS（ECC 对应物），其余平台隐藏（NVIDIA 专属概念）
     case "${GPU_PLATFORM:-}" in
         amd)
@@ -583,6 +593,7 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
         fi
         if [ -n "$NV_LINK_SUMMARY" ] && [ "$NV_LINK_SUMMARY" != "N/A" ]; then
             echo "| NVLink | ${NV_LINK_SUMMARY} |"
+    [ -n "${DCGM_COMPUTE_MODE:-}" ] && echo "| Compute Mode | ${DCGM_COMPUTE_MODE} |"   # v1.67.30
         fi
         # v1.62.33：**可纠正错误也凸显** —— 只列有计数的卡；⚠️ 前缀会让 HTML 单元格着色
         #   （cell_class 认 ⚠），客户不会只看到「另有 1 项提示」却找不到是哪张卡。
@@ -672,7 +683,7 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
     echo "## 模组"
     echo ""
     echo "> 与上方「主板」段的区别：**主板/主机基板是 CPU 所在的板**（SMBIOS Type 2 / FRU Builtin）；"
-    echo "> 本段是 **GPU 所在的模组底板（HGX baseboard）及其上的 GPU 模组、HMC 小卡**，"
+    echo "> 本段是 **GPU 所在的模组底板（HGX baseboard）及其上的 GPU 模组、HMC**，"
     echo "> 二者是不同物理板卡，序列号不可混用。"
     echo ""
     echo "### 模组底板"
@@ -687,7 +698,7 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
         echo "| SN | ⚠️ 未取到（BMC 未填充或该平台不暴露） |"
         echo "| P/N | — |"
     fi
-    [ -n "${HGX_BOARD_SRC:-}" ] && echo "| 来源 | ${HGX_BOARD_SRC} |"
+    # v1.67.30：逐表不列「来源」，改段末统一说明
     echo ""
     # v1.67.10：系统级装配件（P/N 935- 开头）与模组底板（699-26xx 板卡）分开列，别混成一个 SN
     if [ -n "${HGX_SYS_ASM_SN:-}" ]; then
@@ -699,18 +710,20 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
         echo "| SN | ${HGX_SYS_ASM_SN} |"
         echo "| P/N | ${HGX_SYS_ASM_PN:-N/A} |"
         echo ""
+        echo "> 注：模组底板与 HMC 的 SN / P/N 取自 BMC 的 Chassis Assembly（模组装配记录）；主机 SMBIOS / IPMI FRU 无这两块板。"
+        echo ">"
         echo "> 这是 HGX 系统级装配件（P/N 935- 开头，由整机厂/NVIDIA 装配），与上面的「模组底板」"
         echo "> （P/N 699-26xx 板卡级）不是同一张板，序列号不可互换。"
         echo ""
     fi
     if [ -n "${HMC_CARD_SN:-}" ] || [ -n "${HMC_CARD_MODEL:-}" ]; then
-        echo "### HMC 小卡"
+        echo "### HMC"
         echo ""
         echo "| 项 | 值 |"
         echo "|----|----|"
         [ -n "${HMC_CARD_MODEL:-}" ] && echo "| 型号 | ${HMC_CARD_MODEL} |"
         echo "| SN | ${HMC_CARD_SN:-未取到} |"
-        [ -n "${HMC_CARD_SRC:-}" ] && echo "| 来源 | ${HMC_CARD_SRC} |"
+        # v1.67.30：同上（来源见段末注）
         echo ""
     fi
     if [ -n "${CHASSIS_ROWS:-}" ]; then
@@ -727,6 +740,11 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
                  { print }')
         fi
         printf '%s\n' "$_cr"
+        if printf '%s' "$CHASSIS_ROWS" | grep -q 'HGX_NVSwitch_'; then
+            echo ""
+            echo "> 注：多条 NVSwitch 记录的 SN / 部件号与「HGX 系统装配件」相同——BMC 按模组级标识回填、未逐芯片编程，"
+            echo "> 属正常现象，不是采集重复。逐芯片唯一标识见 ERoT 组件（HGX_ERoT_NVSwitch_0 / _1，各自独立）。"
+        fi
         echo ""
     fi
     if [ "${HGX_BOARD_PLACEHOLDER:-0}" = "1" ] 2>/dev/null; then
@@ -736,7 +754,7 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
     fi
     if [ "${CHASSIS_SELF_ONLY:-0}" = "1" ] 2>/dev/null; then
         echo "> 该 BMC 未提供 Chassis 明细（Redfish Chassis 集合仅返回 Self），因此无 GPU 模组逐件清单；"
-        echo "> 模组底板与 HMC 小卡的序列号取自主机侧 IPMI FRU（见「FRU 部件清单」）。"
+        echo "> 模组底板与 HMC的序列号取自主机侧 IPMI FRU（见「FRU 部件清单」）。"
         echo ""
     fi
 fi)
@@ -1029,7 +1047,9 @@ fi)
 
 $(if [ -n "${FRU_TABLE:-}" ]; then
     echo ""
-    echo "### FRU 部件清单（含 HMC / 子板）"
+    echo "### FRU 部件清单（IPMI 侧）"
+    echo ""
+    echo "> 本表为 IPMI FRU 能读到的部件；模组侧 HMC / GPU / NVSwitch 见「模组」段的 GPU 平台部件清单"
     echo ""
     echo "| ID | 部件 | 型号/名称 | 部件号 | SN |"
     echo "|----|------|-----------|--------|----|"
@@ -1258,6 +1278,8 @@ $(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
     echo ""
     # 注意：这里不能出现反引号——双引号内的反引号会被 bash 当命令替换执行（实测把整段 nvidia-smi 输出塞进了说明行）
     echo "> 采集时开启深度模式（停 GPU 服务后由 nvflash 直接读 ROM）：这部分版本 nvidia-smi 读不到，含 NVSwitch 与 PEX 交换机固件。"
+    echo ">"
+    echo "> 与 BMC 固件清单的关系：VBIOS 与 NVSwitch 固件 Redfish 也能给出；nvflash 补齐 InfoROM 版本与构建日期（BMC 不提供）。"
     echo ""
     if [ -n "${GPUFW_DEV_ROWS:-}" ]; then
         echo "### GPU 固件"
@@ -1344,6 +1366,7 @@ $(
     fi
     if [ "${NVLINK_HEALTH:-N/A}" != "N/A" ]; then
         echo "| NVLink | ${NVLINK_HEALTH}${NVLINK_CRC:+ (存在CRC错误)} |"
+    [ -n "${DCGM_COMPUTE_MODE:-}" ] && echo "| Compute Mode | ${DCGM_COMPUTE_MODE} |"
     fi
     if [ -n "${GPU_PLATFORM:-}" ] && [ "$GPU_PLATFORM" != "nvidia" ] && [ "$GPU_PLATFORM" != "mixed" ] && [ "$GPU_PLATFORM" != "none" ]; then
         # v1.53.34：非 NVIDIA 平台（AMD/昇腾/国产）**不输出 DCGM 行**——DCGM 是 NVIDIA 工具，
@@ -1431,6 +1454,13 @@ $(
         else
             echo "| RAID 缓存电池 | ${RAID_BBU_SUMMARY} |"
         fi
+    fi
+    if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null && [ -n "${GPUFW_DETAIL:-}" ]; then
+        case "${GPUFW_VERDICT:-}" in
+            WARN) echo "| ⚠️ 固件一致性 | ${GPUFW_DETAIL} |" ;;
+            INFO) echo "| ℹ️ 固件一致性 | ${GPUFW_DETAIL} |" ;;
+            *)    echo "| 固件一致性 | ${GPUFW_DETAIL} |" ;;
+        esac
     fi
     if [ -n "${RAID_CACHE_POLICY:-}" ]; then
         echo "| RAID 写缓存策略 | ${RAID_CACHE_POLICY} |"

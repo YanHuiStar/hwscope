@@ -531,7 +531,19 @@ if [ -f "$_fru_src" ]; then
                 PSU_PLATFORM_NOTE_LEVEL=info
                 _ps_ph_note2=""
                 [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && _ps_ph_note2=" 另有 ${PSU_PH_N} 条 0 W 记录（${PSU_PH_LIST}，SMBIOS 未填额定容量），不对应独立 AC 接口，不计入在位颗数"
-                PSU_PLATFORM_NOTE="平台限制：未暴露单电源 FRU 与单 PSU 功率传感器。SMBIOS Type 39 共 ${PSU_COUNT_DMI} 条记录，按 AC 接口（每模块一根 AC 线）计在位 $(( ${PSU_COUNT_DMI} - ${PSU_PH_N:-0} )) 颗${_ps_st_note}。${_ps_ph_note2}"
+                # v1.67.30：FRU 里已有型号/SN 时不得声称「未暴露单电源 FRU」——按取证结果分流
+                _psu_fru_ok=$(printf '%s\n' "$PSU_DETAILS" | awk -F'|' 'NF>=5 && $5!="" && $5!="N/A" && $5!="—"{c++} END{print c+0}')
+                if [ "${_psu_fru_ok:-0}" -gt 0 ] 2>/dev/null; then
+                    PSU_PLATFORM_NOTE="该平台无任何 PSU 功率传感器（无逐颗 _Pin/_Pout、也无 Total_Power），故「当前功耗」整列为空——属平台限制，非采集失败。在位电源三口径一致：IPMI FRU ${_psu_fru_ok} 条、PS 状态传感器 ${PSU_STATUS_OK:-0} 颗均 ok、SMBIOS Type 39 记 ${PSU_COUNT_DMI} 条"
+                else
+                    # v1.67.30：FRU 里已有型号/SN 时不得声称「未暴露单电源 FRU」——按取证结果分流
+                _psu_fru_ok=$(printf '%s\n' "$PSU_DETAILS" | awk -F'|' 'NF>=5 && $5!="" && $5!="N/A" && $5!="—"{c++} END{print c+0}')
+                if [ "${_psu_fru_ok:-0}" -gt 0 ] 2>/dev/null; then
+                    PSU_PLATFORM_NOTE="该平台无任何 PSU 功率传感器（无逐颗 _Pin/_Pout、也无 Total_Power），故「当前功耗」整列为空——属平台限制，非采集失败。在位电源三口径一致：IPMI FRU ${_psu_fru_ok} 条、PS 状态传感器 ${PSU_STATUS_OK:-0} 颗均 ok、SMBIOS Type 39 记 ${PSU_COUNT_DMI} 条"
+                else
+                    PSU_PLATFORM_NOTE="平台限制：未暴露单电源 FRU 与单 PSU 功率传感器。SMBIOS Type 39 共 ${PSU_COUNT_DMI} 条记录，按 AC 接口（每模块一根 AC 线）计在位 $(( ${PSU_COUNT_DMI} - ${PSU_PH_N:-0} )) 颗${_ps_st_note}。${_ps_ph_note2}"
+                fi
+                fi
                 ;;
         esac
         # v1.49.0：PSU「当前功耗」列的 N/A 说明（区别于「平台无该传感器」）。
@@ -557,7 +569,8 @@ if [ -f "$_fru_src" ]; then
         #   否则明细整列空白会被当成采集失败（实测 B200 NVL8：sensors 里只有 PS*_Status 离散状态）。
         _any_pwr_sens=$(grep -v "^#" "${PSU_DIR}/ipmi_psu_power.log" "${BMC_DIR}/ipmi_sensors_power.log" 2>/dev/null \
             | grep -icE "_pin|_pout|total_power")
-        if [ "$_any_pwr_sens" = "0" ] && [ "${_psu_nopwr:-0}" -gt 0 ] 2>/dev/null; then
+        if [ "$_any_pwr_sens" = "0" ] && [ "${_psu_nopwr:-0}" -gt 0 ] 2>/dev/null \
+           && [ "${_psu_fru_ok:-0}" = "0" ]; then   # v1.67.30：首句已覆盖时不再重复追加
             # v1.67.29：这一条与原「当前功耗列 N 颗 N/A」是两件事，换行分两条呈现（原实现挤成一句）
             PSU_PLATFORM_NOTE="${PSU_PLATFORM_NOTE:+${PSU_PLATFORM_NOTE}$'
 '> }该平台 BMC 未暴露任何 PSU 功率传感器（既无逐颗 _Pin/_Pout 也无 Total_Power），「当前功耗」整列为空属平台限制，非采集失败"
@@ -934,3 +947,4 @@ if [ -f "${BMC_DIR}/ipmi_sdr.log" ] || ls "${PSU_DIR}"/*.log >/dev/null 2>&1; th
         esac
     fi
 fi
+
