@@ -173,7 +173,7 @@ if [ -f "${nic_inventory}" ]; then
         #   被显示成硬盘槽名（实测该机 ibp84s0 → U.2_NVMe2）。改为按优先级取优：
         #   真扩展槽（PCI Express 且名字不像存储）= 3 > 中立（Proprietary 等）= 2 > 存储槽 = 1。
         #   判据用 SMBIOS 客观的 Type 字段 + Designation 名，不靠单一名猜测。
-        declare -A _slot_pri
+        declare -A _slot_pri SLOT_BY_BDF SLOT_IS_STORAGE
         while IFS='|' read -r _sd _st _sa; do
             [ -z "$_sd" ] && continue
             # v1.51.7：跳过占位/未填充的 Bus Address，否则会把上溯到根总线的设备全部误配。
@@ -195,7 +195,7 @@ if [ -f "${nic_inventory}" ]; then
             esac
             # ② Designation 名字像存储槽（覆盖 OCulink 这种 Type 写作 "x8 PCI Express x8" 的）
             case "$_sd" in
-                *U.2*|*NVMe*|*M.2*|*OCulink*) _pri=1 ;;
+                *U.2*|*NVMe*|*M.2*|*OCulink*|*M2_*|*M2[0-9]*) _pri=1 ;;   # v1.67.31：M2_0/M2_1 这类无点写法也算存储槽
             esac
             # ③ 既非 PCI Express 也非存储 → 中立（不给满优先级）
             case "$_st" in
@@ -205,7 +205,14 @@ if [ -f "${nic_inventory}" ]; then
             if [ "${_slot_pri[$_sbus]:-0}" -le "$_pri" ]; then
                 SLOT_BY_BUS[$_sbus]="$_sd"
                 _slot_pri[$_sbus]=$_pri
+                # v1.67.31：存储槽标记按**胜出槽位**判定——同一总线可能既有 NIC3(x16) 又有 U.2_NVMe2，
+                #   若按"该总线存在存储槽"置位，会把真插卡误判成板载（实测 DGX A100 bus 51）。
+                [ "$_pri" -eq 1 ] && SLOT_IS_STORAGE[$_sbus]=1 || unset "SLOT_IS_STORAGE[$_sbus]"
             fi
+            # v1.67.31：① 精确索引（bus:dev）——SMBIOS 的 Bus Address 就是该槽位设备的地址，
+            #   只有"设备自己就在这个槽位"才算插卡；② 存储槽（M.2/U.2 等）不认作网卡位置。
+            _sdev=$(printf '%s' "$_sa" | awk -F'[:.]' '{print $(NF-1)}')   # 0000:a6:08.0 → 08
+            [ -n "$_sdev" ] && SLOT_BY_BDF["${_sbus}:${_sdev}"]="$_sd"
         done < <(awk '
             /^System Slot Information/ {d=""; t=""; inslot=1; next}
             inslot && /Designation:/ {sub(/.*: /,""); d=$0}
@@ -228,10 +235,18 @@ if [ -f "${nic_inventory}" ]; then
     fi
     # BDF → 槽位名（逐级上溯，最多 8 级防环）
     nic_slot_name() {
+        # v1.67.31：判据分两层——
+        #   ① 精确命中（bus:dev）：设备自己就在 SMBIOS 声明的槽位里 → 插卡，返回槽位名；
+        #   ② 精确没命中则沿桥链上溯（GPU 直连卡落在 SXM*_GPU* 槽位下），但**跳过存储槽**：
+        #      网卡不可能插在 M.2 / U.2 槽里，命中存储槽说明只是同总线，属板载设备。
         local _bdf="$1" _bus _depth=0
+        if [ -n "${SLOT_BY_BDF[$_bdf]:-}" ]; then
+            printf '%s' "${SLOT_BY_BDF[$_bdf]}"
+            return
+        fi
         _bus=$(printf '%s' "$_bdf" | sed 's/:.*//')
         while [ -n "$_bus" ] && [ "$_depth" -lt 8 ]; do
-            if [ -n "${SLOT_BY_BUS[$_bus]:-}" ]; then
+            if [ -n "${SLOT_BY_BUS[$_bus]:-}" ] && [ "${SLOT_IS_STORAGE[$_bus]:-0}" != "1" ]; then
                 printf '%s' "${SLOT_BY_BUS[$_bus]}"
                 return
             fi
@@ -510,7 +525,8 @@ fi
         # 物理位置（v1.48.53）：槽位表上溯（GPU 直连卡命中 SXM*_GPU* 槽位；标准卡命中 SLOTn/LAN）
         nloc=""
         [ "$NIC_SLOT_AVAIL" -eq 1 ] && nloc="$(nic_slot_name "${nnbdf%%.*}")"
-        [ -z "$nloc" ] && nloc="—"
+        # v1.67.31：槽位表可用却没命中 → 该卡不在任何声明槽位里，按板载处理（无外部槽位）
+        [ -z "$nloc" ] && { [ "$NIC_SLOT_AVAIL" -eq 1 ] && nloc="板载（无独立槽位）" || nloc="—"; }
                 NIC_DETAILS="${NIC_DETAILS}${nnic}|${nnbdf}|${nmac}|${nsn}|${npn}|${nfw}|${npcie_cap}|${npsid}|${gd_mark}|${nchip}|${nport}|${nlink}|${nloc}"$'\n'
     done < <(grep -v "^#" "${nic_inventory}" 2>/dev/null)
 fi

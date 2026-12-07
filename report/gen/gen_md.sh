@@ -363,7 +363,7 @@ gen_md() {
 | OS | ${OS_NAME:-N/A} |
 | 内核 | ${KERNEL:-N/A} |
 | 驱动 | $(if [ -f "${OUT}/os/fld_active.log" ] && [ -z "${GPU_DRIVER:-}" ]; then echo "N/A（NVIDIA 诊断态：FLD/one-diag 的诊断驱动 mods.ko 接管 GPU，nvidia 驱动未加载）"; elif [ -n "${GPU_DRIVER:-}" ]; then echo "${GPU_DRIVER}"; elif [ "${GPU_MODULE_STATE:-present}" = "unknown" ] 2>/dev/null && [ "${GPU_COUNT:-0}" -eq 0 ] 2>/dev/null; then echo "N/A（未识别到 GPU 模组，驱动信息不可用；${GPU_MODULE_REASON}）"; elif [ "${HEAD_NODE:-0}" -eq 1 ] 2>/dev/null; then echo "N/A（未识别到 GPU 模组，驱动信息不可用；采集时系统已运行 ${COLLECT_UPTIME_DISP:-较长时间}，PCI 未枚举到加速卡）"; elif [ "${GPU_COUNT:-0}" -eq 0 ] 2>/dev/null; then echo "N/A（未检测到 GPU，驱动信息不适用）"; else echo "N/A（未取到驱动版本，见 GPU 段）"; fi) |$(if [ -n "${GPU_CUDA:-}" ] || [ "${GPU_PLATFORM:-}" = "nvidia" ] 2>/dev/null; then echo "
-| CUDA 版本 | ${GPU_CUDA:-N/A}（驱动自带运行时） |"; fi)
+| 生态 | CUDA ${GPU_CUDA:-N/A}（驱动自带运行时版本，非 Toolkit） |"; fi)
 | 采集耗时 | ${TIMING_TOTAL:-N/A} |
 
 ## 主板
@@ -539,13 +539,13 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
     else
         echo "| 项 | 值 |"
     echo "|----|----|"
-    echo "| GPU 数量 | 驱动可用 ${GPU_COUNT:-0}$([ "${GPU_PCI_N:-0}" -gt 0 ] 2>/dev/null && echo " / PCI 枚举 ${GPU_PCI_N}")$([ -n "${GPU_MISSING_BDFS:-}" ] && echo " ⚠️") |"
     # v1.56.12：PCI 枚举数与驱动可用数不一致时明确写出差额——实测 A100 掉卡机
     #   PCI 仍枚举 8 张、nvidia-smi 只有 7 张，报告只写 7 会让读者以为平台就是 7 卡。
     if [ "${GPU_PCI_PRESENT:-0}" -gt "${GPU_COUNT:-0}" ] 2>/dev/null; then
         echo "| ⚠️ 未接管 | BDF ${GPU_MISSING_BDFS:-未知}（PCI 有设备、驱动未接管${GPU_MISSING_CAUSE:+；dmesg: ${GPU_MISSING_CAUSE}}）——处置：重插该卡/查供电与固件，必要时 RMA |"
     fi
     echo "| 型号 | ${GPU_NAMES:-N/A} |"
+    echo "| GPU 数量 | 驱动可用 ${GPU_COUNT:-0}$([ "${GPU_PCI_N:-0}" -gt 0 ] 2>/dev/null && echo " / PCI 枚举 ${GPU_PCI_N}")$([ -n "${GPU_MISSING_BDFS:-}" ] && echo " ⚠️") |"
     # v1.59.0：检测值与额定值分别标注单位，并说明 GiB/GB 是同一容量的两种口径——
     #   原来「2149 GiB/2304GB」并排只标「检测/额定」，读者会以为检测比额定少了 155。
     #   注意**不要**把 GiB 换算成 GB 再摆一起：换算得 2307 GB（nvidia-smi 自身按 268.6 GiB/卡取整），
@@ -711,7 +711,7 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
         echo "| P/N | ${HGX_SYS_ASM_PN:-N/A} |"
         echo ""
         echo "> 注：模组底板与 HMC 的 SN / P/N 取自 BMC 的 Chassis Assembly（模组装配记录）；主机 SMBIOS / IPMI FRU 无这两块板。"
-        echo ">"
+        echo ""
         echo "> 这是 HGX 系统级装配件（P/N 935- 开头，由整机厂/NVIDIA 装配），与上面的「模组底板」"
         echo "> （P/N 699-26xx 板卡级）不是同一张板，序列号不可互换。"
         echo ""
@@ -1049,7 +1049,6 @@ $(if [ -n "${FRU_TABLE:-}" ]; then
     echo ""
     echo "### FRU 部件清单（IPMI 侧）"
     echo ""
-    echo "> 本表为 IPMI FRU 能读到的部件；模组侧 HMC / GPU / NVSwitch 见「模组」段的 GPU 平台部件清单"
     echo ""
     echo "| ID | 部件 | 型号/名称 | 部件号 | SN |"
     echo "|----|------|-----------|--------|----|"
@@ -1057,6 +1056,8 @@ $(if [ -n "${FRU_TABLE:-}" ]; then
         [ -z "$fname" ] && continue
         printf '| %s | %s | %s | %s | %s |\n' "${fid:-—}" "${fname}" "${fprod:-—}" "${fpn:-—}" "${fsn:-—}"
     done
+    echo ""
+    echo "> 本表为 IPMI FRU 能读到的部件；模组侧 HMC / GPU / NVSwitch 见「模组」段的 GPU 平台部件清单"
 fi)
 $(if [ "${SEL_DATA_VALID:-0}" -eq 0 ] 2>/dev/null; then
     echo "> ⚠️ SEL 数据不可用（ipmitool 采集失败或无权限），事件列表不完整"
@@ -1272,69 +1273,6 @@ $(if [ "${FW_COMPLIANCE_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
     [ -n "$FW_SUMMARY" ] && echo "> ${FW_SUMMARY}"
 fi)
 
-$(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
-    echo ""
-    echo "## 深度固件（nvflash）"
-    echo ""
-    # 注意：这里不能出现反引号——双引号内的反引号会被 bash 当命令替换执行（实测把整段 nvidia-smi 输出塞进了说明行）
-    echo "> 采集时开启深度模式（停 GPU 服务后由 nvflash 直接读 ROM）：这部分版本 nvidia-smi 读不到，含 NVSwitch 与 PEX 交换机固件。"
-    echo ">"
-    echo "> 与 BMC 固件清单的关系：VBIOS 与 NVSwitch 固件 Redfish 也能给出；nvflash 补齐 InfoROM 版本与构建日期（BMC 不提供）。"
-    echo ""
-    if [ -n "${GPUFW_DEV_ROWS:-}" ]; then
-        echo "### GPU 固件"
-        echo ""
-        echo "| # | BDF | VBIOS | InfoROM | 构建日期 |"
-        echo "|---|-----|-------|---------|----------|"
-        printf '%s' "$GPUFW_DEV_ROWS"
-        echo ""
-    fi
-    if [ -n "${GPUFW_NS_ROWS:-}" ]; then
-        echo "### NVSwitch 固件"
-        echo ""
-        echo "| # | BDF | 固件版本 | InfoROM | 构建日期 |"
-        echo "|---|-----|---------|---------|----------|"
-        printf '%s' "$GPUFW_NS_ROWS"
-        echo ""
-    elif [ -n "${NVS_REDFISH_ROWS:-}" ]; then
-        # v1.66.12：集成式平台（B200/B300）主机侧无 NVSwitch PCI 设备，固件从 HMC Redfish 取
-        echo "### NVSwitch 固件（HMC / Redfish）"
-        echo ""
-        echo "| 组件 | 固件版本 |"
-        echo "|------|---------|"
-        printf '%s\n' "$NVS_REDFISH_ROWS"
-        echo ""
-        echo "> 本机主机侧无独立 NVSwitch PCI 设备（集成式平台），版本取自 HMC 的固件清单（Redfish FirmwareInventory）。"
-        echo ""
-    fi
-    if [ -n "${HGFW_ROWS:-}" ]; then
-        # v1.66.13：HMC/Redfish 的 HGX 底板组件固件（HMC/SMA/FPGA/CPLD/ConnectX/ERoT 等）
-        echo "### HGX 底板组件固件（HMC / Redfish）"
-        echo ""
-        echo "| 组件 | 固件版本 |"
-        echo "|------|---------|"
-        printf '%s\n' "$HGFW_ROWS"
-        echo ""
-        echo "> 数据来源：HMC 固件清单（Redfish FirmwareInventory）。这些部件不在主机 PCIe 上，主机侧工具取不到；"
-        echo "> NVSwitch 见上表，GPU VBIOS 以上表 nvflash 结果为准。"
-        echo ""
-    fi
-    if [ -n "${GPUFW_PEX_ROWS:-}" ]; then
-        echo "### PEX 交换机固件"
-        echo ""
-        echo "| # | BDF | 型号 | 固件版本 |"
-        echo "|---|-----|------|---------|"
-        printf '%s' "$GPUFW_PEX_ROWS"
-        echo ""
-    fi
-    if [ -n "${GPUFW_DETAIL:-}" ]; then
-        case "${GPUFW_VERDICT:-}" in
-            WARN) echo "> ⚠️ ${GPUFW_DETAIL}（验收清单中并入「GPU VBIOS 版本一致」项呈现，不重复计数）" ;;
-            INFO) echo "> ℹ️ ${GPUFW_DETAIL}" ;;
-            *)    echo "> ✅ ${GPUFW_DETAIL}" ;;
-        esac
-    fi
-fi)
 
 ## 健康检查
 | 项 | 状态 |
@@ -1470,6 +1408,10 @@ $(if [ -n "${PSU_REDUNDANCY:-}" ]; then echo "| 电源冗余 | ${PSU_REDUNDANCY}
 ' "| SEL PCIe 错误 | ${SEL_PCIE_ERR:-0} 条${SEL_PCIE_ERR_NOTE:-} |"; if [ "${SYS_DISK_EXT:-0}" -eq 1 ] 2>/dev/null; then printf '| 启动介质 | 系统运行在外置介质（%s）——流动测试盘/临时装机常见做法，非故障；长期交付建议迁至内置盘（性能与可靠性更稳） |
 ' "${SYS_DISK_DISP:-$SYS_DISK}"; fi)
 
+$(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
+    echo ""
+    echo "> 固件明细（GPU / NVSwitch / PEX / 底板组件）见文末附录「深度固件」。"
+fi)
 $(if [ -n "$TEST_DETAILS" ]; then
     echo ""
     echo "## 压测归档"
@@ -1571,6 +1513,73 @@ else
 fi)
 
 ---
+---
+## 深度固件（nvflash，附录）
+
+$(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
+    echo ""
+    echo "> 以下为 nvflash 深度采集明细（VBIOS / InfoROM / 构建日期 / NVSwitch / PEX）"
+    echo ""
+    # 注意：这里不能出现反引号——双引号内的反引号会被 bash 当命令替换执行（实测把整段 nvidia-smi 输出塞进了说明行）
+    echo "> 采集时开启深度模式（停 GPU 服务后由 nvflash 直接读 ROM）：这部分版本 nvidia-smi 读不到，含 NVSwitch 与 PEX 交换机固件。"
+    echo ""
+    echo "> 与 BMC 固件清单的关系：VBIOS 与 NVSwitch 固件 Redfish 也能给出；nvflash 补齐 InfoROM 版本与构建日期（BMC 不提供）。"
+    echo ""
+    if [ -n "${GPUFW_DEV_ROWS:-}" ]; then
+        echo "### GPU 固件"
+        echo ""
+        echo "| # | BDF | VBIOS | InfoROM | 构建日期 |"
+        echo "|---|-----|-------|---------|----------|"
+        printf '%s' "$GPUFW_DEV_ROWS"
+        echo ""
+    fi
+    if [ -n "${GPUFW_NS_ROWS:-}" ]; then
+        echo "### NVSwitch 固件"
+        echo ""
+        echo "| # | BDF | 固件版本 | InfoROM | 构建日期 |"
+        echo "|---|-----|---------|---------|----------|"
+        printf '%s' "$GPUFW_NS_ROWS"
+        echo ""
+    elif [ -n "${NVS_REDFISH_ROWS:-}" ]; then
+        # v1.66.12：集成式平台（B200/B300）主机侧无 NVSwitch PCI 设备，固件从 HMC Redfish 取
+        echo "### NVSwitch 固件（HMC / Redfish）"
+        echo ""
+        echo "| 组件 | 固件版本 |"
+        echo "|------|---------|"
+        printf '%s\n' "$NVS_REDFISH_ROWS"
+        echo ""
+        echo "> 本机主机侧无独立 NVSwitch PCI 设备（集成式平台），版本取自 HMC 的固件清单（Redfish FirmwareInventory）。"
+        echo ""
+    fi
+    if [ -n "${HGFW_ROWS:-}" ]; then
+        # v1.66.13：HMC/Redfish 的 HGX 底板组件固件（HMC/SMA/FPGA/CPLD/ConnectX/ERoT 等）
+        echo "### HGX 底板组件固件（HMC / Redfish）"
+        echo ""
+        echo "| 组件 | 固件版本 |"
+        echo "|------|---------|"
+        printf '%s\n' "$HGFW_ROWS"
+        echo ""
+        echo "> 数据来源：HMC 固件清单（Redfish FirmwareInventory）。这些部件不在主机 PCIe 上，主机侧工具取不到；"
+        echo "> NVSwitch 见上表，GPU VBIOS 以上表 nvflash 结果为准。"
+        echo ""
+    fi
+    if [ -n "${GPUFW_PEX_ROWS:-}" ]; then
+        echo "### PEX 交换机固件"
+        echo ""
+        echo "| # | BDF | 型号 | 固件版本 |"
+        echo "|---|-----|------|---------|"
+        printf '%s' "$GPUFW_PEX_ROWS"
+        echo ""
+    fi
+    if [ -n "${GPUFW_DETAIL:-}" ]; then
+        case "${GPUFW_VERDICT:-}" in
+            WARN) echo "> ⚠️ ${GPUFW_DETAIL}（验收清单中并入「GPU VBIOS 版本一致」项呈现，不重复计数）" ;;
+            INFO) echo "> ℹ️ ${GPUFW_DETAIL}" ;;
+            *)    echo "> ✅ ${GPUFW_DETAIL}" ;;
+        esac
+    fi
+fi)
+
 ## 术语说明
 
 | 术语 | 说明 |
