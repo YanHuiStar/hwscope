@@ -452,7 +452,9 @@ fi)
         "memory_modules": ${RFX_MEM_N:-0},
         "storage_controllers": ${RFX_DRIVE_N:-0},
         "fabrics": ${RFX_FABRIC_N:-0},
-        "software_inventory": ${RFX_SW_N:-0}
+        "software_inventory": ${RFX_SW_N:-0},
+        "telemetry_metric_definitions": ${RFX_TELEM_N:-0},
+        "component_integrity": ${RFX_CI_N:-0}
     },
     "chassis_detail_available": $([ "${CHASSIS_SELF_ONLY:-0}" = "1" ] && echo false || echo true),
     "fru_devices": [

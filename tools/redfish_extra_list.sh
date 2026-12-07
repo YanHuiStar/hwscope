@@ -224,6 +224,49 @@ for id in $SYS_IDS; do
          MACAddress PermanentMACAddress SpeedMbps LinkStatus
 done
 
+# ─── TelemetryService（带外遥测定义/报告；v1.67.20）─────────────────────
+#   实测两台 BMC 都有 TelemetryService（B200 7 成员 / A100 7 成员），里面是
+#   MetricDefinitions / MetricReportDefinitions / MetricReports / Triggers：
+#   带外可读的传感器与历史遥测口径，带内 IPMI 拿不到的部分在这里。
+if _budget_left; then
+    _ts=$(_g "https://${BMC_IP}/redfish/v1/TelemetryService")
+    case "$_ts" in
+      ""|*'"error"'*) ;;
+      *)
+        _md=$(_ids_under "/redfish/v1/TelemetryService/MetricDefinitions"      "$(_g "https://${BMC_IP}/redfish/v1/TelemetryService/MetricDefinitions")" | wc -l)
+        _mrd=$(_ids_under "/redfish/v1/TelemetryService/MetricReportDefinitions" "$(_g "https://${BMC_IP}/redfish/v1/TelemetryService/MetricReportDefinitions")" | wc -l)
+        _mr=$(_ids_under "/redfish/v1/TelemetryService/MetricReports"          "$(_g "https://${BMC_IP}/redfish/v1/TelemetryService/MetricReports")" | wc -l)
+        _tg=$(_ids_under "/redfish/v1/TelemetryService/Triggers"               "$(_g "https://${BMC_IP}/redfish/v1/TelemetryService/Triggers")" | wc -l)
+        printf '[TelemetryService] metric_definitions=%s | metric_report_definitions=%s | metric_reports=%s | triggers=%s\n' \
+            "$_md" "$_mrd" "$_mr" "$_tg"
+        # 明细只取前 12 条，避免把预算吃光（完整清单可后续按需 --deep 扩展）
+        walk TelemetryService_MetricDefinitions "/redfish/v1/TelemetryService/MetricDefinitions" "" \
+             MetricType MetricDataType Units Name
+        ;;
+    esac
+fi
+
+# ─── ComponentIntegrity（SPDM / 安全度量；v1.67.20）─────────────────────
+#   B200 的 root 里有 ComponentIntegrity（13 成员）—— 每颗 GPU / NVSwitch / HMC 的 SPDM 度量，
+#   用于判断固件与组件是否被篡改；A100 的 root 里没有该资源（平台不支持，不是没采）。
+if _budget_left; then
+    _ci=$(_ids_under "/redfish/v1/ComponentIntegrity" "$(_g "https://${BMC_IP}/redfish/v1/ComponentIntegrity")")
+    _ci_n=$(printf '%s\n' "$_ci" | grep -c .)
+    [ "${_ci_n:-0}" -gt 0 ] && printf '[ComponentIntegrity] members=%s\n' "$_ci_n"
+    _n=0
+    for _id in $_ci; do
+        _budget_left || break
+        [ "$_n" -ge 16 ] && break
+        _j=$(_g "https://${BMC_IP}/redfish/v1/ComponentIntegrity/${_id}")
+        [ -n "$_j" ] || continue
+        printf '[ComponentIntegrity] %s | type=%s | target=%s | health=%s\n' "$_id" \
+            "$(_jget "$_j" ComponentIntegrityType)" \
+            "$(_jget "$_j" TargetComponentURI)" \
+            "$(printf '%s' "$_j" | grep -oE '"Health"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
+        _n=$((_n + 1))
+    done
+fi
+
 # ─── 设备类集合（最重的放最后：PCIeDevices/NetworkAdapters/Drives）──────
 #   只对"顶部 chassis"下钻（36 个成员 × 3 集合会把采集拖长）；预算耗尽就自然跳过。
 for id in $CH_IDS; do

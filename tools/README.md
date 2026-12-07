@@ -302,6 +302,8 @@ bash tools/redfish_extra_list.sh <BMC_IP> <NETRC_FILE>
 | `[PCIeDevices]` / `[NetworkAdapters]` / `[Drives]` | 顶部 chassis 的下钻（BMC 视角的 PCIe 卡/网卡/硬盘清单，可与 lspci/ibstat/smartctl 对账） |
 | `[Processors]` / `[Memory]` / `[Storage]` / `[EthernetInterfaces]` | 主机侧 System 的下钻（CPU/DIMM/存储/网口） |
 | `[Fabrics]` | NVLink/PCIe Fabric 拓扑名 |
+| `[TelemetryService]` / `[TelemetryService_MetricDefinitions]` | 带外遥测口径：指标定义条数、报告定义/报告/触发器数量 + 指标明细（类型/单位/名称）**(v1.67.20)** |
+| `[ComponentIntegrity]` | SPDM 组件完整性度量（逐 GPU / NVSwitch / HMC 的 ERoT），用于判断固件是否被篡改 **(v1.67.20)** |
 
 **限流**：只对"顶部 chassis"下钻；单集合封顶（`RFX_CAP_*`，PCIeDevices/NetworkAdapters 16、Memory 24）；
 整轮时间预算 `RFX_BUDGET`（默认 90s）；便宜的段（Fabrics / Systems 下钻）先跑，重的设备类集合最后跑，
