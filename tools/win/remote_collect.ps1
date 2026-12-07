@@ -294,6 +294,8 @@ function Invoke-SSHRetry {
     $keyHandled = $false
     for ($i = 1; $i -le $MaxTries; $i++) {
         $out = @()
+        # v1.67.21：客户端进度心跳 —— 远端非 TTY 不画转圈，这里按收到的行数给个进度感
+        $lineCount = 0
         # v1.48.53 修复：v1.48.51 误用 `$raw = & $Action` 先整体捕获——PowerShell 会消费完 native
         # 全部输出才赋值，导致远端采集"全部完成才输出"（用户误判卡死）。必须保持管道流式：
         # native 输出逐行进入 ForEach-Object 即时显示（下同：勿再引入 `$x = & $cmd` 形式的捕获）
@@ -301,7 +303,13 @@ function Invoke-SSHRetry {
             $line = "$_"
             $out += $line
             if ($_ -isnot [System.Management.Automation.ErrorRecord]) {             # stdout：原样显示
-                if ($line -notmatch $KeyNoisePat) { $_ }                          # 仅过滤主机密钥告警块
+                if ($line -notmatch $KeyNoisePat) {
+                    $_
+                    $lineCount++
+                    if ($lineCount % 20 -eq 0) {
+                        Write-Host ("[进度] 已接收 {0} 条采集输出…" -f $lineCount) -ForegroundColor DarkGray
+                    }
+                }
             }
             else {
                 # v1.48.83：stderr 必须输出 Exception.Message（真实文本），不能输出 "$_"
@@ -488,7 +496,7 @@ try {
         if ($InstallItems) {
             $installCmd = "$Sudo bash tools/install_tool.sh -c $InstallItems -y && "
         }
-        Write-Host "[INFO] 远端执行: $Sudo bash hwscope.sh$hwArgStr（默认输出 output/<MACHINE_ID>/）" -ForegroundColor Yellow
+        Write-Host "[INFO] 远端执行: $Sudo bash hwscope.sh$hwArgStr" -ForegroundColor Yellow
         $remoteRun = "mkdir -p $RemoteDir && tar xzf ${RemoteDir}.tgz -C $RemoteDir 2>/dev/null && rm -f ${RemoteDir}.tgz && cd $RemoteDir && find . -type f \( -name '*.sh' -o -name '*.conf' -o -name '*.awk' \) -exec sed -i 's/\r$//' {} + 2>/dev/null; find . -type f -name '*.sh' -exec chmod +x {} + 2>/dev/null; chmod +x tools/bin/nvflash/*/nvflash 2>/dev/null; $installCmd$Sudo bash hwscope.sh$hwArgStr"
         if ($NeedBmcPipe) {
             # v1.54.4：BMC 密码通道（与 Linux 版同构）——密码只经 stdin 进远端 read，随后 export 给模块。

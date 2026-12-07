@@ -162,6 +162,14 @@ SSH_TTY_OPTS="$SSH_OPTS -t"
 TS=$(date '+%Y%m%d%H%M%S')
 REMOTE_DIR="/tmp/hwscope_remote_${TS}"
 REMOTE_OUT="${REMOTE_DIR}/remote_output"
+
+# v1.67.21：远端 hwscope.sh 因为没有 TTY 不会画转圈动画，本地按"收到的行数"给进度心跳。
+#   （要真动画只能用 ssh -tt 分配 pty，但那会和「BMC 密码走 stdin」通道冲突，故不默认启用。）
+_run_remote() {
+    ssh "$@" | awk '{ print; if (NR % 20 == 0) { printf "[进度] 已接收 %d 条采集输出…\n", NR; fflush() } }'
+    local _rc=${PIPESTATUS[0]}
+    return "$_rc"
+}
 [ -z "$LOCAL_OUT" ] && LOCAL_OUT="${SCRIPT_DIR}/output"
 
 echo -e "\033[0;36m========================================\033[0m"
@@ -209,7 +217,7 @@ if [ -n "$INSTALL_ITEMS" ]; then
     # ${SUDO:+${SUDO} }：root 免 sudo 时为空（命令干净），普通用户时补 "sudo "（同一 -t 会话 sudo 密码只输一次）
     REMOTE_CMD="cd ${REMOTE_DIR} && ${SUDO:+${SUDO} }bash tools/install_tool.sh -c ${INSTALL_ITEMS} -y && ${SUDO:+${SUDO} }bash hwscope.sh${HWARGS:-}"
 else
-    echo -e "\033[0;33m[INFO] 远端执行: ${SUDO:+${SUDO} }bash hwscope.sh${HWARGS:-}（默认输出 output/<MACHINE_ID>/）\033[0m"
+    echo -e "\033[0;33m[INFO] 远端执行: ${SUDO:+${SUDO} }bash hwscope.sh${HWARGS:-}\033[0m"
     REMOTE_CMD="cd ${REMOTE_DIR} && ${SUDO:+${SUDO} }bash hwscope.sh${HWARGS:-}"
 fi
 # v1.53.45：BMC 密码通道
@@ -240,11 +248,11 @@ if [ -z "$SUDO" ] && { [ -n "${BMC_IP_ARG:-}" ] || [ -n "${HGX_BMC_IP_ARG:-}" ];
             [ -n "${HGX_BMC_IP_ARG:-}" ] && printf '%s\n' "$_hgx_pw"
         } | ssh $SSH_OPTS "$HOST" "$_remote_with_pw"
     else
-        ssh $SSH_OPTS "$HOST" "$REMOTE_CMD"
+        _run_remote $SSH_OPTS "$HOST" "$REMOTE_CMD"
     fi
     unset _bmc_pw _hgx_pw _reads _vars _remote_with_pw
 else
-    ssh $([ -n "$SUDO" ] && echo "$SSH_TTY_OPTS" || echo "$SSH_OPTS") "$HOST" "$REMOTE_CMD"
+    _run_remote $([ -n "$SUDO" ] && echo "$SSH_TTY_OPTS" || echo "$SSH_OPTS") "$HOST" "$REMOTE_CMD"
 fi
 RC=$?
 if [ "$RC" -ne 0 ]; then

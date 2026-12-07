@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.67.20 (2026-10)
+# Version : 1.67.21 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.67.20"
+HWSCOPE_VERSION="v1.67.21"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -741,7 +741,7 @@ if [ "$PARALLEL" -eq 1 ]; then
         case " ${TAIL_MODULES} " in
             *" ${id} "*)
                 TAIL_INFO+=("${num}|${id}|${desc}")
-                [ "$QUIET" -eq 1 ] || echo -e "${CYAN}[QUEUE]${NC} ${id} 为尾部模块（会中断 GPU），待其它模块完成后再采集"
+                [ "$QUIET" -eq 1 ] || echo -e "${CYAN}[QUEUE]${NC} ${id} 为尾部模块，待其它模块完成后单独执行"
                 continue ;;
         esac
         # v1.52.3（C6）：不再 source 模块。模块顶层会做 MODULE_DIR 计算并 source
@@ -835,7 +835,7 @@ if [ "$PARALLEL" -eq 1 ]; then
     [ "$IS_TTY" -eq 1 ] && printf "\r\033[K"
 
 
-    # ─── v1.65.5 / v1.65.6：尾部模块（会中断 GPU）在**其它模块日志全部打印完之后**才执行。
+    # ─── v1.65.5 / v1.65.6：尾部模块（独占 GPU）在**其它模块日志全部打印完之后**才执行。
     #   为什么放在这里而不是等待循环之前：放在前面时，等待 .done 期间屏幕没有任何输出（无动画、
     #   模块日志也还没打印），看起来像卡死；实测用户以为输出被「[QUEUE] gpufw 为尾部模块」那行遮住了。
     if [ ${#TAIL_INFO[@]} -gt 0 ]; then
@@ -855,7 +855,7 @@ if [ "$PARALLEL" -eq 1 ]; then
             IFS='|' read -r num id desc <<< "$info"
             MODULE_SCRIPT="${SCRIPT_DIR}/modules/${num}_${id}.sh"
             echo ""   # v1.66.3：与上一条模块日志之间留空行（实测会粘在「[BMC] 采集完成」后面）
-            echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（会停 GPU 服务并卸载驱动，期间 GPU 不可用）"
+            echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（独占 GPU：停服务并卸载驱动，完成后自动恢复）"
             (
                 start_ts=$(date +%s)
                 reset_warn_count
@@ -930,11 +930,11 @@ else
 
         MODULE_SCRIPT="${SCRIPT_DIR}/modules/${num}_${id}.sh"
         [ ! -f "$MODULE_SCRIPT" ] && { echo -e "${RED}[ERROR] 模块脚本不存在: ${MODULE_SCRIPT}${NC}"; continue; }
-        # v1.65.5：尾部模块（会中断 GPU）延后到所有模块之后执行
+        # v1.65.5：尾部模块（独占 GPU）延后到所有模块之后执行
         case " ${TAIL_MODULES} " in
             *" ${id} "*)
                 SERIAL_TAIL+=("${num}|${id}|${desc}")
-                [ "$QUIET" -eq 1 ] || echo -e "${CYAN}[QUEUE]${NC} ${id} 为尾部模块（会中断 GPU），将在所有模块之后执行"
+                [ "$QUIET" -eq 1 ] || echo -e "${CYAN}[QUEUE]${NC} ${id} 为尾部模块，将在所有模块之后单独执行"
                 continue ;;
         esac
         # v1.52.3（C6）：不再 source 模块。模块顶层会做 MODULE_DIR 计算并 source
@@ -982,14 +982,14 @@ else
 
     done
 
-    # ─── v1.65.5：串行分支同样把尾部模块放到最后执行（会中断 GPU）───
+    # ─── v1.65.5：串行分支同样把尾部模块放到最后执行（独占 GPU）───
     if [ ${#SERIAL_TAIL[@]} -gt 0 ]; then
         for info in "${SERIAL_TAIL[@]}"; do
             IFS='|' read -r num id desc <<< "$info"
             MODULE_SCRIPT="${SCRIPT_DIR}/modules/${num}_${id}.sh"
             [ -f "$MODULE_SCRIPT" ] || continue
             echo ""   # v1.66.3：串行分支同补空行
-            echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（会停 GPU 服务并卸载驱动，期间 GPU 不可用）"
+            echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（独占 GPU：停服务并卸载驱动，完成后自动恢复）"
             start_ts=$(date +%s); mkdir -p "${OUTPUT_BASE}/${id}"
             reset_warn_count
             export OUTPUT_DIR="${OUTPUT_BASE}/${id}"
