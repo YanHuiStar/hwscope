@@ -156,11 +156,11 @@ gen_hwinfo() {
             else
                 echo "| 底板 SN | BMC 未填充（需向厂商索取） |"
             fi
-            [ -n "${HGX_BOARD_SRC:-}" ] && echo "| 底板 SN 来源 | $(hw_v "${HGX_BOARD_SRC}") |"
+            # v1.67.29：清单不列「底板 SN 来源」——来源属采集过程信息，正文报告里已有
             if [ -n "${HMC_CARD_SN:-}" ]; then
                 [ -n "${HMC_CARD_MODEL:-}" ] && echo "| HMC 型号 | $(hw_v "${HMC_CARD_MODEL}") |"
                 echo "| HMC 小卡 SN | $(hw_v "${HMC_CARD_SN}") |"
-                [ -n "${HMC_CARD_SRC:-}" ] && echo "| HMC SN 来源 | $(hw_v "${HMC_CARD_SRC}") |"
+                # v1.67.29：清单不列「HMC SN 来源」（同理）
             fi
         fi
 
@@ -186,7 +186,7 @@ gen_hwinfo() {
             echo
             echo "## 内存"
             echo
-            echo "| 序号 | 位置 | 容量 | 厂商 | 部件号 | 序列号 | 额定 | 实际 | Rank |"
+            echo "| 序号 | 位置 | 容量 | 厂商 | 部件号 | 序列号 | 额定速率 | 当前速率 | Rank |"
             echo "|------|------|------|------|--------|--------|------|------|------|"
             printf '%s\n' "$MEM_DIMMS" | awk -F'|' '
                 { if ($1 == "") next
@@ -231,7 +231,8 @@ gen_hwinfo() {
                 }
                 { if ($1 == "") next
                   m = $5; i = index(m, "（"); if (i > 0) m = substr(m, 1, i - 1)
-                  printf "| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", NR, cat($5, $9), $1, $2, m, $10, $4, $3, $8, $6, $13 }'
+                  sn = $4; if (sn ~ /\(MAC\)/) sn = "—"   # v1.67.29：MAC 派生值不冒充 SN（MAC 已单列）
+                  printf "| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", NR, cat($5, $9), $1, $2, m, $10, sn, $3, $8, $6, $13 }'
             echo ""
             echo "> 注：本表逐网络端口一行（双口卡占两行），「张」数见上方硬件预览；归类和判据与报告正文网络段一致。"
         fi
@@ -269,9 +270,9 @@ gen_hwinfo() {
             echo
             echo "## 风扇"
             echo
-            echo "| 名称 | 转速 | 状态 |"
-            echo "|------|------|------|"
-            printf '%s\n' "$FAN_DETAILS" | awk -F'|' '{ if ($1 == "") next; printf "| %s | %s | %s |\n", $1, $2, ($3 == "" ? "—" : $3) }'
+            echo "| # | 名称 | 转速(RPM) | 状态 |"
+            echo "|---|------|-----------|------|"
+            printf '%s\n' "$FAN_DETAILS" | awk -F'|' '{ if ($1 == "") next; printf "| %d | %s | %s | %s |\n", ++_n, $1, $2, ($3 == "" ? "—" : $3) }'
         fi
     } > "$f"
 

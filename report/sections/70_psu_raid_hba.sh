@@ -548,14 +548,19 @@ if [ -f "$_fru_src" ]; then
         if [ "${_psu_nopwr:-0}" -gt 0 ] 2>/dev/null; then
             _ppn="当前功耗列有 ${_psu_nopwr} 颗显示 N/A：带内（IPMI）仅部分电源提供输入功率读数（_Pin），其余由 SMBIOS(dmidecode) 枚举、无带内功率读数"
             [ "${_psu_has_pout:-0}" -gt 0 ] 2>/dev/null && _ppn="${_ppn}；BMC 另提供一组 _Pout（输出功率）以不同编号体系命名，与 SMBIOS 槽位编号无法一一对应，故未做映射"
-            PSU_PLATFORM_NOTE="${PSU_PLATFORM_NOTE:+${PSU_PLATFORM_NOTE}；}${_ppn}"
+            # v1.67.29：拼接前先去掉前一句的句末标点——原实现直接加「；」，
+            #   实测渲染成「…12 颗均 ok。；当前功耗列有 12 颗显示 N/A」，句号后接分号是病句
+            _prev="${PSU_PLATFORM_NOTE%[。．.;；]}"
+            PSU_PLATFORM_NOTE="${_prev}${_prev:+；}${_ppn}"
         fi
         # v1.54.11：**完全没有任何 PSU 功率传感器**（既无逐颗 _Pin 也无 Total_Power/_Pout）时明确说明，
         #   否则明细整列空白会被当成采集失败（实测 B200 NVL8：sensors 里只有 PS*_Status 离散状态）。
         _any_pwr_sens=$(grep -v "^#" "${PSU_DIR}/ipmi_psu_power.log" "${BMC_DIR}/ipmi_sensors_power.log" 2>/dev/null \
             | grep -icE "_pin|_pout|total_power")
         if [ "$_any_pwr_sens" = "0" ] && [ "${_psu_nopwr:-0}" -gt 0 ] 2>/dev/null; then
-            PSU_PLATFORM_NOTE="${PSU_PLATFORM_NOTE:+${PSU_PLATFORM_NOTE}；}该平台 BMC 未暴露任何 PSU 功率传感器（既无逐颗 _Pin/_Pout 也无 Total_Power），「当前功耗」整列为空属平台限制，非采集失败"
+            # v1.67.29：这一条与原「当前功耗列 N 颗 N/A」是两件事，换行分两条呈现（原实现挤成一句）
+            PSU_PLATFORM_NOTE="${PSU_PLATFORM_NOTE:+${PSU_PLATFORM_NOTE}$'
+'> }该平台 BMC 未暴露任何 PSU 功率传感器（既无逐颗 _Pin/_Pout 也无 Total_Power），「当前功耗」整列为空属平台限制，非采集失败"
         fi
     fi    # 整机功耗（Total_Power 行首精确匹配，避免误取 CPU_Total_Power/MEM_Total_Power 等分段功耗）
     # 独立展示（不放 PSU 表内：语义是整机级而非单电源，且避免 N/A 占位列突兀）

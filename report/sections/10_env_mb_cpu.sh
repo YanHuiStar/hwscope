@@ -171,7 +171,7 @@ if [ -f "${pcie_full}" ]; then
             } else {
                 verdict = "✓ 满速"
             }
-            printf "%d|%s|%s|%s|%s|%s\n", mgmt, b, substr(d,1,58), fmt(cwd,csp), fmt(swd,ssp), verdict
+            printf "%d|%s|%s|%s|%s|%s\n", mgmt, b, d, fmt(cwd,csp), fmt(swd,ssp), verdict   # v1.67.29：设备名不再截断
         }
     ' "${pcie_full}" 2>/dev/null | sort -t'|' -k1,1n -k2,2 | cut -d'|' -f2-)
     if [ -n "$PCIE_LINK_TABLE" ]; then

@@ -278,7 +278,7 @@ gen_md() {
         _dv="$(_ptrim "${PSU_DCMI#*: }")"; [ "$_dv" = "$PSU_DCMI" ] && _dv="$(_ptrim "$PSU_DCMI")"
         case "$_dv" in
             *"｜"*)
-                PWR_TABLE_MD="${PWR_TABLE_MD}| DCMI 平台功耗（瞬时） | $(_ptrim "${_dv%%｜*}") | dcmi power reading 瞬时值；与上一行「BMC 总功率传感器」为两个独立读数，可互为校验 |"$'\n'
+                PWR_TABLE_MD="${PWR_TABLE_MD}| DCMI 平台功耗（瞬时） | $(_ptrim "${_dv%%｜*}") | dcmi power reading 瞬时值（单点采样，与下方窗口统计的时间基准不同） |"$'\n'
                 PWR_TABLE_MD="${PWR_TABLE_MD}| DCMI 窗口统计 | $(_ptrim "${_dv#*｜}") | BMC 采样窗口内 Min/Max/Avg |"$'\n'
                 ;;
             *)
@@ -354,7 +354,7 @@ gen_md() {
     cat > "$f" << EOF
 # HwScope 硬件巡检报告
 
-**采集版本:** ${VERSION:-unknown} · **报告生成器:** ${REPORT_VERSION:-unknown} · **主机:** ${HOSTNAME:-unknown} · **平台:** ${PLATFORM_LABEL:-unknown}${PLATFORM_CORRECTED:+；}${PLATFORM_CORRECTED:-} · **时间:** ${TIMESTAMP:-unknown}
+**采集版本:** ${VERSION:-unknown} · **报告生成器:** ${REPORT_VERSION:-unknown} · **平台:** ${PLATFORM_LABEL:-unknown}${PLATFORM_CORRECTED:+；}${PLATFORM_CORRECTED:-} · **时间:** ${TIMESTAMP:-unknown}
 
 ## 环境
 | 项 | 值 |
@@ -367,7 +367,6 @@ gen_md() {
 | 采集耗时 | ${TIMING_TOTAL:-N/A} |
 
 ## 主板
-### 识别信息
 | 项 | 值 |
 |----|----|
 | 制造商 | ${MB_MANUFACTURER:-N/A} |
@@ -387,9 +386,12 @@ gen_md() {
 
 ## PCIe 拓扑与链路
 $(if [ -n "$PCIE_PEX_DETAILS" ] || [ -n "$PCIE_SLOW_LINKS" ] || [ "$PCIE_LINKS_TOTAL" -gt 0 ]; then
+    # v1.67.29：补表头——原实现只有「Fabric Switch / 链路统计」两行裸数据，
+    #   中间还夹 echo ""，渲染出来是两个互不相连的碎片表
+    echo "| 项 | 值 |"
+    echo "|----|----|"
     if [ -n "$PCIE_PEX_DETAILS" ]; then
         echo "| Fabric Switch | ${PCIE_PEX_DETAILS} |"
-        echo ""
     fi
     # v1.44.0 摘要 + 异常明细（v1.44.1）：满速链路不逐条列（全量明细见文末附录）
     if [ "$PCIE_LINKS_TOTAL" -gt 0 ] && [ -n "$PCIE_LINK_TABLE" ]; then
@@ -544,7 +546,7 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
     case "${GPU_MEM:-}" in
         *GiB*|*MiB*) case "${GPU_MEM_SPEC_TOTAL:-}" in *GB*) _gm_unit="（检测=驱动可用显存，额定=厂商标称×可用卡数；差额来自 ECC 与驱动保留显存）" ;; esac ;;
     esac
-    echo "| 显存总量 | 检测 ${GPU_MEM:-N/A}（${GPU_COUNT:-0} 张可用卡） ｜ 额定 ${GPU_MEM_SPEC_TOTAL:-${GPU_MEM:-N/A}}${GPU_MEM_SPEC:+（${GPU_MEM_SPEC}）}${_gm_unit}${GPU_MEM_SPEC_NOTE:+ ${GPU_MEM_SPEC_NOTE}} |"
+    echo "| 显存总量 | 检测 ${GPU_MEM:-N/A} ｜ 额定 ${GPU_MEM_SPEC_TOTAL:-${GPU_MEM:-N/A}}${GPU_MEM_SPEC:+（${GPU_MEM_SPEC}）}${_gm_unit}${GPU_MEM_SPEC_NOTE:+ ${GPU_MEM_SPEC_NOTE}} |"
     if [ -n "${GPU_AMD_SUSPECT:-}" ]; then
         echo "| 显存异常 | ⚠️ ${GPU_AMD_SUSPECT%, }（疑似显存魔改或伪装，需核实） |"
     fi
@@ -716,7 +718,15 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
         echo ""
         echo "| 部件 | 类型 | 型号 | 部件号 | SN |"
         echo "|------|------|------|--------|----|"
-        printf '%s\n' "$CHASSIS_ROWS"
+        # v1.67.29：底板 FRU 未填充（BMC 给全 0）时，用 Assembly 拿到的 SN/P-N 回填——
+        #   否则同段上方「模组底板」已有 SN、本表却写「未填充」，自相矛盾。
+        _cr="$CHASSIS_ROWS"
+        if [ -n "${HGX_BOARD_SN:-}" ]; then
+            _cr=$(printf '%s\n' "$_cr" | awk -v pn="${HGX_BOARD_PN:-—}" -v sn="${HGX_BOARD_SN}" \
+                '/HGX_Chassis_0/ && /未填充/ { sub(/\| 未填充 \| 未填充 \|$/, "| " pn " | " sn " |"); printed=1 }
+                 { print }')
+        fi
+        printf '%s\n' "$_cr"
         echo ""
     fi
     if [ "${HGX_BOARD_PLACEHOLDER:-0}" = "1" ] 2>/dev/null; then
@@ -770,14 +780,13 @@ fi)
 | 盘数 | ${STORAGE_COUNT:-0} |
 | 总容量 | ${STORAGE_TOTAL:-N/A} |
 | 盘型号 | ${STORAGE_MODELS:-N/A} |
-| 系统盘(已排除) | ${SYS_DISK_DISP:-${SYS_DISK:-N/A}} |
-$(if [ -n "${USB_LIST:-}${VIRT_DEV:+x}" ]; then echo "| 外置/USB 介质 | ${USB_LIST:-无}${USB_LIST:+（不计入硬盘数量与寿命判定）}${VIRT_DEV:+${USB_LIST:+ · }另有 ${VIRT_DEV} 个 BMC 虚拟介质（0B，未接入实体盘）} |"; fi)
+$(if [ "${SYS_DISK_EXT:-0}" -eq 1 ] 2>/dev/null; then :; else echo "| 系统盘(已排除) | ${SYS_DISK_DISP:-${SYS_DISK:-N/A}} |"; fi; if [ -n "${USB_LIST:-}${VIRT_DEV:+x}" ]; then echo "| 外置/USB 介质 | ${USB_LIST:-无}${USB_LIST:+（不计入硬盘数量与寿命判定）}${VIRT_DEV:+${USB_LIST:+ · }另有 ${VIRT_DEV} 个 BMC 虚拟介质（0B，未接入实体盘）} |"; fi)
 
 $(if [ -n "$(printf '%s' "$disk_details_md" | tr -d ' \n')" ]; then
     # v1.49.17：无数据盘（HGX 模组等）时整块不输出——原实现标题/表头/分隔行无条件渲染，
     #   只把数据行留空，MD 会渲染成一张空表格（实测 B300 台 phys 盘数 0）。
     echo "### 存储盘明细"
-    echo "| # | 设备 | 类型 | 容量$(if [ "$disk_has_spec" -eq 1 ]; then echo " | 额定"; fi) | 型号 | SN | 固件 | BDF | 通电(h) | 通电次数$(if [ "$disk_has_spare" -eq 1 ]; then echo " | 寿命%"; fi)$(if [ "$disk_has_health" -eq 1 ]; then echo " | 健康"; fi) |"
+    echo "| # | 设备 | 类型 | 容量(检测)$(if [ "$disk_has_spec" -eq 1 ]; then echo " | 额定(标称)"; fi) | 型号 | SN | 固件 | BDF | 通电(h) | 通电次数$(if [ "$disk_has_spare" -eq 1 ]; then echo " | 寿命%"; fi)$(if [ "$disk_has_health" -eq 1 ]; then echo " | 健康"; fi) |"
     echo "|---|------|------|------$(if [ "$disk_has_spec" -eq 1 ]; then echo "|------"; fi)|------|------|----|------|---------|----------$(if [ "$disk_has_spare" -eq 1 ]; then echo "|-------"; fi)$(if [ "$disk_has_health" -eq 1 ]; then echo "|------"; fi)|"
     printf '%s\n' "$disk_details_md"
 fi)
@@ -874,10 +883,8 @@ fi)
 |----|----|
 | 端口总览 | $(if [ "${NIC_PORT_TOTAL:-0}" -gt 0 ]; then printf '%s 口｜Up %s / Down %s' "${NIC_PORT_TOTAL}" "${NIC_PORT_UP:-0}" "${NIC_PORT_DOWN:-0}"; _unp=${IB_UNPLUGGED:-0}; _oth=$(( ${NIC_PORT_DOWN:-0} - _unp )); if [ "$_unp" -gt 0 ] 2>/dev/null && [ "$_oth" -gt 0 ] 2>/dev/null; then printf '（未插线缆 %s，其余 %s 口未连通：以太口未接或 IB 未起）' "$_unp" "$_oth"; elif [ "$_unp" -gt 0 ] 2>/dev/null; then printf '（未插线缆 %s）' "$_unp"; elif [ "$_oth" -gt 0 ] 2>/dev/null; then printf '（%s 口未连通：以太口未接或 IB 未起）' "$_oth"; fi; else printf '%s' "${IB_COUNT:-0} 个 CA（无端口级数据）"; fi) |
 | 协议分布 | $(if [ -n "${NIC_LINKTYPE_SUMMARY:-}" ]; then printf '%s（按网卡固件 mlxconfig 统计，与上面接口数不同源）' "${NIC_LINKTYPE_SUMMARY}"; elif [ "${IB_COUNT:-0}" -gt 0 ] 2>/dev/null; then printf '未识别（无 mlxconfig 数据）——本机有 %s 个 Mellanox CA，需安装 MFT（DOCA/ofed 自带）并执行 `mst start` 后复采；失败原因见 network/mst_notice.log' "${IB_COUNT}"; else printf '未识别（无 mlxconfig 数据）'; fi) |
-| 速率 | ${IB_NOMINAL_BREAKDOWN:-额定 ${IB_NOMINAL:-N/A}}${IB_ACTIVE_SPEED:+ · 协商 ${IB_ACTIVE_SPEED}} |$(if [ -n "${IB_FW_INCONSISTENT}" ]; then printf '\n| IB 固件一致性 | ⚠️ 同型号卡固件版本不一致（仅供核对，非故障判定）：%s |' "${IB_FW_INCONSISTENT}"; fi)
-$(if [ "${ACC_NIC_IB_NONE:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | 无（本机网卡均为通用 PCIe 网卡） |"; elif [ "${ACC_NIC_IB_UNKNOWN:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | 待确认（$(if [ "${GPU_TOPO_STATE:-none}" = "none" ]; then echo '本次未采集到 GPU 拓扑输出'; else echo 'GPU 拓扑输出未含网卡列'; fi)，无法判定直连关系） |"; elif [ "${ACC_NIC_IB_INFERRED:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | ${ACC_NIC_IB_COUNT} 张 / ${ACC_NIC_IB_PORT} 口（按设备配置推定） |"; elif [ "${ACC_NIC_IB_COUNT:-0}" -gt 0 ]; then echo "| 计算网卡（GPU 直连） | ${ACC_NIC_IB_COUNT} 张 / ${ACC_NIC_IB_PORT} 口（与硬件概览同源口径） |"; fi)
-$(if [ "${ACC_NIC_DPU_COUNT:-0}" -gt 0 ] 2>/dev/null; then echo "| DPU | ${ACC_NIC_DPU:-N/A}（${ACC_NIC_DPU_COUNT} 张 / ${ACC_NIC_DPU_PORT:-0} 口）——BlueField 系列，按 DPU 归类，不计入计算网卡 |"; fi)
-$(if [ -n "${NIC_SRIOV_SUMMARY:-}" ]; then echo "| SR-IOV | ${NIC_SRIOV_SUMMARY} |"; fi)
+| 速率 | 额定 ${IB_NOMINAL_BREAKDOWN:-${IB_NOMINAL:-N/A}}${IB_ACTIVE_SPEED:+ ｜ 实际协商 ${IB_ACTIVE_SPEED}} |$(if [ -n "${IB_FW_INCONSISTENT}" ]; then printf '\n| IB 固件一致性 | ⚠️ 同型号卡固件版本不一致（仅供核对，非故障判定）：%s |' "${IB_FW_INCONSISTENT}"; fi)
+$(if [ "${ACC_NIC_IB_NONE:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | 无（本机网卡均为通用 PCIe 网卡） |"; elif [ "${ACC_NIC_IB_UNKNOWN:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | 待确认（$(if [ "${GPU_TOPO_STATE:-none}" = "none" ]; then echo '本次未采集到 GPU 拓扑输出'; else echo 'GPU 拓扑输出未含网卡列'; fi)，无法判定直连关系） |"; elif [ "${ACC_NIC_IB_INFERRED:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | ${ACC_NIC_IB_COUNT} 张 / ${ACC_NIC_IB_PORT} 口（按设备配置推定） |"; elif [ "${ACC_NIC_IB_COUNT:-0}" -gt 0 ]; then echo "| 计算网卡（GPU 直连） | ${ACC_NIC_IB_COUNT} 张 / ${ACC_NIC_IB_PORT} 口（与硬件概览同源口径） |"; fi; if [ "${ACC_NIC_DPU_COUNT:-0}" -gt 0 ] 2>/dev/null; then echo "| DPU | ${ACC_NIC_DPU:-N/A}（${ACC_NIC_DPU_COUNT} 张 / ${ACC_NIC_DPU_PORT:-0} 口）——BlueField 系列，按 DPU 归类，不计入计算网卡 |"; fi; if [ -n "${NIC_SRIOV_SUMMARY:-}" ]; then echo "| SR-IOV | ${NIC_SRIOV_SUMMARY} |"; fi)
 $(net_extra_md)
 
 $(if [ "${ACC_NIC_IB_INFERRED:-0}" = "1" ]; then echo "> 计算网卡按 GPU 直连归类；本次采集未包含 GPU↔网卡拓扑信息，数量按设备配置推定。"; echo ""; fi)
@@ -902,8 +909,9 @@ $(if [ -n "$NIC_CARD_MD" ]; then
     fi
     # v1.62.1：说明「型号」与「部件号(VPD)」的区别——前者是驱动/型号串，后者是 lspci VPD 里
     #   厂商声明的 IEEE P/N，可直接对采购单；无 VPD 的设备（部分板载控制器）该列为 —
-    echo "> 部件号(VPD) 取自 \`lspci -vv\` 的 Vital Product Data（\`[PN] Part number\`），EC = \`[EC] Engineering changes\`；无 VPD 的设备该列为 —"
     printf '%s' "$NIC_CARD_MD"
+    echo ""
+    echo "> 部件号(VPD) 取自 \`lspci -vv\` 的 Vital Product Data（\`[PN] Part number\`），EC = \`[EC] Engineering changes\`；无 VPD 的设备该列为 —"
     echo ""
     if [ "${_nic_sn_ok:-0}" = "1" ] && printf '%s' "$NIC_CARD_MD" | grep -q 'GUID:'; then
         # v1.62.2：**按证据分流**说明——旧文案一律写「请确认 MFT 已安装并 mst start」，
@@ -933,6 +941,7 @@ $(if [ -n "$NIC_CARD_MD" ]; then
     fi
     echo ""
 fi)
+
 ### 网络适配器明细（NIC）
 $(if [ "${GPU_TOPO_AVAIL:-0}" -eq 1 ] && [ "${GPU_DIRECT_COUNT:-0}" -eq 0 ]; then
     echo "> GPU直连 列已隐藏：本机无 GPU 直连网卡（网卡均不与 GPU 同 PCIe Switch；H200/B200 类 1:1 直连或 B300 板载网卡形态才会标记）"
@@ -1013,10 +1022,10 @@ $(if [ "${RFX_PCIE_N:-0}" -gt 0 ] 2>/dev/null || [ "${RFX_NIC_N:-0}" -gt 0 ] 2>/
 '         "${RFX_PCIE_N:-0}" "${RFX_NIC_N:-0}" "${RFX_MEM_N:-0}" "${RFX_DRIVE_N:-0}" "${RFX_FABRIC_N:-0}" "${RFX_SW_N:-0}" "${RFX_TELEM_N:-0}" "${RFX_CI_N:-0}"
 fi)
 | SEL 事件 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then echo "${SEL_TOTAL:-0} 条（未解除告警 ${SEL_CRIT_UNRESOLVED:-0}${SEL_CRIT_RECOVERED:+$([ "${SEL_CRIT_RECOVERED}" -gt 0 ] 2>/dev/null && printf "；已解除历史记录 %s" "$SEL_CRIT_RECOVERED")}${SEL_NONCRIT_NOTES:+；$SEL_NONCRIT_NOTES}）"; else echo "⚠️ 数据不可用"; fi) |
-| FRU 完整性 | $(if [ "${FRU_SUMMARY_ONLY:-0}" = "1" ] && [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then echo "ℹ️ 仅摘要可用（整机/主板/机箱字段已取到；无逐设备块，逐块完整性不可判）"; elif [ "${FRU_DATA_OK:-0}" -ne 1 ] 2>/dev/null; then echo "N/A（未取到 FRU 数据${FRU_FAIL_REASON:+——}${FRU_FAIL_REASON:-}）"; elif [ "${FRU_BAD_N:-0}" -gt 0 ] 2>/dev/null; then if [ "${SEL_FRU_FAIL:-0}" -gt 0 ] 2>/dev/null; then echo "⚠️ ${FRU_BAD_N} 个读不出（${FRU_BAD_LIST}）——BMC 报 FRU failure，前面板故障灯可能点亮"; else echo "ℹ️ ${FRU_BAD_N} 个内容为空或无效（${FRU_BAD_LIST}）——BMC 未报 FRU failure"; fi; elif [ "${FRU_POP_N:-0}" -gt 0 ] 2>/dev/null; then echo "${FRU_POP_N} 个在位部件全部可读"; else echo "N/A（未枚举到在位部件）"; fi) |
-| FRU 设备 | $(if [ -z "${FRU_DEVICES:-}" ]; then echo '未取到逐设备清单（见 FRU 完整性）'; else _n=$(printf '%s
+| FRU 部件 | $(if [ -z "${FRU_DEVICES:-}" ]; then echo '未取到逐设备清单（见 FRU 完整性）'; else _n=$(printf '%s
 ' "$FRU_DEVICES" | grep -c .); _bad=$(printf '%s
 ' "$FRU_DEVICES" | awk -F'|' '$3 != "可读" {printf "%s(ID %s,%s) ", $2, $1, $3}'); if [ -z "$_bad" ]; then echo "${_n} 个设备全部可读"; else echo "${_n} 个设备，其中异常: ${_bad% }"; fi; fi) |
+| 掉电/重启统计 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then _t=""; [ "${SEL_AC_LOST:-0}" -gt 0 ] 2>/dev/null && _t="${_t}AC 断电 ${SEL_AC_LOST} 次 ｜ "; [ "${SEL_PWR_OFF:-0}" -gt 0 ] 2>/dev/null && _t="${_t}关机 ${SEL_PWR_OFF} 次 ｜ "; [ "${SEL_WARM_RESET:-0}" -gt 0 ] 2>/dev/null && _t="${_t}重启 ${SEL_WARM_RESET} 次 ｜ "; [ "${SEL_HW_CHANGE:-0}" -gt 0 ] 2>/dev/null && _t="${_t}硬件变更记录 ${SEL_HW_CHANGE} 次 ｜ "; _t="${_t% ｜ }"; if [ -z "$_t" ]; then echo "无掉电/重启记录"; elif [ "${SEL_AC_LOST:-0}" -ge 3 ] 2>/dev/null; then echo "${_t}（AC 断电次数偏多，多为验收过程反复上下电，非硬件故障；建议交付记录中写明）"; else echo "$_t"; fi; else echo "N/A（SEL 不可用）"; fi) |
 
 $(if [ -n "${FRU_TABLE:-}" ]; then
     echo ""
@@ -1029,7 +1038,6 @@ $(if [ -n "${FRU_TABLE:-}" ]; then
         printf '| %s | %s | %s | %s | %s |\n' "${fid:-—}" "${fname}" "${fprod:-—}" "${fpn:-—}" "${fsn:-—}"
     done
 fi)
-| 掉电/重启统计 | $(if [ "${SEL_DATA_VALID:-0}" -eq 1 ] 2>/dev/null; then _t=""; [ "${SEL_AC_LOST:-0}" -gt 0 ] 2>/dev/null && _t="${_t}AC 断电 ${SEL_AC_LOST} 次 ｜ "; [ "${SEL_PWR_OFF:-0}" -gt 0 ] 2>/dev/null && _t="${_t}关机 ${SEL_PWR_OFF} 次 ｜ "; [ "${SEL_WARM_RESET:-0}" -gt 0 ] 2>/dev/null && _t="${_t}重启 ${SEL_WARM_RESET} 次 ｜ "; [ "${SEL_HW_CHANGE:-0}" -gt 0 ] 2>/dev/null && _t="${_t}硬件变更记录 ${SEL_HW_CHANGE} 次 ｜ "; _t="${_t% ｜ }"; if [ -z "$_t" ]; then echo "无掉电/重启记录"; elif [ "${SEL_AC_LOST:-0}" -ge 3 ] 2>/dev/null; then echo "${_t}（AC 断电次数偏多，多为验收过程反复上下电，非硬件故障；建议交付记录中写明）"; else echo "$_t"; fi; else echo "N/A（SEL 不可用）"; fi) |
 $(if [ "${SEL_DATA_VALID:-0}" -eq 0 ] 2>/dev/null; then
     echo "> ⚠️ SEL 数据不可用（ipmitool 采集失败或无权限），事件列表不完整"
 elif [ -n "$SEL_DETAILS" ]; then
@@ -1106,6 +1114,20 @@ elif [ "${FAN_COUNT:-0}" -eq 0 ] 2>/dev/null; then
 fi)
 
 ## 电源 PSU
+$(_pc="${PSU_COUNT_DMI:-0}"; _ps="${PSU_SLOT_TOTAL:-0}"; _cfg=""
+    if [ "${_pc:-0}" -gt 0 ] 2>/dev/null; then
+        if [ "${_ps:-0}" -gt 0 ] 2>/dev/null; then
+            if [ "$_pc" -ge "$_ps" ] 2>/dev/null; then _cfg="| 电源配置 | ${_pc} / ${_ps} 个槽位（全部在位） |"
+            else _cfg="| 电源配置 | ${_pc} / ${_ps} 个槽位在位 |"; fi
+        else _cfg="| 电源配置 | ${_pc} 颗（SMBIOS/FRU 实装） |"; fi
+    fi
+    _red=""; [ -n "${PSU_REDUNDANCY:-}" ] && _red="| 冗余状态 | ${PSU_REDUNDANCY} |"
+    if [ -n "$_cfg$_red" ]; then printf '| 项 | 值 |
+|----|----|
+'; [ -n "$_cfg" ] && printf '%s
+' "$_cfg"; [ -n "$_red" ] && printf '%s
+' "$_red"; fi)
+
 ### 电源模块明细（PSU）
 | # | 描述 | 型号 | 部件号 | 序列号 | 额定容量 | 当前功耗 |
 |----|------|------|-----------|--------|-----------|--------|
@@ -1151,7 +1173,8 @@ $(
         if [ "${PSU_COUNT_DMI:-0}" -gt 0 ] 2>/dev/null && [ "${PSU_COUNT_DMI}" -ne "${PSU_SENSOR_SEEN:-0}" ] 2>/dev/null; then
             _pn=${PSU_COUNT_DMI}
             if [ "${PSU_COUNT_DMI}" -gt "${PSU_SLOT_TOTAL}" ] 2>/dev/null; then
-                printf '**电源配置: %s 颗（SMBIOS/FRU 实装；槽位字段记 %s 个、IPMI 状态覆盖 %s 颗——来源不一致，建议现场核对）**\n' "$_pn" "$PSU_SLOT_TOTAL" "${PSU_SENSOR_SEEN:-0}"
+                printf '> ⚠️ 电源配置来源不一致：SMBIOS/FRU 实装 %s 颗；槽位字段记 %s 个、IPMI 状态覆盖 %s 颗——建议现场核对
+' "$_pn" "$PSU_SLOT_TOTAL" "${PSU_SENSOR_SEEN:-0}"
                 _slot_conflict=1
             fi
         fi
@@ -1159,10 +1182,10 @@ $(
             :    # 已输出冲突说明，跳过比值
         elif [ "$_pn" -gt 0 ] 2>/dev/null; then
             if [ "$_pn" -lt "$PSU_SLOT_TOTAL" ] 2>/dev/null; then
-                printf '**电源配置: %s / %s 个槽位在位**\n' "$_pn" "$PSU_SLOT_TOTAL"
+                :   # v1.67.29：配置行已移到段首汇总表
                 printf '> ⚠️ 该机型共 %s 个电源槽位、当前 %s 个在位。若因场地供电限制（机柜单路/双路供电等）降配运行，请确认仍满足当前负载的冗余要求（N+1 / N+N），并在验收单备注\n' "$PSU_SLOT_TOTAL" "$_pn"
             else
-                printf '**电源配置: %s / %s 个槽位（全部在位）**\n' "$_pn" "$PSU_SLOT_TOTAL"
+                :   # v1.67.29：配置行已移到段首汇总表
             fi
         fi
     fi
@@ -1187,7 +1210,8 @@ $(if [ -n "$PWR_TABLE_MD" ]; then
     echo "> 各读数口径与时间基准不同（PSU 输入合计 / BMC DCMI 瞬时与窗口统计 / CPU 内部计数器），仅作对照参考，不互相印证；逐颗 PSU 实时功率见上表"
 fi)
 
-$(if [ -n "$PWR_CUR" ] || [ -n "$PWR_ENERGY" ]; then
+$(if [ -n "$PWR_ENERGY" ]; then   # v1.67.29：无累计能耗传感器时不再单列台账段——
+    #   原实现把「当前/最小/最大/平均」四个数字与「功耗读数」段重复了一遍
     echo ""
     echo "## 能耗台账"
     echo "| 项 | 值 |"
@@ -1256,7 +1280,7 @@ $(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
         echo ""
         echo "| 组件 | 固件版本 |"
         echo "|------|---------|"
-        printf '%s' "$NVS_REDFISH_ROWS"
+        printf '%s\n' "$NVS_REDFISH_ROWS"
         echo ""
         echo "> 本机主机侧无独立 NVSwitch PCI 设备（集成式平台），版本取自 HMC 的固件清单（Redfish FirmwareInventory）。"
         echo ""
@@ -1267,7 +1291,7 @@ $(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
         echo ""
         echo "| 组件 | 固件版本 |"
         echo "|------|---------|"
-        printf '%s' "$HGFW_ROWS"
+        printf '%s\n' "$HGFW_ROWS"
         echo ""
         echo "> 数据来源：HMC 固件清单（Redfish FirmwareInventory）。这些部件不在主机 PCIe 上，主机侧工具取不到；"
         echo "> NVSwitch 见上表，GPU VBIOS 以上表 nvflash 结果为准。"
@@ -1412,9 +1436,9 @@ $(
         echo "| RAID 写缓存策略 | ${RAID_CACHE_POLICY} |"
     fi
 )
-$(if [ -n "${PSU_REDUNDANCY:-}" ]; then echo "| 电源冗余 | ${PSU_REDUNDANCY} |"; fi)
-$(if [ -n "${FAN_REDUNDANCY:-}" ]; then echo "| 风扇冗余 | ${FAN_REDUNDANCY} |"; fi)
-| SEL PCIe 错误 | ${SEL_PCIE_ERR:-0} 条${SEL_PCIE_ERR_NOTE:-} |$(if [ "${SYS_DISK_EXT:-0}" -eq 1 ] 2>/dev/null; then printf '\n| 启动介质 | 系统运行在外置介质（%s）——流动测试盘/临时装机常见做法，非故障；长期交付建议迁至内置盘（性能与可靠性更稳） |' "${SYS_DISK_DISP:-$SYS_DISK}"; fi)
+$(if [ -n "${PSU_REDUNDANCY:-}" ]; then echo "| 电源冗余 | ${PSU_REDUNDANCY} |"; fi; if [ -n "${FAN_REDUNDANCY:-}" ]; then echo "| 风扇冗余 | ${FAN_REDUNDANCY} |"; fi; printf '%s
+' "| SEL PCIe 错误 | ${SEL_PCIE_ERR:-0} 条${SEL_PCIE_ERR_NOTE:-} |"; if [ "${SYS_DISK_EXT:-0}" -eq 1 ] 2>/dev/null; then printf '| 启动介质 | 系统运行在外置介质（%s）——流动测试盘/临时装机常见做法，非故障；长期交付建议迁至内置盘（性能与可靠性更稳） |
+' "${SYS_DISK_DISP:-$SYS_DISK}"; fi)
 
 $(if [ -n "$TEST_DETAILS" ]; then
     echo ""
