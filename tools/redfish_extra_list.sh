@@ -8,7 +8,8 @@
 #EN:   * /UpdateService (+Oem) / SoftwareInventory   (firmware image names/versions)
 #EN:   * per-chassis Assembly (per-component rows) / Oem
 #EN:   * top-level chassis: PCIeDevices / NetworkAdapters / Drives
-#EN:   * Systems drill-down: Processors / Memory / Storage / EthernetInterfaces
+#EN:   * Systems drill-down: Storage always; Processors/Memory/EthernetInterfaces unless RFX_HOST_DETAIL=0
+#EN:     (slow BMCs: each DIMM is a separate request and can eat the whole budget)
 #EN:   * /Fabrics
 #EN:
 #EN: Read-only. Line oriented output (report side greps by the [tag] prefix):
@@ -109,9 +110,16 @@ walk() {
 # ─── /Systems 成员 ───────────────────────────────────────────────────────
 _sys_all=$(_g "https://${BMC_IP}/redfish/v1/Systems")
 SYS_IDS=""
+SLOW_BMC=0
 for id in $(_ids_of "$_sys_all"); do
     _budget_left || break
+    _ts=$(date +%s%N)
     j=$(_g "https://${BMC_IP}/redfish/v1/Systems/${id}")
+    _te=$(date +%s%N)
+    # v1.67.15：单个成员请求 >2s 判为慢 BMC（实测 DGX A100 的 Redfish 每条 3~8s）
+    #   → 自动关掉主机侧下钻（Processors/Memory/EthernetInterfaces），避免吃满预算把
+    #   PCIeDevices/NetworkAdapters 截断；可用 RFX_HOST_DETAIL=1 强制打开。
+    [ -n "${_ts:-}" ] && [ -n "${_te:-}" ] && [ $(( (_te - _ts) / 1000000 )) -gt 2000 ] && SLOW_BMC=1
     [ -n "$j" ] || continue
     SYS_IDS="${SYS_IDS} ${id}"
     printf '[Systems] %s | sn=%s | pn=%s | model=%s\n' \
@@ -190,11 +198,21 @@ done
 walk Fabrics "/redfish/v1/Fabrics" "" FabricType Model
 
 # ─── Systems 下钻：Processors / Memory / Storage / EthernetInterfaces ────
+#   v1.67.15：**Processors / Memory / EthernetInterfaces 默认采**，但可用 RFX_HOST_DETAIL=0 关闭。
+#   实测（DGX A100，BMC 很慢）：Memory 是逐条 DIMM（DevType2_DIMM0..N，每条 3~8s），
+#   单它就把 150s 预算吃满、后面的 PCIeDevices/NetworkAdapters 全被截断；
+#   而这些数据带内 dmidecode 已有，对账价值低 → 慢 BMC 上建议 RFX_HOST_DETAIL=0。
+_host_detail="${RFX_HOST_DETAIL:-}"
+[ -z "$_host_detail" ] && { [ "${SLOW_BMC:-0}" -eq 1 ] && _host_detail=0 || _host_detail=1; }
+[ "${SLOW_BMC:-0}" -eq 1 ] && printf '[Info] 慢 BMC（成员请求 >2s）：主机侧下钻已自动跳过（RFX_HOST_DETAIL=1 可强制）
+'
+
 for id in $SYS_IDS; do
     _budget_left || break
-    # v1.67.14：GPU 基板（HGX_Baseboard_*）下的 Processors/Memory 是"每颗 GPU + 每个 DRAM 模块"，
-    #   实测 11 + 40 条、多耗 ~40s，而信息在带内 nvidia-smi 与报告 GPU 段已有 → 只对主机侧 System 下钻。
+    # GPU 基板（HGX_Baseboard_*）下的 Processors/Memory 是"每颗 GPU + 每个 DRAM 模块"，
+    #   实测 11 + 40 条、多耗 ~40s，信息在带内 nvidia-smi 与报告 GPU 段已有 → 不下钻。
     case "$id" in HGX_Baseboard*|*Baseboard*) continue ;; esac
+    [ "$_host_detail" = "0" ] && { walk Storage "/redfish/v1/Systems/${id}/Storage" "${id}/"          Model SerialNumber FirmwareVersion Drives; continue; }
     walk Processors         "/redfish/v1/Systems/${id}/Processors"         "${id}/" \
          Model Manufacturer SerialNumber TotalCores TotalThreads MaxSpeedMHz
     walk Memory             "/redfish/v1/Systems/${id}/Memory"             "${id}/" \
