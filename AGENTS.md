@@ -150,6 +150,13 @@ HwScope (Hardware Scope) — 服务器硬件一键巡检采集系统。逐件、
   （`/proc/modules` 有 `mods`，或存在 `fieldiag|one-diag|nvdebug` 进程）→ 让路：跳过 MST 相关采集、
   报告标注「诊断态」、GPU 数量不判 FAIL；FLD 跑前要有干净重启（残留 `mods`/`/dev/mst`/udev 会让下一轮失败）。
 
+  **补充（v1.67.13 复核时间戳）**：① 上一轮 FLD 的 `Unable to start MST` 在 `raw_statuses.log` 里**只有 1 条、时间 02:23:22**，
+  而 HwScope 那轮采集 02:23:02 起跑 —— 时间窗重叠 20 秒，是并发争用 `/dev/mst` 所致（不是 gpufw 的残留；
+  gpufw 早在 02:00 就结束且审计通过）。② **"只有 gpufw 非只读"这个说法不成立**：`07_network.sh` 的
+  `mst start` 会加载 `mst_pciconf`、创建 `/dev/mst/*`，同样改变系统状态 —— 这也是必须"诊断期间让路"的原因。
+  ③ `--gpu-fw` 采完（停了 fabricmanager、`rmmod nvidia`）**紧接着要跑 FLD/one-diag 的话先重启**；
+  `17_gpufw.sh` 的审计日志现在会把 `/dev/mst` 节点数与 `mst_pciconf` 加载状态一并写出，并直接给出该结论。
+
 - **报告只给「读数 + 口径」，不倒采集中间量（v1.48.97 立规，客户展示事故）**：采集端为算出某个值而取的**中间读数是给机器看的，不是给客户看的**——**实测**：RAPL 段原样输出 `package-0: 172.1 W (E1=219240499839 uJ, E2=219760644869 uJ, 间隔 3.0 s)`，`E1/E2/间隔` 是两次能量计采样，客户不需要（原始值留在 `rapl_power.log` 可追溯即可）。**规则**：报告里只保留**结论值**（功率/温度/速率），中间量、原始计数器、采样间隔一律不进报告。
 - **口径不同的数值不得并排展示（v1.48.97 立规）**：**实测**：DCMI 段把 `Instantaneous`（瞬时）与 `Min/Max/Average`（**BMC 内部采样窗口**内统计）并排成 `当前 X · 最小 Y · 最大 Z · 平均 W`，出现 `当前 4410W · 平均 58W`（窗口 14810s ≈ 4h，平均值被大量空闲拉低）这种**自相矛盾**的展示，客户会当成数据坏了或电源超载。**规则**：并排前先确认**同一口径/同一时间基准**；口径不同就分段（`瞬时 X ｜ 窗口内 …`）**并把分母条件写明**（如"BMC 内部 5s 采样窗口"）。
 - **采集命令里的管道 grep 必须加 `--line-buffered`（v1.48.98 立规，实测丢数据事故）**：`timeout N cmd | grep pat` 形式下，**grep 在管道里是块缓冲（默认 4KB）**——命令被 `timeout` kill 时缓冲区尚未 flush，**整份输出全丢**（连已匹配到的行也丢）。**实测**：B300（B300-sample-a，22.224）`ipmitool sensor list` 超时 30s，`bmc/ipmi_sensors.log`（直接重定向到文件，行缓冲）**保留 100 行含 15 行风扇**，而 `fan/ipmi_fan_sensors.log`（`… | grep -iE FAN\|RPM`）**0 行**——报告因此写「风扇 数量 N/A（未取到数据）」，**同一份数据就在隔壁文件里**。**规则**：所有 `ipmitool/… | grep` 的采集命令一律 `grep --line-buffered`（全项目已统一，目标机为 Ubuntu 的 GNU grep）；仅"输出到文件"而无管道时不需要。

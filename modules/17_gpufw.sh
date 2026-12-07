@@ -188,6 +188,17 @@ run_gpufw() {
             printf 'GPU 数量   : %s（卸载前 %s）\n' "$gpu_after" "${GPUFW_GPU_BEFORE:-?}"
             printf 'NVSwitch节点: %s（卸载前 %s）—— 口径为 /dev/nvidia-nvswitch* 计数；B200/B300 等集成式平台正常只有 ctl 控制节点（=1），\n' "$ns_after" "${GPUFW_NS_BEFORE:-?}"
             printf '             判断 NVSwitch 是否存在请看 fabricmanager 状态 + HMC Redfish 的 HGX_FW_NVSwitch_*，不要只看本计数\n' 
+            # v1.67.13：**MST 层也一并记录** —— 本模块虽然不碰 mst，但把 GPU 服务停掉又重起之后，
+            #   紧接着跑 FLD/one-diag 会用到 mst（它会 `mst restart --with_lpcdev`）。实测过一台机：
+            #   gpufw 采完不重启直接跑 FLD，FLD 报 `mst_pciconf module is in use` → `Unable to start MST`
+            #   → connectivity FAILED；重启后同一台机、同一个 FLD 包全部 OK。故这里把 mst 现状写清，
+            #   并在末尾直接给出"要跑诊断就先重启"的结论，别让人自己去猜。
+            _mst_nodes=$(ls /dev/mst/ 2>/dev/null | wc -l)
+            _mst_loaded=no
+            grep -qE '^mst_pciconf[[:space:]]' /proc/modules 2>/dev/null && _mst_loaded=yes
+            printf 'MST 状态   : /dev/mst 节点 %s 个；mst_pciconf 已加载=%s\n' "$_mst_nodes" "$_mst_loaded"
+            printf '建议       : 本模块停过 GPU 服务并卸过驱动。**接下来要跑 FLD/one-diag 等诊断工具前请先重启**\n'
+            printf '             （实测不重启时 FLD 的 mst restart 会报 mst_pciconf module is in use → Unable to start MST）\n' 
             if [ "$gpu_after" != "${GPUFW_GPU_BEFORE:-0}" ] || [ "$ns_after" != "${GPUFW_NS_BEFORE:-0}" ]; then
                 echo "⚠️ 恢复校验不通过！请立刻人工核对："
                 echo "   modprobe nvidia && systemctl restart nvidia-persistenced nvidia-fabricmanager nvidia-dcgm"
