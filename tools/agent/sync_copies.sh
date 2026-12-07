@@ -15,6 +15,7 @@
 #EN:   bash tools/agent/sync_copies.sh --to <dir> [--to <dir2> ...]
 #EN:   bash tools/agent/sync_copies.sh --to <dir> --dry-run   # show plan only
 #EN:   bash tools/agent/sync_copies.sh --verify-only --to <dir>
+#EN:   bash tools/agent/sync_copies.sh --to <dir> --force-copy   # 版本相同也强制重拷
 #EN:
 #EN: Env: HWSCOPE_SYNC_TARGETS="dir1;dir2"  (same as repeated --to)
 # =============================================================================
@@ -28,9 +29,11 @@
 #     bash tools/agent/sync_copies.sh --to <dir> [...]       # 指定目标（可多次）
 #     bash tools/agent/sync_copies.sh --to <dir> --dry-run   # 只看计划，不动文件
 #     bash tools/agent/sync_copies.sh --verify-only --to <dir>
+#     bash tools/agent/sync_copies.sh --to <dir> --force-copy     # 版本相同也强制重拷
 #   环境变量: HWSCOPE_SYNC_TARGETS="dir1;dir2"（等价于多次 --to）
 #
 #   排除：.git / output / logs / *.tgz / AGENT_STATE.md（副本不需要采集产物、历史与单机状态文件）
+#   收尾：目标若是 git 仓库，按 git 规则归一化行尾/对齐提交，避免出现「已修改」红标（v1.67.25）
 #   说明：.ps1 的 BOM 与 .bat 的 CRLF 在仓库里本就正确，按字节拷贝不会破坏。
 # =============================================================================
 
@@ -39,7 +42,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 TARGETS=()
-AUTO=0; DRY=0; VERIFY_ONLY=0
+AUTO=0; DRY=0; VERIFY_ONLY=0; FORCE=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -47,8 +50,9 @@ while [ $# -gt 0 ]; do
         --auto)     AUTO=1; shift ;;
         --dry-run)  DRY=1; shift ;;
         --verify-only) VERIFY_ONLY=1; shift ;;
+        --force-copy)  FORCE=1; shift ;;
         -h|--help)
-            sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^#\{1,2\}EN: \{0,1\}//; s/^# //'
+            sed -n '2,31p' "${BASH_SOURCE[0]}" | sed 's/^#\{1,2\}EN: \{0,1\}//; s/^# //'
             exit 0 ;;
         *) echo "未知参数: $1"; exit 2 ;;
     esac
@@ -108,13 +112,43 @@ for t in "${TARGETS[@]}"; do
     # 版本对比（同步前）
     tver=$(grep -m1 'HWSCOPE_VERSION=' "$t/hwscope.sh" 2>/dev/null | sed 's/.*"\(v[0-9.]*\)".*/\1/')
     echo "  同步前版本: ${tver:-（无）}  → 目标版本: ${SRC_VER:-?}"
-    [ "${tver:-}" = "${SRC_VER:-}" ] && echo "  已是最新，跳过复制" && continue
+    if [ "${tver:-}" = "${SRC_VER:-}" ] && [ "$FORCE" -eq 0 ]; then
+        echo "  已是最新，跳过复制"
+        # v1.67.25：版本相同也可能因"行尾字节差异"被 git 标成已修改（红标）——
+        #   仅在**差异纯属 CR/LF 行尾**时归一化；有实际内容修改则保留并提示，不静默回退。
+        if [ -d "$t/.git" ] && command -v git >/dev/null 2>&1            && [ -n "$(git -C "$(_win "$t")" status --porcelain 2>/dev/null)" ]; then
+            if git -C "$(_win "$t")" diff --ignore-cr-at-eol --quiet 2>/dev/null; then
+                git -C "$(_win "$t")" checkout -- . >/dev/null 2>&1                     && echo "  [GIT ] 仅行尾/空白差异，已归一化（清掉'已修改'标记）"
+            else
+                echo "  [INFO] 目标存在实际内容修改（非行尾），未自动回退；如需覆盖用 --force-copy"
+            fi
+        fi
+        continue
+    fi
 
     if [ "$DRY" -eq 1 ]; then
         echo "  (dry-run) 将执行文件同步（排除 .git/output/logs/*.tgz）"
         continue
     fi
     _copy "$t"
+
+    # v1.67.25：目标若是 git 仓库，按 git 规则收尾，避免"文件已同步但 git 显示已修改"的红标
+    #   - HEAD 与源相同 → `git checkout -- .` 把行尾归一化回该仓库的 checkout 规则（内容不变）
+    #   - HEAD 不同且本地已有该提交对象 → `reset --hard <源HEAD>` 一步到位
+    #   - HEAD 不同且本地没对象（目标未 fetch 到该提交）→ 文件已复制，但 git 仍会报已修改，需联网 fetch
+    if [ -d "$t/.git" ] && command -v git >/dev/null 2>&1; then
+        _src_head=$(git -C "$(_win "$SRC")" rev-parse HEAD 2>/dev/null)
+        _dst_head=$(git -C "$(_win "$t")" rev-parse HEAD 2>/dev/null)
+        if [ -n "$_src_head" ] && [ "$_src_head" = "$_dst_head" ]; then
+            git -C "$(_win "$t")" checkout -- . >/dev/null 2>&1 && echo "  [GIT ] 目标 HEAD 与源一致，已归一化行尾（清掉'已修改'标记）"
+        elif [ -n "$_src_head" ] && git -C "$(_win "$t")" cat-file -e "$_src_head" 2>/dev/null; then
+            git -C "$(_win "$t")" reset --hard "$_src_head" >/dev/null 2>&1 && echo "  [GIT ] 目标已硬对齐到源提交 ${_src_head:0:8}"
+        elif [ -n "$_dst_head" ]; then
+            echo "  [WARN] 目标 git HEAD=${_dst_head:0:8} 与源 ${_src_head:0:8} 不同，且本地无该提交对象"
+            echo "         文件已复制，但 git 仍可能显示已修改；联网后请在目标处 git fetch origin && git reset --hard origin/main"
+        fi
+    fi
+
     nver=$(grep -m1 'HWSCOPE_VERSION=' "$t/hwscope.sh" 2>/dev/null | sed 's/.*"\(v[0-9.]*\)".*/\1/')
     miss=""
     for f in hwscope.sh lib/common.sh report/report.sh tools/redfish_extra_list.sh; do
