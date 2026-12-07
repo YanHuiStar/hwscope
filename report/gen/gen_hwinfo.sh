@@ -145,7 +145,7 @@ gen_hwinfo() {
         # v1.67.7：GPU 模组底板与 HMC 小卡**单独成段**——它们与 CPU 所在的主机基板是不同物理板卡
         if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${HMC_CARD_SN:-}" ]; then
             echo
-            echo "## GPU 模组"
+            echo "## 模组"
             echo
             echo "| 项 | 值 |"
             echo "|----|----|"
