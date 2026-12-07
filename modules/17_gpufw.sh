@@ -7,7 +7,8 @@
 #EN: while the NVIDIA kernel driver is loaded, so the module stops the GPU
 #EN: services (nvidia-dcgm / nvidia-fabricmanager / nvidia-persistenced),
 #EN: unloads the driver, reads the firmware, then restores everything.
-#EN: GPU work is paused while this module runs — use it at acceptance time, not for
+#EN: GPU work is paused while this module runs — it is an optional collector (acceptance, delivery,
+#EN: or before/after a firmware update) and not for
 #EN: routine delivery sweeps.
 #EN:
 #EN: Usage:

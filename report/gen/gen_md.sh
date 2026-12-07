@@ -685,6 +685,20 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
     fi
     [ -n "${HGX_BOARD_SRC:-}" ] && echo "| 来源 | ${HGX_BOARD_SRC} |"
     echo ""
+    # v1.67.10：系统级装配件（P/N 935- 开头）与模组底板（699-26xx 板卡）分开列，别混成一个 SN
+    if [ -n "${HGX_SYS_ASM_SN:-}" ]; then
+        echo "### HGX 系统装配件"
+        echo ""
+        echo "| 项 | 值 |"
+        echo "|----|----|"
+        [ -n "${HGX_SYS_ASM_MODEL:-}" ] && [ "${HGX_SYS_ASM_MODEL}" != "-" ] && echo "| 型号 | ${HGX_SYS_ASM_MODEL} |"
+        echo "| SN | ${HGX_SYS_ASM_SN} |"
+        echo "| P/N | ${HGX_SYS_ASM_PN:-N/A} |"
+        echo ""
+        echo "> 这是 HGX 系统级装配件（P/N 935- 开头，由整机厂/NVIDIA 装配），与上面的「模组底板」"
+        echo "> （P/N 699-26xx 板卡级）不是同一张板，序列号不可互换。"
+        echo ""
+    fi
     if [ -n "${HMC_CARD_SN:-}" ] || [ -n "${HMC_CARD_MODEL:-}" ]; then
         echo "### HMC 小卡"
         echo ""

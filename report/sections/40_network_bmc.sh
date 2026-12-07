@@ -424,6 +424,54 @@ if [ -f "$_man_bb" ]; then
     fi
 fi
 
+# ①' Redfish Chassis **Assembly** 侧（v1.67.10）——实测这是 HGX 底板 SN 最靠谱的落点：
+#     Gigabyte B200 的 HGX_Chassis_0/Assembly 有 3 条装配件记录：
+#       0: P6612-A04             / 699-26612-0000-P00 / SN <示例·模组底板SN>  ← GPU 模组底板
+#       1: NVIDIA HGX B200 8 GPU / 935-26287-00A0-000 / SN <示例·系统装配件SN>  ← HGX 系统级装配件
+#       2: 全 0 占位
+#     判据：P/N 以 699-26 开头的装配件 = NVIDIA GPU 底板（板卡级）；935- 开头的是系统级装配件，
+#     两者都保留但分开标注，避免把"系统装配件 SN"当成"模组底板 SN"。
+load_manifest "${BMC_DIR}" redfish_extra "redfish_extra.log"
+HGX_SYS_ASM_SN=""; HGX_SYS_ASM_PN=""; HGX_SYS_ASM_MODEL=""
+if [ -f "${redfish_extra}" ]; then
+    _asm_dump=$(grep -a '^\[Assembly\] ' "${redfish_extra}" 2>/dev/null)
+    _pick_asm() {   # $1 = awk 匹配条件（对 P/N 字段 $4）；输出第一条命中的整行
+        printf '%s\n' "$_asm_dump" | awk -F'|' "$1" | while IFS='|' read -r _c _mid _md _pn _sn; do
+            _is_placeholder "${_sn:-}" && continue
+            printf '%s|%s|%s|%s\n' "${_md:--}" "${_pn:--}" "${_sn}" "${_c#\[Assembly\] }"
+            break
+        done
+    }
+    _bb=$(_pick_asm '$4 ~ /^699-26/ {print; exit}')
+    if [ -z "$_bb" ]; then
+        # 没有 699-26 的板卡级记录时，退一步：Zone chassis 的第一条非占位装配件
+        _bb=$(printf '%s\n' "$_asm_dump" | awk -F'|' '$1 ~ /Zone|HGX_Chassis/ {print}' | while IFS='|' read -r _c _mid _md _pn _sn; do
+            _is_placeholder "${_sn:-}" && continue
+            printf '%s|%s|%s|%s\n' "${_md:--}" "${_pn:--}" "${_sn}" "${_c#\[Assembly\] }"
+            break
+        done)
+    fi
+    if [ -z "$HGX_BOARD_SN" ] && [ -n "$_bb" ]; then
+        IFS='|' read -r _m _p _s _c <<< "$_bb"
+        HGX_BOARD_SN="$_s"; HGX_BOARD_PN="$_p"; [ -n "$_m" ] && [ "$_m" != "-" ] && HGX_BOARD_MODEL="$_m"
+        HGX_BOARD_SRC="Redfish Chassis Assembly (${_c})"
+    fi
+    # 系统级装配件（935- 等）：单独留一份，报告里与模组底板分开展示
+    _sys=$(_pick_asm '$4 ~ /^935-/ {print; exit}')
+    if [ -n "$_sys" ] && [ "$_sys" != "$_bb" ]; then
+        IFS='|' read -r _m2 _p2 _s2 _c2 <<< "$_sys"
+        HGX_SYS_ASM_SN="$_s2"; HGX_SYS_ASM_PN="$_p2"; HGX_SYS_ASM_MODEL="$_m2"
+    fi
+    # HMC 小卡 SN 兜底：Assembly 里 HGX_BMC_* 那条
+    if [ -z "$HMC_CARD_SN" ]; then
+        _hm=$(_pick_asm '$1 ~ /HGX_BMC_[0-9]+$/ {print; exit}')
+        if [ -n "$_hm" ]; then
+            IFS='|' read -r _m3 _p3 _s3 _c3 <<< "$_hm"
+            HMC_CARD_SN="$_s3"; [ -n "$_m3" ] && HMC_CARD_MODEL="$_m3"; HMC_CARD_SRC="Redfish Chassis Assembly"
+        fi
+    fi
+fi
+
 # ① IPMI FRU 侧：GB_FRU / GPU_MB_FRU / HGX_Board…（GPU 底板）+ HMC_FRU
 if [ -n "${FRU_TABLE:-}" ]; then
     while IFS='|' read -r _fid _fname _fprod _fpn _fsn; do

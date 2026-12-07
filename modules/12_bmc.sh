@@ -180,12 +180,21 @@ run_bmc() {
         printf 'machine %s login %s password %s\n' "$BMC_IP" "$BMC_USER" "$BMC_PASS" > "$NETRC_TMP"
         # ─── FirmwareInventory（v1.48.46）：AMI BMC 固件完整版——ipmitool mc info 只给主次（1.01），
         # FirmwareInventory 给完整号（1.01.00）；BIOS/CPLD/PSU 成员 Version 空 = AMI 实现不填——如实采集不伪造
-        run_and_log_parallel 5 \
+        run_and_log_parallel 6 \
             "curl -sk --connect-timeout 5 --netrc-file '${NETRC_TMP}' https://${BMC_IP}/redfish/v1/Systems/System.Embedded.1 2>&1" "${dir}/redfish_system.log" \
             "curl -sk --connect-timeout 5 --netrc-file '${NETRC_TMP}' https://${BMC_IP}/redfish/v1/Managers 2>&1" "${dir}/redfish_managers.log" \
             "bash ${SCRIPT_DIR}/../tools/redfish_chassis_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_chassis.log" \
+            "bash ${SCRIPT_DIR}/../tools/redfish_extra_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_extra.log" \
             "bash ${SCRIPT_DIR}/../tools/redfish_fw_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_fw_versions.log"  # v1.54.22：分层收集（各厂 Redfish 路径不同）
         rm -f "$NETRC_TMP"
+
+        # v1.67.10：**这个并行块已被「行尾注释 + 漏续行符」搞坏过两次**（一次 chassis、一次 extra）——
+        #   漏续行符会把后面那对挤出参数列表、单独成命令失败，而且**没有任何报错**（实测那轮
+        #   bmc/redfish_fw_versions.log 直接缺失，报告少了固件合规/Redfish 明细）。加运行期自检：
+        for _rf_exp in redfish_system redfish_managers redfish_chassis redfish_extra redfish_fw_versions; do
+            [ -f "${dir}/${_rf_exp}.log" ] || \
+                echo -e "${YELLOW}[WARN]${NC} Redfish 采集产物缺失: ${_rf_exp}.log（检查 run_and_log_parallel 参数配对/续行符）" >&2
+        done
         trap - EXIT INT TERM
     fi
 
@@ -224,6 +233,7 @@ write_manifest "${dir}/manifest.txt" \
     [ -f "${dir}/redfish_system.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_system" "redfish_system.log"
     [ -f "${dir}/redfish_managers.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_managers" "redfish_managers.log"
     [ -f "${dir}/redfish_chassis.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_chassis" "redfish_chassis.log" 2>/dev/null
+    [ -f "${dir}/redfish_extra.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_extra" "redfish_extra.log" 2>/dev/null
     [ -f "${dir}/redfish_fw_versions.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_fw_versions" "redfish_fw_versions.log"
     module_end "$MODULE_NAME"
 }

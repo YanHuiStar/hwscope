@@ -68,13 +68,13 @@ run_nvswitch() {
         #   探测命中 → 三条都不跑；但**仍产出同名日志**（写说明）以保证 manifest 声明与产出一致（v1.52.4 教训）。
         _nvsa_probe=$(nvswitch-audit 2>&1 | head -3)
         if printf '%s' "$_nvsa_probe" | grep -qi "no supported NVSwitch is found"; then
-            # v1.67.9：措辞纠正 —— NVSwitch 是**独立芯片**，只是焊在 GPU 基板上、不在主机 PCIe 总线上、
-            #   由 HMC 管理（HMC 的 Redfish 里有 HGX_FW_NVSwitch_0/1）。原写"集成于 GPU 内"是错的：
-            #   那会让读者以为这个平台根本没有 NVSwitch。
-            echo -e "${YELLOW}[SKIP] nvswitch-audit：本机主机侧无 NVSwitch PCI 设备（NVSwitch 芯片在 GPU 基板上、由 HMC 管理，不暴露给主机）→ 其固件见报告「深度固件」段的 NVSwitch 固件（HMC/Redfish）${NC}"
+            # v1.67.9 措辞纠正；v1.67.10 压成一行 —— 长篇口径说明放报告端，采集日志只留结论。
+            #   nvswitch-audit 是 NVIDIA 的 NVSwitch 诊断工具，只对**主机侧 PCI NVSwitch**（A100/H100 HGX）有意义；
+            #   B200/B300 的 NVSwitch 焊在 GPU 基板上、由 HMC 管理 → 这里必然 SKIP，属平台形态，不是采集失败。
+            echo -e "${YELLOW}[SKIP] nvswitch-audit：主机侧无 NVSwitch PCI 设备（固件见 HMC/Redfish）${NC}"
             for _f in nvswitch_audit.log nvswitch_audit_csv.log nvswitch_audit_verbose.log; do
                 { echo "# Command : nvswitch-audit（平台探测：无独立 NVSwitch）"
-                  echo "# 说明    : 主机侧无 NVSwitch PCI 设备（NVSwitch 芯片在 GPU 基板上、由 HMC 管理），nvswitch-audit 只认主机侧 PCI 设备，故不适用（平台形态，非采集失败）；版本请查 HMC Redfish 的 HGX_FW_NVSwitch_*"
+                  echo "# 说明    : 主机侧无 NVSwitch PCI 设备（芯片在 GPU 基板上、由 HMC 管理，不暴露给主机），nvswitch-audit 不适用；版本见 HMC Redfish 的 HGX_FW_NVSwitch_*"
                   echo "# 以下为探测原始输出："
                   printf '%s\n' "$_nvsa_probe"; } > "${dir}/${_f}"
             done

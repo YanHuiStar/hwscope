@@ -107,7 +107,7 @@ JSON `hgx_board_sn_placeholder=true`。
 - 采集：`sudo bash hwscope.sh --gpu-fw`（或 `MODULE_GPUFW=1`）——**默认关闭**，因为 nvflash 读 ROM 前必须卸载 NVIDIA 驱动，
   模块会停 `nvidia-dcgm / nvidia-fabricmanager / nvidia-persistenced` 并 `rmmod`，期间 GPU 不可用（耗时随平台与驱动版本变化），
   采完自动恢复并校验「GPU 张数 / NVSwitch 节点数 / 三服务状态」。
-- 何时用：**验收时开，交付时一般不开**（到货点亮、业务未上线，或刷固件前后做对比）。
+- 何时用：**可选采集器**，按需开启 —— 验收、交付、刷固件前后对比都可用；唯一代价是执行期间 GPU 不可用。
 - **nvflash 选择**（v1.66.1）：只认**项目里**的那份 —— `NVFLASH_BIN`（推送时设置）与 `tools/bin/nvflash/<版本>/nvflash`
   （多版本按版本号从高到低取）；**项目里没有就跳过**（写 `00_skip_gpufw_no_nvflash.log`），不再扫描 PATH 与 `/tools`、`/opt`。
   远程采集同理：把 nvflash 放进目标机的项目目录（`tools/bin/nvflash/<版本>/`）就能采；没放就跳过并留日志。
