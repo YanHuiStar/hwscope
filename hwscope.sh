@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.67.8 (2026-10)
+# Version : 1.67.9 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.67.8"
+HWSCOPE_VERSION="v1.67.9"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -123,7 +123,7 @@ usage() {
         echo "  --hgx-bmc-ip <IP>               HGX 基板 BMC 地址"
         echo "  --hgx-bmc-user <user>           HGX 基板 BMC 用户名（默认 admin）"
         echo "  --hgx-bmc-pass <pass>           HGX 基板 BMC 密码（明文参数）"
-        echo "  --gpu-fw                        采集 GPU/NVSwitch/PEX 深度固件（nvflash；会停 GPU 服务约 1–2 分钟，验收时用）"
+        echo "  --gpu-fw                        采集 GPU/NVSwitch/PEX 深度固件（nvflash；会停 GPU 服务、期间 GPU 不可用；验收时用）"
         echo "  --lang en|zh                    本次运行的语言（默认 en；等同 '-h zh' 的持久形式）"
         echo "  -q, --quiet                     静默模式（仅输出异常）"
         echo "  -h, --help [en|zh]              显示此帮助（默认英文；'-h zh' 看中文）"
@@ -170,7 +170,7 @@ usage() {
     echo "  --hgx-bmc-ip <IP>               HGX baseboard BMC address"
     echo "  --hgx-bmc-user <user>           HGX baseboard BMC user name (default admin)"
     echo "  --hgx-bmc-pass <pass>           HGX baseboard BMC password (plain argument)"
-    echo "  --gpu-fw                        collect deep GPU/NVSwitch/PEX firmware (nvflash; pauses GPU services ~1-2 min)"
+    echo "  --gpu-fw                        collect deep GPU/NVSwitch/PEX firmware (nvflash; pauses GPU services)"
     echo "  --gpu-baseboard-sn <SN>         GPU baseboard serial (manual entry when the BMC does not expose it)"
     echo "  --lang en|zh                    session-wide language (default en; same as '-h zh' but persistent)"
     echo "  -q, --quiet                     quiet mode (warnings and errors only)"
@@ -823,7 +823,7 @@ if [ "$PARALLEL" -eq 1 ]; then
             IFS='|' read -r num id desc <<< "$info"
             MODULE_SCRIPT="${SCRIPT_DIR}/modules/${num}_${id}.sh"
             echo ""   # v1.66.3：与上一条模块日志之间留空行（实测会粘在「[BMC] 采集完成」后面）
-            echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（会停 GPU 服务并卸载驱动，约 1–2 分钟）"
+            echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（会停 GPU 服务并卸载驱动，期间 GPU 不可用）"
             (
                 start_ts=$(date +%s)
                 reset_warn_count
@@ -957,7 +957,7 @@ else
             MODULE_SCRIPT="${SCRIPT_DIR}/modules/${num}_${id}.sh"
             [ -f "$MODULE_SCRIPT" ] || continue
             echo ""   # v1.66.3：串行分支同补空行
-            echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（会停 GPU 服务并卸载驱动，约 1–2 分钟）"
+            echo -e "${CYAN}[QUEUE]${NC} 执行尾部模块 ${num}/${id}（会停 GPU 服务并卸载驱动，期间 GPU 不可用）"
             start_ts=$(date +%s); mkdir -p "${OUTPUT_BASE}/${id}"
             reset_warn_count
             export OUTPUT_DIR="${OUTPUT_BASE}/${id}"

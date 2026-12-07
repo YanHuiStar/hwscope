@@ -105,7 +105,7 @@ JSON `hgx_board_sn_placeholder=true`。
 - **采集顺序**：`17_gpufw` 是**尾部模块** —— 无论并行（默认）还是 `--serial`，都固定等其它模块全部采完后才执行；
   因为它停 GPU 服务、卸驱动，与 04_gpu / 05_nvswitch / 14_dcgm 并行会让后者采集失败。
 - 采集：`sudo bash hwscope.sh --gpu-fw`（或 `MODULE_GPUFW=1`）——**默认关闭**，因为 nvflash 读 ROM 前必须卸载 NVIDIA 驱动，
-  模块会停 `nvidia-dcgm / nvidia-fabricmanager / nvidia-persistenced` 并 `rmmod`，GPU 约 1–2 分钟不可用，
+  模块会停 `nvidia-dcgm / nvidia-fabricmanager / nvidia-persistenced` 并 `rmmod`，期间 GPU 不可用（耗时随平台与驱动版本变化），
   采完自动恢复并校验「GPU 张数 / NVSwitch 节点数 / 三服务状态」。
 - 何时用：**验收时开，交付时一般不开**（到货点亮、业务未上线，或刷固件前后做对比）。
 - **nvflash 选择**（v1.66.1）：只认**项目里**的那份 —— `NVFLASH_BIN`（推送时设置）与 `tools/bin/nvflash/<版本>/nvflash`
