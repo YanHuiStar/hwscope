@@ -294,8 +294,6 @@ function Invoke-SSHRetry {
     $keyHandled = $false
     for ($i = 1; $i -le $MaxTries; $i++) {
         $out = @()
-        # v1.67.21：客户端进度心跳 —— 远端非 TTY 不画转圈，这里按收到的行数给个进度感
-        $lineCount = 0
         # v1.48.53 修复：v1.48.51 误用 `$raw = & $Action` 先整体捕获——PowerShell 会消费完 native
         # 全部输出才赋值，导致远端采集"全部完成才输出"（用户误判卡死）。必须保持管道流式：
         # native 输出逐行进入 ForEach-Object 即时显示（下同：勿再引入 `$x = & $cmd` 形式的捕获）
@@ -303,13 +301,7 @@ function Invoke-SSHRetry {
             $line = "$_"
             $out += $line
             if ($_ -isnot [System.Management.Automation.ErrorRecord]) {             # stdout：原样显示
-                if ($line -notmatch $KeyNoisePat) {
-                    $_
-                    $lineCount++
-                    if ($lineCount % 20 -eq 0) {
-                        Write-Host ("[进度] 已接收 {0} 条采集输出…" -f $lineCount) -ForegroundColor DarkGray
-                    }
-                }
+                if ($line -notmatch $KeyNoisePat) { $_ }                          # 仅过滤主机密钥告警块
             }
             else {
                 # v1.48.83：stderr 必须输出 Exception.Message（真实文本），不能输出 "$_"

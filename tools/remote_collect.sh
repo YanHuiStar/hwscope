@@ -163,12 +163,10 @@ TS=$(date '+%Y%m%d%H%M%S')
 REMOTE_DIR="/tmp/hwscope_remote_${TS}"
 REMOTE_OUT="${REMOTE_DIR}/remote_output"
 
-# v1.67.21：远端 hwscope.sh 因为没有 TTY 不会画转圈动画，本地按"收到的行数"给进度心跳。
-#   （要真动画只能用 ssh -tt 分配 pty，但那会和「BMC 密码走 stdin」通道冲突，故不默认启用。）
+# v1.67.23：远端输出原样直通，不再插入「[进度] 已接收 N 条…」这类心跳行（影响观感）。
 _run_remote() {
-    ssh "$@" | awk '{ print; if (NR % 20 == 0) { printf "[进度] 已接收 %d 条采集输出…\n", NR; fflush() } }'
-    local _rc=${PIPESTATUS[0]}
-    return "$_rc"
+    ssh "$@"
+    return $?
 }
 [ -z "$LOCAL_OUT" ] && LOCAL_OUT="${SCRIPT_DIR}/output"
 
