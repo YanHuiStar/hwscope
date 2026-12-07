@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.67.15 (2026-10)
+# Version : 1.67.16 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.67.15"
+HWSCOPE_VERSION="v1.67.16"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -711,6 +711,10 @@ TIMEOUT_PREFIX="timeout ${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}}"
 #   并行执行，后者会在驱动被卸载的窗口里采集失败（nvidia-smi 报错）。
 TAIL_MODULES="gpufw"
 GPUFW_TIMEOUT=$(( ${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}} * 3 ))
+# v1.67.16：12/bmc 也放宽 —— Redfish 详细采集（redfish_extra 预算 480s）+ 慢 BMC 的
+#   sensor/sdr（各最多 240s）叠加会超过 600s 默认值，被 timeout 杀掉就等于白采。
+BMC_TIMEOUT=$(( ${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}} * 2 ))
+[ "${BMC_TIMEOUT}" -lt 900 ] && BMC_TIMEOUT=900
 [ "${GPUFW_TIMEOUT}" -lt 900 ] && GPUFW_TIMEOUT=900
 check_cmd timeout || TIMEOUT_PREFIX=""
 
@@ -762,7 +766,7 @@ if [ "$PARALLEL" -eq 1 ]; then
                 # 原实现同进程调用（WARN 计数正确）；此处模块脚本独立执行（自 source common.sh），
                 # 计数经 module_end 写入 ${id}/.warn_count 文件，主脚本读文件。
                 # v1.65.3：gpufw 逐设备读 ROM（每颗 10–30s），600s 不够 → 用 GPUFW_TIMEOUT
-                if [ "$id" = "gpufw" ]; then _tp="timeout ${GPUFW_TIMEOUT}"; else _tp="$TIMEOUT_PREFIX"; fi
+                if [ "$id" = "gpufw" ]; then _tp="timeout ${GPUFW_TIMEOUT}"; elif [ "$id" = "bmc" ]; then _tp="timeout ${BMC_TIMEOUT:-900}"; else _tp="$TIMEOUT_PREFIX"; fi
                 $_tp bash "${MODULE_SCRIPT}" "$OUTPUT_BASE" 2>&1
                 mod_rc=$?
                 echo "$(( $(date +%s) - start_ts ))" > "${OUTPUT_BASE}/.${id}_time"
@@ -947,7 +951,7 @@ else
             reset_warn_count
             export OUTPUT_DIR="${OUTPUT_BASE}/${id}"
             export MODULE_ID="$id"        # v1.54.45：供 module_skip 落 SKIP 标记
-            if [ "$id" = "gpufw" ]; then _tp="timeout ${GPUFW_TIMEOUT}"; else _tp="$TIMEOUT_PREFIX"; fi
+            if [ "$id" = "gpufw" ]; then _tp="timeout ${GPUFW_TIMEOUT}"; elif [ "$id" = "bmc" ]; then _tp="timeout ${BMC_TIMEOUT:-900}"; else _tp="$TIMEOUT_PREFIX"; fi
             $_tp bash "${MODULE_SCRIPT}" "$OUTPUT_BASE" 2>&1
             mod_rc=$?
             warn_count=$(cat "${OUTPUT_BASE}/${id}/.warn_count" 2>/dev/null || echo 0)

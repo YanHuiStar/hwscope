@@ -20,7 +20,7 @@
 #EN:
 #EN: Bounded: only top-level chassis are drilled into, members per collection capped
 #EN: (RFX_MAX_MEMBERS, default 32) and the whole run has a time budget
-#EN: (RFX_BUDGET, default 150s; the module runs it alongside 5 other Redfish calls) so a 36-member chassis tree cannot stall collection.
+#EN: (RFX_BUDGET, default 480s — detail first; slow BMCs just take longer)
 #EN:
 #EN: Usage: bash tools/redfish_extra_list.sh <BMC_IP> <NETRC_FILE>
 # =============================================================================
@@ -36,7 +36,7 @@
 #   典型价值：卡在但 OS 看不到（PCIeDevices 有、lspci 无）、网卡/硬盘 BMC 侧换过而 OS 侧缓存旧值、
 #   BMC 看到未接线的口。Sensors/Thermal/Power 这类不下钻（带内有更好来源）。
 #
-#   限流：只对"顶部 chassis"下钻设备类集合；单集合成员数封顶；整轮有时间预算（RFX_BUDGET=150s；模块内与另外 5 条 Redfish 并行，实测 90s 会把设备类集合截断）。
+#   整轮有时间预算（RFX_BUDGET=480s）—— **详细优先**：慢 BMC 就多跑一会儿，不自动砍项
 #
 #   输出按行结构化（报告端按 [段] 前缀 grep）：
 #     [Systems] Self | sn=.. | pn=.. | model=..
@@ -58,7 +58,7 @@ if [ -z "$BMC_IP" ] || [ -z "$NETRC" ]; then
 fi
 command -v curl >/dev/null 2>&1 || exit 0
 
-BUDGET="${RFX_BUDGET:-150}"
+BUDGET="${RFX_BUDGET:-480}"
 MAX_MEMBERS="${RFX_MAX_MEMBERS:-32}"
 # 单集合封顶可按类别覆盖：重的（PCIeDevices/NetworkAdapters/Memory）调小，
 # 否则会把预算吃光、后面的小项被跳过（实测 27+10+32 个成员 ≈ 90s 预算全部耗尽）。
@@ -110,16 +110,10 @@ walk() {
 # ─── /Systems 成员 ───────────────────────────────────────────────────────
 _sys_all=$(_g "https://${BMC_IP}/redfish/v1/Systems")
 SYS_IDS=""
-SLOW_BMC=0
 for id in $(_ids_of "$_sys_all"); do
     _budget_left || break
-    _ts=$(date +%s%N)
     j=$(_g "https://${BMC_IP}/redfish/v1/Systems/${id}")
-    _te=$(date +%s%N)
-    # v1.67.15：单个成员请求 >2s 判为慢 BMC（实测 DGX A100 的 Redfish 每条 3~8s）
-    #   → 自动关掉主机侧下钻（Processors/Memory/EthernetInterfaces），避免吃满预算把
     #   PCIeDevices/NetworkAdapters 截断；可用 RFX_HOST_DETAIL=1 强制打开。
-    [ -n "${_ts:-}" ] && [ -n "${_te:-}" ] && [ $(( (_te - _ts) / 1000000 )) -gt 2000 ] && SLOW_BMC=1
     [ -n "$j" ] || continue
     SYS_IDS="${SYS_IDS} ${id}"
     printf '[Systems] %s | sn=%s | pn=%s | model=%s\n' \
@@ -202,16 +196,12 @@ walk Fabrics "/redfish/v1/Fabrics" "" FabricType Model
 #   实测（DGX A100，BMC 很慢）：Memory 是逐条 DIMM（DevType2_DIMM0..N，每条 3~8s），
 #   单它就把 150s 预算吃满、后面的 PCIeDevices/NetworkAdapters 全被截断；
 #   而这些数据带内 dmidecode 已有，对账价值低 → 慢 BMC 上建议 RFX_HOST_DETAIL=0。
-_host_detail="${RFX_HOST_DETAIL:-}"
-[ -z "$_host_detail" ] && { [ "${SLOW_BMC:-0}" -eq 1 ] && _host_detail=0 || _host_detail=1; }
-[ "${SLOW_BMC:-0}" -eq 1 ] && printf '[Info] 慢 BMC（成员请求 >2s）：主机侧下钻已自动跳过（RFX_HOST_DETAIL=1 可强制）
-'
+# v1.67.16：**默认全部采**（用户口径：详细优先）。只想快点时用 RFX_HOST_DETAIL=0 砍掉
+#   主机侧 Processors/Memory/EthernetInterfaces（Storage 始终采）。
+_host_detail="${RFX_HOST_DETAIL:-1}"
 
 for id in $SYS_IDS; do
     _budget_left || break
-    # GPU 基板（HGX_Baseboard_*）下的 Processors/Memory 是"每颗 GPU + 每个 DRAM 模块"，
-    #   实测 11 + 40 条、多耗 ~40s，信息在带内 nvidia-smi 与报告 GPU 段已有 → 不下钻。
-    case "$id" in HGX_Baseboard*|*Baseboard*) continue ;; esac
     [ "$_host_detail" = "0" ] && { walk Storage "/redfish/v1/Systems/${id}/Storage" "${id}/"          Model SerialNumber FirmwareVersion Drives; continue; }
     walk Processors         "/redfish/v1/Systems/${id}/Processors"         "${id}/" \
          Model Manufacturer SerialNumber TotalCores TotalThreads MaxSpeedMHz
