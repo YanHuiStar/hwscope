@@ -186,7 +186,8 @@ run_gpufw() {
             echo "===== 恢复 ====="
             for s in ${GPUFW_SVC_LIST:-}; do printf '%-24s %s\n' "$s" "$(systemctl is-active "$s" 2>&1)"; done
             printf 'GPU 数量   : %s（卸载前 %s）\n' "$gpu_after" "${GPUFW_GPU_BEFORE:-?}"
-            printf 'NVSwitch节点: %s（卸载前 %s）\n' "$ns_after" "${GPUFW_NS_BEFORE:-?}"
+            printf 'NVSwitch节点: %s（卸载前 %s）—— 口径为 /dev/nvidia-nvswitch* 计数；B200/B300 等集成式平台正常只有 ctl 控制节点（=1），\n' "$ns_after" "${GPUFW_NS_BEFORE:-?}"
+            printf '             判断 NVSwitch 是否存在请看 fabricmanager 状态 + HMC Redfish 的 HGX_FW_NVSwitch_*，不要只看本计数\n' 
             if [ "$gpu_after" != "${GPUFW_GPU_BEFORE:-0}" ] || [ "$ns_after" != "${GPUFW_NS_BEFORE:-0}" ]; then
                 echo "⚠️ 恢复校验不通过！请立刻人工核对："
                 echo "   modprobe nvidia && systemctl restart nvidia-persistenced nvidia-fabricmanager nvidia-dcgm"
@@ -203,7 +204,7 @@ run_gpufw() {
         echo "开始时间   : ${t_start}"
         echo "nvflash    : ${nvf}"
         echo "停止服务   : ${GPUFW_SVC_LIST}"
-        echo "前置基线   : GPU ${GPUFW_GPU_BEFORE} 张 / NVSwitch 节点 ${GPUFW_NS_BEFORE} 个"
+        echo "前置基线   : GPU ${GPUFW_GPU_BEFORE} 张 / NVSwitch 节点 ${GPUFW_NS_BEFORE} 个（口径：/dev/nvidia-nvswitch* 计数；B200/B300 等集成式平台正常只有 1 个 ctl 控制节点，不代表缺卡，判据见末行）"
     } > "${dir}/nvflash_audit.log"
 
     local s m _try

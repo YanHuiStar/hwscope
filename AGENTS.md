@@ -131,6 +131,25 @@ HwScope (Hardware Scope) — 服务器硬件一键巡检采集系统。逐件、
 - **`--acceptance` 只生成验收清单，不含报告四件套（v1.48.91 立规）**：`report.sh <dir>` 与 `report.sh <dir> --acceptance` 是**两个独立分支**（`case "$FORMAT"` 里 `--acceptance) gen_acceptance ;;`），**批量重生成必须调用两次**，否则只刷新 `hwscope_acceptance.{md,html}`，而 `hwscope_report.{json,md,txt,html}` 仍是采集时那一份——表现是「验收判定变了、报告内容没变」，极易误判为"改动没生效"。**判断方法**：看报告头部 `**报告生成器:** vX.Y.Z` 是否等于当前版本，以及文件 mtime 是否更新。参考实现见 `tools/agent/regen_reports.sh`（两次调用）。
 - **IPMI 超时统一为可配置的三级 `IPMI_TIMEOUT*`（v1.48.91 立规，v1.49.8/.9 分为三级；**代码现值：中 90s、FAST 30s、SLOW 240s**，本节早期写的"默认 30s"已过时）**：此前各模块硬编码 `timeout 10`（10_psu/11_fan/12_bmc/16_power），对 BMC 响应慢的平台不够——实测技嘉 B200 五台机上各有 **10~13 个 IPMI 命令在 10s 内全部超时**（`ipmi_sensors`/`sdr`/`fan_*`/`psu_*`/`sensors_temp` 全线 `exit=124`），导致风扇/温度/PSU 冗余三项落成「采集失败」，其中一台因此 N/A 达 4 项、跨过「≥4 项 = 数据不足」阈值而无法验收。**规则**：统一由 `lib/common.sh` 提供：`IPMI_TIMEOUT`（默认 90，sel/fru 类）、`IPMI_TIMEOUT_FAST`（默认 30，chassis/lan/mc info 类）、`IPMI_TIMEOUT_SLOW`（默认 240，`sensor list`/`sdr list` 逐条读 SDR 的慢命令）；模块内写 `timeout ${IPMI_TIMEOUT:-90}` 之类保留兜底（独立跑模块时不 source common.sh 也安全）；新增 IPMI 命令一律引用该变量，禁止再写死数值。**配套（v1.49.20）**：单模块超时 `MODULE_TIMEOUT` 默认由 300 提到 600——`sensor list`+`sdr list` 两份共享快照在慢 BMC 上本身就要 240+240s，300s 必然把模块杀在中途。**调大默认值的代价可控**：`timeout` 只对**卡住的命令**生效，正常命令 1s 内返回就不会等满 30s，所以对健康 BMC 的采集耗时几乎无影响，只让慢 BMC 有机会把数据取回来。
 - **NVMe 错误必须按 `status_field` 分类，不能只数「非零错误」（v1.48.96 立规，验收误报事故）**：`nvme error-log` 里两类错误性质完全不同，混在一起数会误报。**实测**：B300（B300-sample-a）`nvme0n1`/`nvme1n1` 各有 1~2 条 `0x6002 Invalid Field in Command`，被渲染成「⚠️ 2 块盘有非零错误」，像盘要坏；但细看字段 `opcode=0`、`lba=0xffffffffffffffff`、`parm_err_loc=0x28`——**没有任何读写失败**，是主机侧发了固件不支持的管理命令（典型成因：nvme-cli/libnvme 比盘固件新）。**分类规则**（`status_field` 低 12 位，`0x6x` 前两位是固定前缀，后 3 位为 status code）：① **通用类 `0x0xx`**（Invalid Field/Opcode/Namespace）→ **主机侧命令不兼容 → 仅提示，不计 WARN**；② **介质/掉电类 `0x28x`**（Unsafe Shutdown / Write Fault / Unrecovered Read / Data Protection）→ **盘自身或供电问题 → 报 ⚠️ WARN**，且文案要区分：「非正常掉电（建议排查供电/拔盘历史）」vs「介质错误（建议复查该盘）」；③ **无法归类 → 保守按介质类**（宁可报，不可漏）。**验证要求**：改分类逻辑后必须**构造 4 类用例**（纯命令 / 掉电 / 介质 / 混合）确认「真故障仍会报、假故障不报」——分类过头即漏报，是更严重的错。
+- **判 NVSwitch 是否存在，别用 `lspci` 默认域、也别用 `/dev/nvidia-nvswitch*` 计数（v1.67.11 立规，误判事故）**：
+  实测一台 HGX B200（技嘉）被两轮分析先后判成「两颗 NVSwitch 掉出 PCIe / 按硬件报修」，
+  证据全都不成立：① `lspci -nn | grep -i nvswitch` 空 —— **该平台 NVSwitch 焊在 GPU 基板上、
+  不经主机 PCIe，本来就不该出现**（同机 12-05 完整套 21 项全 PASS 时 FLD 的 `inventory.log` 里
+  `NVSWITCHNum` 也是 0，`lspci` 的 domain 列表只有 `0000`，FLD 报的 `009b:` 那个 domain 本就不存在 ——
+  FLD 的 `nvpex2.log` 打不开 `/sys/bus/pci/devices/009b:.../config` 是它按 PCI 设备去开一个不在该层的节点）；
+  ② `/dev/nvidia-nvswitch*` 只有 1 个是**正常形态**（ctl 控制节点），不是"少建了节点"。
+  **正确判据**：`nvidia-fabricmanager` 是否 active + HMC Redfish 是否有 `HGX_FW_NVSwitch_*` +
+  `nvidia-smi nvlink -s` 是否全 OK（+ FLD `fieldiag.jso` 里是否有 `NvSwitch N ... [QM3]`）。
+  采集端已在 `17_gpufw.sh` 的审计日志里把该计数标了口径说明；报告端 NVSwitch 段写明"主机侧看不到、
+  但确实存在，固件见 HMC/Redfish"。
+- **跑 FLD/one-diag 期间不要并发跑采集，否则双方互相踩（v1.67.11 立规，实测）**：FLD 会加载自己的
+  诊断驱动 `mods.ko`（dmesg `*** WARNING: DIAGNOSTIC DRIVER LOADED ***`）并接管 GPU，此时
+  `lspci` 有 8 张、`nvidia-smi` 空；而 HwScope 的 `mst start`/`mst status`/`mlxconfig`/`mlxlink`
+  会占住 `/dev/mst`，使 FLD 的 `mst restart --with_lpcdev` 报 `mst_pciconf module is in use` →
+  `Unable to start MST`（实测一次 02:23:02 起采、02:23:22 就撞上）。**规则**：采集前先探诊断态
+  （`/proc/modules` 有 `mods`，或存在 `fieldiag|one-diag|nvdebug` 进程）→ 让路：跳过 MST 相关采集、
+  报告标注「诊断态」、GPU 数量不判 FAIL；FLD 跑前要有干净重启（残留 `mods`/`/dev/mst`/udev 会让下一轮失败）。
+
 - **报告只给「读数 + 口径」，不倒采集中间量（v1.48.97 立规，客户展示事故）**：采集端为算出某个值而取的**中间读数是给机器看的，不是给客户看的**——**实测**：RAPL 段原样输出 `package-0: 172.1 W (E1=219240499839 uJ, E2=219760644869 uJ, 间隔 3.0 s)`，`E1/E2/间隔` 是两次能量计采样，客户不需要（原始值留在 `rapl_power.log` 可追溯即可）。**规则**：报告里只保留**结论值**（功率/温度/速率），中间量、原始计数器、采样间隔一律不进报告。
 - **口径不同的数值不得并排展示（v1.48.97 立规）**：**实测**：DCMI 段把 `Instantaneous`（瞬时）与 `Min/Max/Average`（**BMC 内部采样窗口**内统计）并排成 `当前 X · 最小 Y · 最大 Z · 平均 W`，出现 `当前 4410W · 平均 58W`（窗口 14810s ≈ 4h，平均值被大量空闲拉低）这种**自相矛盾**的展示，客户会当成数据坏了或电源超载。**规则**：并排前先确认**同一口径/同一时间基准**；口径不同就分段（`瞬时 X ｜ 窗口内 …`）**并把分母条件写明**（如"BMC 内部 5s 采样窗口"）。
 - **采集命令里的管道 grep 必须加 `--line-buffered`（v1.48.98 立规，实测丢数据事故）**：`timeout N cmd | grep pat` 形式下，**grep 在管道里是块缓冲（默认 4KB）**——命令被 `timeout` kill 时缓冲区尚未 flush，**整份输出全丢**（连已匹配到的行也丢）。**实测**：B300（B300-sample-a，22.224）`ipmitool sensor list` 超时 30s，`bmc/ipmi_sensors.log`（直接重定向到文件，行缓冲）**保留 100 行含 15 行风扇**，而 `fan/ipmi_fan_sensors.log`（`… | grep -iE FAN\|RPM`）**0 行**——报告因此写「风扇 数量 N/A（未取到数据）」，**同一份数据就在隔壁文件里**。**规则**：所有 `ipmitool/… | grep` 的采集命令一律 `grep --line-buffered`（全项目已统一，目标机为 Ubuntu 的 GNU grep）；仅"输出到文件"而无管道时不需要。
