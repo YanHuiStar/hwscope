@@ -332,7 +332,12 @@ if [ -f "${cpufreq_policy}" ]; then
                 CPU_FREQ_POLICY="⚠️ **被限制**：当前上限 ${_smax_mhz} MHz < 硬件上限 ${_cmax_mhz} MHz（驱动 ${_cfdrv:-?}，governor ${_cfgov:-?}${_cfboost_txt:+，${_cfboost_txt}}）——压测性能偏低时先查 cpupower / BIOS 节能设置"
             fi
         else
-            CPU_FREQ_POLICY="${_cfboost_txt:-boost 未知} ｜ 驱动 ${_cfdrv:-?} · governor ${_cfgov:-?} ｜ 上限 ${_smax_mhz} MHz = 硬件上限 ${_cmax_mhz} MHz（未被限制）"
+            # v1.67.32：boost 未知时不再占位（旧文案写「boost 未知」= 空信息）；表述收敛为「governor · 驱动 ｜ 上限」
+            _cf_parts=""
+            [ -n "${_cfgov:-}" ] && _cf_parts="governor ${_cfgov}"
+            [ -n "${_cfdrv:-}" ] && _cf_parts="${_cf_parts:+${_cf_parts} · }${_cfdrv}"
+            [ -n "${_cfboost_txt:-}" ] && _cf_parts="${_cf_parts:+${_cf_parts} · }${_cfboost_txt}"
+            CPU_FREQ_POLICY="${_cf_parts}${_cf_parts:+ ｜ }上限 ${_smax_mhz} MHz（= 硬件上限 ${_cmax_mhz} MHz，未被限制）"
         fi
     elif [ -n "$_cfboost_txt" ]; then
         CPU_FREQ_POLICY="boost 状态：${_cfboost_txt}（本机 cpufreq 未暴露上限值）"

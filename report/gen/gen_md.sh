@@ -363,7 +363,7 @@ gen_md() {
 | OS | ${OS_NAME:-N/A} |
 | 内核 | ${KERNEL:-N/A} |
 | 驱动 | $(if [ -f "${OUT}/os/fld_active.log" ] && [ -z "${GPU_DRIVER:-}" ]; then echo "N/A（NVIDIA 诊断态：FLD/one-diag 的诊断驱动 mods.ko 接管 GPU，nvidia 驱动未加载）"; elif [ -n "${GPU_DRIVER:-}" ]; then echo "${GPU_DRIVER}"; elif [ "${GPU_MODULE_STATE:-present}" = "unknown" ] 2>/dev/null && [ "${GPU_COUNT:-0}" -eq 0 ] 2>/dev/null; then echo "N/A（未识别到 GPU 模组，驱动信息不可用；${GPU_MODULE_REASON}）"; elif [ "${HEAD_NODE:-0}" -eq 1 ] 2>/dev/null; then echo "N/A（未识别到 GPU 模组，驱动信息不可用；采集时系统已运行 ${COLLECT_UPTIME_DISP:-较长时间}，PCI 未枚举到加速卡）"; elif [ "${GPU_COUNT:-0}" -eq 0 ] 2>/dev/null; then echo "N/A（未检测到 GPU，驱动信息不适用）"; else echo "N/A（未取到驱动版本，见 GPU 段）"; fi) |$(if [ -n "${GPU_CUDA:-}" ] || [ "${GPU_PLATFORM:-}" = "nvidia" ] 2>/dev/null; then echo "
-| 生态 | CUDA ${GPU_CUDA:-N/A}（驱动自带运行时版本，非 Toolkit） |"; fi)
+| 生态 | CUDA ${GPU_CUDA:-N/A} |"; fi)
 | 采集耗时 | ${TIMING_TOTAL:-N/A} |
 
 ## 主板
@@ -379,7 +379,7 @@ gen_md() {
 | 机箱类型 | ${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-N/A}} |
 | 机箱 SN | ${CHASSIS_SN:-N/A} |
 | 机箱 P/N | ${BMC_CHASSIS_PN:-N/A} |
-| 系统 UUID（SMBIOS Type 1） | ${SYSTEM_UUID:-N/A} |
+| 系统 UUID | ${SYSTEM_UUID:-N/A} |
 | BIOS | ${BIOS_VERSION:-N/A} |
 | BMC IP | ${BMC_IP:-N/A} |
 | BMC MAC | ${BMC_MAC:-N/A} |
@@ -447,11 +447,16 @@ fi)
 ## CPU
 | 项 | 值 |
 |----|----|
-| 型号 | ${CPU_MODEL:-N/A} |
-| 插槽数 | ${CPU_SOCKETS:-N/A} |
-| 核心数 | ${CPU_CORES:-N/A}/颗 × ${CPU_SOCKETS:-N/A} 路 = ${CPU_TOTAL_CORES:-N/A} 总核 |
-| Stepping | ${CPU_STEPPING:-N/A} |
-| 频率 | ${CPU_MAX_SPEED:-N/A} MHz（当前 ${CPU_CUR_SPEED:-N/A} MHz） |
+$( _cpu_mc0=$(grep -m1 -iE '^microcode' "${OUT}/cpu/proc_cpuinfo_full.log" 2>/dev/null | awk -F': *' '{print $2}' | tr -d ' \r')
+   _thr0=$(printf '%s\n' "${CPU_DETAILS:-}" | head -1 | awk -F'|' '{print $4}')
+   _cpu_mc_s=""; [ -n "${_cpu_mc0:-}" ] && _cpu_mc_s="${_cpu_mc0}"
+   _thr_total=""; if [ -n "${_thr0:-}" ] && [ -n "${CPU_SOCKETS:-}" ]; then _thr_total=$(( _thr0 * CPU_SOCKETS )); fi
+   printf '| CPU 型号 | %s |\n' "${CPU_MODEL:-N/A}"
+   printf '| 插槽数 | %s |\n' "${CPU_SOCKETS:-N/A}"
+   printf '| 核心 / 线程 | %s 核 × %s 路 = %s 核 ｜ %s 线程/颗 = %s 线程 |\n' "${CPU_CORES:-N/A}" "${CPU_SOCKETS:-N/A}" "${CPU_TOTAL_CORES:-N/A}" "${_thr0:-N/A}" "${_thr_total:-N/A}"
+   printf '| Stepping / 微码 | %s ｜ %s |\n' "${CPU_STEPPING:-N/A}" "${_cpu_mc_s:-—}"
+   printf '| 最大频率 | %s MHz（当前 %s MHz 为采集瞬间值） |\n' "${CPU_MAX_SPEED:-N/A}" "${CPU_CUR_SPEED:-N/A}"
+)
 $(if [ -n "${CPU_FREQ_POLICY:-}" ]; then echo "| 频率策略 | ${CPU_FREQ_POLICY} |"; fi)
 $(if [ -n "$CPU_DETAILS" ]; then
     cseq=0
@@ -462,18 +467,18 @@ $(if [ -n "$CPU_DETAILS" ]; then
         [ -n "$csn" ] && c_has_sn=1
     done < <(printf '%s\n' "$CPU_DETAILS")
     echo "### 处理器明细（CPU）"
-    if [ "$c_has_sn" -eq 1 ]; then
-    # v1.67.30：加「微码」列——AMD EPYC 等平台 BIOS 不提供 Type 4 序列号，
-    #   微码版本是这类平台唯一有运维意义的 CPU 级字段（微码未更新是常见隐患）
     _cpu_mc=$(grep -m1 -iE '^microcode' "${OUT}/cpu/proc_cpuinfo_full.log" 2>/dev/null | awk -F': *' '{print $2}' | tr -d ' \r')
     _mc_hdr=""; [ -n "${_cpu_mc:-}" ] && _mc_hdr=" | 微码"
     _mc_sep=""; [ -n "${_cpu_mc:-}" ] && _mc_sep="|-------"
-    _mc_cell=""; [ -n "${_cpu_mc:-}" ] && _mc_cell=" ${_cpu_mc} |"
+    _mc_cell=""; [ -n "${_cpu_mc:-}" ] && _mc_cell=" | ${_cpu_mc}"      # 独立单元格（原写法把微码并进了 Stepping）
+    if [ "$c_has_sn" -eq 1 ]; then
+    # v1.67.30：加「微码」列——AMD EPYC 等平台 BIOS 不提供 Type 4 序列号，
+    #   微码版本是这类平台唯一有运维意义的 CPU 级字段（微码未更新是常见隐患）
         echo "| # | Socket | 型号 | 核心 | 线程 | 最大频率 | 当前频率 | Stepping${_mc_hdr} | 标识（DMI） |"
         echo "|---|--------|------|------|------|---------|---------|--------${_mc_sep}|------------|"
         echo "$CPU_DETAILS" | while IFS='|' read -r cs cm cc ct cmx ccur cstep csn; do
             cseq=$((cseq + 1))
-            echo "| ${cseq} | ${cs} | ${cm} | ${cc} | ${ct} | ${cmx} | ${ccur} | ${cstep}${_mc_cell}${csn:-} |"
+            echo "| ${cseq} | ${cs} | ${cm} | ${cc} | ${ct} | ${cmx} | ${ccur} | ${cstep}${_mc_cell} | ${csn:-} |"
         done
         echo ""
         echo "> **标识（DMI）**：SMBIOS Type 4 Serial Number（BIOS 提供），随 CPU 走、不随机器走，可用于配件流转核对；部分平台不提供（该列自动隐藏）。定义见文末「术语说明」。"
@@ -544,7 +549,7 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
     if [ "${GPU_PCI_PRESENT:-0}" -gt "${GPU_COUNT:-0}" ] 2>/dev/null; then
         echo "| ⚠️ 未接管 | BDF ${GPU_MISSING_BDFS:-未知}（PCI 有设备、驱动未接管${GPU_MISSING_CAUSE:+；dmesg: ${GPU_MISSING_CAUSE}}）——处置：重插该卡/查供电与固件，必要时 RMA |"
     fi
-    echo "| 型号 | ${GPU_NAMES:-N/A} |"
+    echo "| GPU 型号 | ${GPU_NAMES:-N/A} |"
     echo "| GPU 数量 | 驱动可用 ${GPU_COUNT:-0}$([ "${GPU_PCI_N:-0}" -gt 0 ] 2>/dev/null && echo " / PCI 枚举 ${GPU_PCI_N}")$([ -n "${GPU_MISSING_BDFS:-}" ] && echo " ⚠️") |"
     # v1.59.0：检测值与额定值分别标注单位，并说明 GiB/GB 是同一容量的两种口径——
     #   原来「2149 GiB/2304GB」并排只标「检测/额定」，读者会以为检测比额定少了 155。
@@ -555,9 +560,6 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
     #   差额来自 ECC 与驱动保留显存。改为直接说明口径，不再给换算系数。
     # v1.67.30：原为嵌套 case（内层 `esac ;;`）——在 bash 命令替换里解析失败，改单层判断
     echo "| 显存总量 | 检测 ${GPU_MEM:-N/A} ｜ 额定 ${GPU_MEM_SPEC_TOTAL:-${GPU_MEM:-N/A}}${GPU_MEM_SPEC:+（${GPU_MEM_SPEC}）} |"
-    case "${GPU_MEM:-}${GPU_MEM_SPEC_TOTAL:-}" in
-        *GiB*GB*) echo "> **显存口径**：检测=驱动可用显存（GiB）；额定=厂商标称×可用卡数（GB 标法）；差额来自 ECC 与驱动保留显存" ;;
-    esac
     if [ -n "${GPU_AMD_SUSPECT:-}" ]; then
         echo "| 显存异常 | ⚠️ ${GPU_AMD_SUSPECT%, }（疑似显存魔改或伪装，需核实） |"
     fi
@@ -626,6 +628,10 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
 fi)
 $(if [ -n "$gpu_details_md" ]; then
     echo ""
+    case "${GPU_MEM:-}${GPU_MEM_SPEC_TOTAL:-}" in
+        *GiB*GB*) echo "> **显存口径**：检测=驱动可用显存（GiB）；额定=厂商标称×可用卡数（GB 标法）；差额来自 ECC 与驱动保留显存" ;;
+    esac
+
     echo "### 图形处理器明细（GPU）"
     # v1.44.0 SXM 适配：SXM 平台模组无 CPU 直连 PCIe 链路，nvidia-smi 链路协商值实为 NVLink 通道
     # v1.52.16：取消 SXM 平台把该列改名为 `NVLink(协商)` 的特殊处理。
