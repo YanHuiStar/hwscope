@@ -42,6 +42,12 @@
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "${SCRIPT_DIR}/lib/common.sh" 2>/dev/null || true
+
+# v1.67.38：`--sn-only` = 只做只读的 SN 分组，不做断口联动（交付机/带业务时用这个）
+SN_ONLY=0
+for _a in "$@"; do
+    case "$_a" in --sn-only) SN_ONLY=1 ;; esac
+done
 parse_help "$@"
 
 if ! check_cmd mlxlink; then
@@ -72,33 +78,41 @@ for dev in $DEVS; do
 done
 
 # ─── 3. 线缆配对（serial 分组） ───
+#   v1.67.38 三处修正（与报告端 v1.67.37 判据一致）：
+#   ① 端口不再只读 P1：双口卡读 P1/P2，标识写成 dev/Pn；
+#   ② **同一 serial 恰好 2 个口才是一根线**；≥3 个口共享 → 判为批次号（AOC/光模块常见），
+#      不产出配对，单独列出——旧实现"首次出现即记住、后面都配它"会输出一堆假配对；
+#   ③ 只有一份的 serial 视为单端（另一端未连或不在本机），单独列出。
 echo ""
 echo -e "${BLUE}── 线缆配对 (EEPROM serial 相同 = 同一根线) ──${NC}"
-declare -A CABLE_SERIALS
+declare -A CABLE_SER_PORTS
 UNREADABLE=()
-PAIRED_DEVS=""
 for dev in $DEVS; do
-    serial=$(sudo mlxlink -d "$dev" -p 1 2>/dev/null | grep -iE "Serial Number" | head -1 | awk -F': ' '{print $2}' | tr -d ' ')
-    if [ -z "$serial" ] || [ "$serial" = "N/A" ]; then
-        UNREADABLE+=("$dev")
-        continue
-    fi
-    if [ -n "${CABLE_SERIALS[$serial]}" ]; then
-        echo -e "  ${GREEN}${CABLE_SERIALS[$serial]} ↔ ${dev}${NC}   (serial: ${serial})"
-        # 两端都标记为已配对（第二个设备在配对时加入）
-        PAIRED_DEVS="${PAIRED_DEVS} ${CABLE_SERIALS[$serial]} ${dev}"
-    else
-        CABLE_SERIALS[$serial]="$dev"
-    fi
+    _got=0
+    for _p in 1 2; do
+        # v1.67.38：必须带 -m（模块 EEPROM 视图）——不带 -m 的普通状态输出**没有 Serial 行**，
+        #   旧实现因此在实测机上把 20/20 个口都判成"读不出 serial"，配对结果恒空。
+        serial=$(sudo mlxlink -d "$dev" -p "$_p" -m 2>/dev/null | grep -iE "Vendor Serial Number|Serial Number" | head -1 | awk -F': *' '{print $2}' | tr -d ' ')
+        [ -z "$serial" ] || [ "$serial" = "N/A" ] || [ "$serial" = "-" ] && continue
+        _tag="$dev"
+        [ "$_p" -gt 1 ] && _tag="$dev/P$_p"
+        CABLE_SER_PORTS[$serial]="${CABLE_SER_PORTS[$serial]:-}${CABLE_SER_PORTS[$serial]:+ }${_tag}"
+        _got=1
+    done
+    [ "$_got" -eq 0 ] && UNREADABLE+=("$dev")
 done
 
-# 未配对的单端：serial 可读但只出现一次（另一头未连/未上电），且未读不出 serial
-for serial in "${!CABLE_SERIALS[@]}"; do
-    first="${CABLE_SERIALS[$serial]}"
-    if ! echo "$PAIRED_DEVS" | grep -qw "$first"; then
-        UNREADABLE+=("$first(单端)")
-    fi
+PAIRS_FOUND=0; SINGLE_ENDS=()
+for serial in "${!CABLE_SER_PORTS[@]}"; do
+    read -r -a _pl <<< "${CABLE_SER_PORTS[$serial]}"
+    case "${#_pl[@]}" in
+        2) echo -e "  ${GREEN}${_pl[0]} ↔ ${_pl[1]}${NC}   (serial: ${serial})"; PAIRS_FOUND=$((PAIRS_FOUND+1)) ;;
+        1) SINGLE_ENDS+=("${_pl[0]}(单端, serial ${serial})") ;;
+        *) echo -e "  ${YELLOW}批次号 ${serial} 覆盖 ${#_pl[@]} 个口（${_pl[*]}）——同一 SN 非唯一，无法据此配对${NC}" ;;
+    esac
 done
+[ "$PAIRS_FOUND" -eq 0 ] && echo -e "  ${YELLOW}未发现可确认的配对（见上：批次号/单端/不可读三类）${NC}"
+for _s in "${SINGLE_ENDS[@]}"; do UNREADABLE+=("$_s"); done
 
 if [ ${#UNREADABLE[@]} -gt 0 ]; then
     echo ""
@@ -111,7 +125,10 @@ fi
 # 原理: 把一端 link down（mlxlink -a DN），若另一端"联动 down"（Recommendation 变化）→ 物理相连
 # 仅对 serial 不可读且未配对的设备执行（避免打断已确认的配对）；全程自动恢复
 # 注意：这是对真实物理端口的写操作（逐口 down，生产 IB 网短暂断流），必须显式确认（v1.33.3）
-if [ ${#UNREADABLE[@]} -gt 0 ]; then
+if [ "${SN_ONLY:-0}" -eq 1 ]; then
+    echo ""
+    echo -e "${BLUE}── 断口联动验证：已按 --sn-only 跳过（只读模式） ──${NC}"
+elif [ ${#UNREADABLE[@]} -gt 0 ]; then
     echo ""
     echo -e "${BLUE}── 断口联动验证 (DAC 无 serial 场景) ──${NC}"
     echo -e "${YELLOW}  将逐口 down 再恢复（每个口约 3-5 秒），生产 IB 网会短暂断流${NC}"

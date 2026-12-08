@@ -82,7 +82,7 @@ bash test/report.sh logs/test/<SN>/       # 由压测日志生成报告
 | `nvlink_verify.sh` | NVLink 完整性校验 | 解析 `nvidia-smi topo -m` 找降级链路 + `nvlink --status` 查 CRC / down（与报告共用 `lib/nvlink.sh`） |
 | `firmware_check.sh` | 固件版本核对（GPU VBIOS / BMC / NIC / NVSwitch） | `--save-baseline` 存基线 · `--diff` 对比；输出 `logs/fw_check/` |
 | `sel_monitor.sh` | SEL 事件增量巡检 | `--reset` 重建基线；按事件 ID 单调递增判定新增；输出 `logs/sel_monitor/` |
-| `cable_map.sh` | IB 线缆拓扑（BDF ↔ mlx5 ↔ netdev + serial 配对） | DAC 读不出 serial 时可选「断口联动验证」（逐个端口 down / up，约 3–5 s 每口，需确认） |
+| `cable_map.sh` | IB 线缆拓扑（BDF ↔ mlx5 ↔ netdev + serial 配对；v1.67.38 改用 `-m` 读模块 SN、判批次号、支持 `--sn-only`） | DAC 读不出 serial 时可选「断口联动验证」（逐个端口 down / up，约 3–5 s 每口，需确认） |
 | `power_monitor.sh` | 能耗持续采样（DCMI 优先，Redfish 兜底） | `start` / `stop` / `status`；`--interval` `--duration` `--output` `--redfish`；CSV + 梯形积分 kWh |
 | `nvflash_extract.sh` | 从 FLD 包提取 nvflash 到本地缓存 `tools/bin/nvflash/<版本>/`（gitignore，不入库）；版本与芯片代际绑定，新版向后兼容 | `--list` · `--from-fld <目录\|tgz>` · `--verify` |
 | `sync_version.sh` | 版本号同步 | 以 `hwscope.sh` 的 `HWSCOPE_VERSION` 为唯一来源，同步头部注释与 `README.md` 徽章（三处一致） |
