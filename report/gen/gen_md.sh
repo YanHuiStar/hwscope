@@ -728,7 +728,19 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
         echo "> （P/N 699-26xx 板卡级）不是同一张板，序列号不可互换。"
         echo ""
     fi
-    if [ -n "${HMC_CARD_SN:-}" ] || [ -n "${HMC_CARD_MODEL:-}" ]; then
+    if [ "${HMC_STATE:-}" = "absent" ] || [ "${HMC_STATE:-}" = "present_no_sn" ]; then
+        echo "### HMC"
+        echo ""
+        echo "| 项 | 值 |"
+        echo "|----|----|"
+        if [ "${HMC_STATE:-}" = "present_no_sn" ]; then
+            echo "| 状态 | 在位（BMC 固件清单登记 HGX_FW_BMC_0） |"
+            echo "| 型号 / SN | BMC 未暴露（Chassis 集合与直查均未给出；可用 --hmc-sn / --hmc-pn 人工录入） |"
+        else
+            echo "| 状态 | 未发现（已尝试：Chassis 集合成员 / HGX_BMC_0 直查 / 固件清单 / Managers / IPMI FRU） |"
+        fi
+        echo ""
+    elif [ -n "${HMC_CARD_SN:-}" ] || [ -n "${HMC_CARD_MODEL:-}" ]; then
         echo "### HMC"
         echo ""
         echo "| 项 | 值 |"

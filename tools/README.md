@@ -313,6 +313,8 @@ bash tools/redfish_extra_list.sh <BMC_IP> <NETRC_FILE>
 
 ### `redfish_chassis_list.sh` — Redfish Chassis 清单（v1.67.0）
 
+**v1.67.34 变更**：`/Chassis` 集合里没有 BMC/HMC 成员时，会依次直查 `/redfish/v1/Chassis/HGX_BMC_0`、`HGX_BMC_1`、`HMC_0`、`MGX_BMC_0`，并用 `UpdateService/FirmwareInventory` 是否含 `HGX_FW_BMC_0` 判定「HMC 在位」。每次尝试以 `# hmc-probe: … http=NNN` 注释行写入日志（`grep -v '^#'` 的解析方不受影响）。起因：实测 Supermicro HGX H100 的集合只有机箱/NVMe 背板/`UBB_1`，HMC 只在固件清单里出现。
+
 ```bash
 bash tools/redfish_chassis_list.sh <BMC_IP> <NETRC_FILE>
 ```

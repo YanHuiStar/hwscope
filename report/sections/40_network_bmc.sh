@@ -409,7 +409,17 @@ _is_placeholder() {
 load_manifest "${BMC_DIR}" redfish_chassis "redfish_chassis.log"
 HGX_BOARD_SN=""; HGX_BOARD_PN=""; HGX_BOARD_MODEL=""; HGX_BOARD_SRC=""
 HGX_BOARD_PLACEHOLDER=0; CHASSIS_ROWS=""; CHASSIS_SELF_ONLY=0
-HMC_CARD_SN=""; HMC_CARD_MODEL=""; HMC_CARD_SRC=""
+HMC_CARD_SN=""; HMC_CARD_MODEL=""; HMC_CARD_SRC=""; HMC_STATE=""
+
+# ⓿ HMC 人工录入优先（--hmc-sn / --hmc-pn）——文件由采集端写：bmc/hmc_manual.log
+_man_hmc="${BMC_DIR}/hmc_manual.log"
+if [ -f "$_man_hmc" ]; then
+    _hsn=$(grep -a '^SN=' "$_man_hmc" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^ *//; s/ *$//')
+    _hpn=$(grep -a '^PN=' "$_man_hmc" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^ *//; s/ *$//')
+    if [ -n "${_hsn:-}" ]; then
+        HMC_CARD_SN="$_hsn"; HMC_CARD_MODEL="${_hpn:-}"; HMC_CARD_SRC="人工录入（参数）"
+    fi
+fi
 
 # ⓿ 人工录入优先（--gpu-baseboard-sn / conf: GPU_BASEBOARD_SN）——厂商铭牌/维修单为准
 #   文件由采集端写：bmc/gpu_baseboard_manual.log，内容 `SN=…` / `PN=…`
@@ -512,6 +522,16 @@ if [ -n "${FRU_TABLE:-}" ]; then
             esac
         fi
     done < <(printf '%s\n' "$FRU_TABLE")
+fi
+
+# ── v1.67.34：HMC 三态（有 SN / 在位但 SN 未暴露 / 未发现）──────────────────
+#   依据采集端写的注释行：`# hmc-probe: … HGX_FW_BMC_0 → HMC 在位`。
+if [ -n "$HMC_CARD_SN" ]; then
+    HMC_STATE="sn"
+elif [ -f "${redfish_chassis:-}" ] && grep -qa 'hmc-probe:.*HGX_FW_BMC_0.*在位' "${redfish_chassis}" 2>/dev/null; then
+    HMC_STATE="present_no_sn"
+elif [ -f "${redfish_chassis:-}" ] && grep -qa 'hmc-probe:' "${redfish_chassis}" 2>/dev/null; then
+    HMC_STATE="absent"
 fi
 
 # ② Redfish Chassis 侧：底板(Zone) + HMC 本体(HGX_BMC_*) + 明细表

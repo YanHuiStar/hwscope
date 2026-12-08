@@ -85,6 +85,7 @@ CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、�
 | 目标 | 来源 A | 来源 B | 来源 C |
 |------|--------|--------|--------|
 | 模组底板 SN/P/N | `--gpu-baseboard-sn` / `conf` 人工录入 | IPMI FRU `GB_FRU`(DGX A100) / `GPU_MB_FRU`(B200/B300) / `HGX_Board*` | Redfish Chassis `ChassisType:Zone` |
+| HMC（HGX 管理控制器） | Redfish Chassis Assembly `HGX_BMC_*` / Chassis 直查 `HGX_BMC_0` / IPMI FRU `HMC_FRU` / `--hmc-sn` 人工录入。三态呈现：有 SN ｜ 在位但 SN 未暴露（固件清单有 `HGX_FW_BMC_0`）｜ 未发现（列出已尝试路径） |
 | HMC 小卡 SN | IPMI FRU `HMC_FRU`（ASUS） | Redfish Chassis `HGX_BMC_*`（Gigabyte B200 只有这条） | — |
 
 **占位值过滤**：全 0、连号 `0123456789…`、全同字符（≥6 位）、`Not Specified` / `To Be Filled …` /

@@ -49,6 +49,8 @@ fi
 command -v curl >/dev/null 2>&1 || exit 0
 
 _g() { curl -sk --connect-timeout 5 --max-time 40 --netrc-file "$NETRC" "$1" 2>/dev/null; }
+# v1.67.34：带 HTTP 码的 GET（输出体写文件，码打印）——注意不能把 /dev/null 当参数传 curl
+_gcode() { curl -sk -o "$2" -w '%{http_code}' --connect-timeout 5 --max-time 40 --netrc-file "$NETRC" "$1" 2>/dev/null; }
 # 取得 JSON 中某个 key 的字符串值（首个），空则输出 "-"
 _jget() {
     printf '%s' "$1" \
@@ -74,4 +76,33 @@ for _id in $_ids; do
     _sn=$(_jget "$_j" SerialNumber)
     printf '%s|%s|%s|%s|%s\n' "$_id" "${_ty:--}" "${_mn:--}" "${_pn:--}" "${_sn:--}"
 done
+
+# ── v1.67.34：HMC（HGX_BMC_*）不一定出现在 /Chassis 集合里 ────────────────────
+#   实测 Supermicro HGX H100：集合只有 机箱 / NVMe 背板 / UBB_1，**没有** HGX_BMC_0，
+#   但同一次采集的 FirmwareInventory 里有 HGX_FW_BMC_0（HMC 在位）。只枚举集合就会漏。
+#   这里做三件事：① 按常见 id 直查 ② 查固件清单确认在位 ③ 把每次尝试写进注释行供复盘。
+if ! printf '%s\n' "$_ids" | grep -qiE '(^|[^A-Za-z])H?BMC|HMC'; then
+    _tmpf="/tmp/.hwscope_hmc_probe.$$"
+    for _hid in HGX_BMC_0 HGX_BMC_1 HMC_0 MGX_BMC_0; do
+        _code=$(_gcode "https://${BMC_IP}/redfish/v1/Chassis/${_hid}" "$_tmpf")
+        echo "# hmc-probe: GET /redfish/v1/Chassis/${_hid} → http=${_code:-000}"
+        if [ "${_code:-000}" = "200" ] && [ -s "$_tmpf" ]; then
+            _j=$(cat "$_tmpf")
+            _ty=$(_jget "$_j" ChassisType); _mn=$(_jget "$_j" Model)
+            _pn=$(_jget "$_j" PartNumber); _sn=$(_jget "$_j" SerialNumber)
+            printf '%s|%s|%s|%s|%s\n' "$_hid" "${_ty:-Component}" "${_mn:--}" "${_pn:--}" "${_sn:--}"
+            echo "# hmc-probe: 直查命中，HMC 型号=${_mn:--} SN=${_sn:--}"
+            break
+        fi
+    done
+    _fw=$(_g "https://${BMC_IP}/redfish/v1/UpdateService/FirmwareInventory")
+    if printf '%s' "$_fw" | grep -q 'HGX_FW_BMC_0'; then
+        echo "# hmc-probe: FirmwareInventory 含 HGX_FW_BMC_0 → HMC 在位（SN 可能未暴露）"
+    else
+        echo "# hmc-probe: FirmwareInventory 未见 HGX_FW_BMC_0"
+    fi
+    rm -f "$_tmpf" 2>/dev/null
+else
+    echo "# hmc-probe: Chassis 集合已含 BMC/HMC 成员，无需直查"
+fi
 exit 0
