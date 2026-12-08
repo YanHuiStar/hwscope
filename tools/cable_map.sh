@@ -94,9 +94,15 @@ for dev in $DEVS; do
         #   旧实现因此在实测机上把 20/20 个口都判成"读不出 serial"，配对结果恒空。
         serial=$(sudo mlxlink -d "$dev" -p "$_p" -m 2>/dev/null | grep -iE "Vendor Serial Number|Serial Number" | head -1 | awk -F': *' '{print $2}' | tr -d ' ')
         [ -z "$serial" ] || [ "$serial" = "N/A" ] || [ "$serial" = "-" ] && continue
-        _tag="$dev"
-        [ "$_p" -gt 1 ] && _tag="$dev/P$_p"
-        CABLE_SER_PORTS[$serial]="${CABLE_SER_PORTS[$serial]:-}${CABLE_SER_PORTS[$serial]:+ }${_tag}"
+        # v1.67.39：按**物理卡**折叠——双 PF 卡会让同一物理口的 PF0/PF1 读到同一个模块 SN，
+        #   若按 CA 计数，一根线会被算成 4 个口（实测 B300：4 个 SN × 4 口），真配对反被误判成批次号。
+        #   校验：折叠后得到的 4 对与「断口联动」结果 4/4 完全一致。
+        _bdf=$(readlink -f "/sys/class/infiniband/${dev}/device" 2>/dev/null | xargs basename 2>/dev/null)
+        _card=$(printf '%s' "${_bdf:-$dev}" | sed 's/\.[0-9]*$//')
+        case " ${CABLE_SER_PORTS[$serial]:-} " in
+            *" $_card "*) : ;;
+            *) CABLE_SER_PORTS[$serial]="${CABLE_SER_PORTS[$serial]:-}${CABLE_SER_PORTS[$serial]:+ }${_card}" ;;
+        esac
         _got=1
     done
     [ "$_got" -eq 0 ] && UNREADABLE+=("$dev")

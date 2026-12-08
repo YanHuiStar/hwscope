@@ -995,24 +995,43 @@ if [ -f "${ipmi_sel_elist}" ]; then
 fi
 
 # ─── 线缆配对检测（同一根线两端 EEPROM serial 相同） ───
-#   v1.67.37：**同一 serial 可能被多个口共享**（AOC/光模块的 SN 常是批次号）——实测 B300 机：
-#   BATCHSN-示例 出现在 mlx5_0 / mlx5_1 / mlx5_18 / mlx5_19 四个口上。旧实现"首次出现即记下、
-#   后面每个都配它"，于是输出 mlx5_0↔mlx5_1 / mlx5_0↔mlx5_18 / mlx5_0↔mlx5_19 这种假配对。
-#   新判据：**恰好 2 个口共享同一 serial = 一根线**；≥3 个口 → 判为批次号，不配对、单独说明。
+#   判据演进（三次实测迭代）：
+#   ① v1.48.x 首见即记 → 同一 SN 多口时输出一堆假配对（mlx5_0↔mlx5_1、mlx5_0↔mlx5_18…）；
+#   ② v1.67.37 改为「恰好 2 口共享」→ 在**双 PF 卡**上又过度保守：同一物理口的 PF0/PF1
+#      会读到同一个模块 SN，导致一根线被算成 4 个"口"（实测 B300：4 个 SN × 4 口），
+#      于是把真实配对判成"批次号"而不敢配；
+#   ③ v1.67.39（本版）：先用 ibdev2netdev / mst status 建 CA→BDF 映射，**按 BDF 去 function
+#      折叠成物理卡**，再按"恰好 2 张卡共享同一 SN"配对；≥3 张卡才判批次号。
+#      实测校验：B300 机折叠后得到 4 对，与断口联动法（ib_pair_finder 扰动）结果 4/4 一致。
+declare -A CA2BDF
+for _mf in "${NET_DIR}/ibdev2netdev_v.log" "${NET_DIR}/ibdev2netdev.log" "${NET_DIR}/mst_status.log"; do
+    [ -f "$_mf" ] || continue
+    while read -r _bdf _ca _rest; do
+        case "$_bdf" in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F].[0-9]) : ;; *) continue ;; esac
+        case "$_ca" in mlx5_*) CA2BDF[$_ca]="$_bdf" ;; esac
+    done < <(grep -av '^#' "$_mf" 2>/dev/null)
+    [ "${#CA2BDF[@]}" -gt 0 ] && break
+done
 CABLE_PAIRS=""; CABLE_AMBIG=""
-declare -A CABLE_SER_DEVS
+declare -A CABLE_SER_CARDS
 for f in "${NET_DIR}"/mlxlink_mlx5_*_module.log; do
     [ -f "$f" ] || continue
     dev=$(basename "$f" | sed 's/mlxlink_\(.*\)_module.log/\1/')
     [ -z "$dev" ] && continue
     serial=$(grep -iE "Serial Number|serial number" "$f" | head -1 | cut -d':' -f2- | tr -d ' \t\r')
     { [ -z "$serial" ] || [ "$serial" = "N/A" ]; } && continue
-    CABLE_SER_DEVS[$serial]="${CABLE_SER_DEVS[$serial]:-}${CABLE_SER_DEVS[$serial]:+ }${dev}"
+    _bdf="${CA2BDF[$dev]:-}"
+    # 折叠键：BDF 去掉 function（00.0/00.1 同属一张卡的同一物理端口组）→ 用 bus:dev
+    _card=$(printf '%s' "${_bdf:-$dev}" | sed 's/\.[0-9]*$//')
+    case " ${CABLE_SER_CARDS[$serial]:-} " in
+        *" $_card "*) : ;;                                     # 同一张卡重复上报，忽略
+        *) CABLE_SER_CARDS[$serial]="${CABLE_SER_CARDS[$serial]:-}${CABLE_SER_CARDS[$serial]:+ }${_card}" ;;
+    esac
 done
-for _ser in "${!CABLE_SER_DEVS[@]}"; do
-    read -r -a _cl <<< "${CABLE_SER_DEVS[$_ser]}"
+for _ser in "${!CABLE_SER_CARDS[@]}"; do
+    read -r -a _cl <<< "${CABLE_SER_CARDS[$_ser]}"
     case "${#_cl[@]}" in
-        2) CABLE_PAIRS="${CABLE_PAIRS}${_cl[0]}↔${_cl[1]}," ;;
+        2) CABLE_PAIRS="${CABLE_PAIRS}$(printf '%s' "${_cl[0]}" | sed 's/^[0-9a-fA-F]*://')↔$(printf '%s' "${_cl[1]}" | sed 's/^[0-9a-fA-F]*://')," ;;
         *) [ "${#_cl[@]}" -ge 3 ] && CABLE_AMBIG="${CABLE_AMBIG}${_ser}×${#_cl[@]}," ;;
     esac
 done

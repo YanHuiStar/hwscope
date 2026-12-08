@@ -46,6 +46,8 @@ net_extra_md() {
     [ -n "$CABLE_SUMMARY" ]   && [ "$CABLE_SUMMARY" != "N/A" ]   && out="${out}| 线缆类型 | ${CABLE_SUMMARY} |"$'\n'
     if [ -n "$CABLE_PAIRS" ] && [ "$CABLE_PAIRS" != "N/A" ]; then
         out="${out}| 线缆配对 | ${CABLE_PAIRS} |"$'\n'
+        out="${out}| ｜ 配对依据 | 两端模块 EEPROM 序列号相同（同一物理卡的多 PF 已按 BDF 折叠去重）；BDF 只到 bus:dev |"$'
+'
     elif [ -n "${CABLE_AMBIG:-}" ]; then
         # v1.67.37：模块 SN 是批次号（多口同值）→ 如实说明无法据此配对，并给出可行做法
         out="${out}| 线缆配对 | N/A（模块 SN 为**批次号**：${CABLE_AMBIG}，同一 SN 覆盖多个口，不能据此判定连线；可用拔插联动或线缆标签核对） |"$'\n'
