@@ -176,6 +176,10 @@ if [ -f "${nic_inventory}" ]; then
         declare -A _slot_pri SLOT_BY_BDF SLOT_IS_STORAGE
         while IFS='|' read -r _sd _st _sa; do
             [ -z "$_sd" ] && continue
+            # v1.67.36：BIOS 常把槽位类型写进 Designation（实测 H100 机：`SLOT8 PCI-E 5.0 X16`），
+            #   报告里只需槽位短名 → 去掉「 PCI-E / PCIe / PCI Express / xNN PCI …」及其后内容。
+            #   存储槽判定用的关键词（U.2/NVMe/M2/OCulink）在短名里仍保留，判据不受影响。
+            _sd=$(printf '%s' "$_sd" | sed -E 's/[[:space:]]+(x?[0-9]+[[:space:]]+)?(PCI-?[Ee]|PCI[Ee]?[[:space:]]+Express).*$//')
             # v1.51.7：跳过占位/未填充的 Bus Address，否则会把上溯到根总线的设备全部误配。
             #   bus 00 是根总线（host bridge），任何设备逐级上溯到顶都会经过它——若 SMBIOS 里有一条
             #   地址未填充的槽位记录（BIOS 写 0000:00:00.0 / ff:00.0），剥出 bus 后就是 00，于是
