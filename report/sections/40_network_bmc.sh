@@ -526,6 +526,11 @@ fi
 
 # ── v1.67.34：HMC 三态（有 SN / 在位但 SN 未暴露 / 未发现）──────────────────
 #   依据采集端写的注释行：`# hmc-probe: … HGX_FW_BMC_0 → HMC 在位`。
+HMC_FW_VER=""
+if [ -f "${redfish_chassis:-}" ]; then
+    HMC_FW_VER=$(grep -a 'hmc-probe: HMC 固件版本' "${redfish_chassis}" 2>/dev/null | head -1 \
+                 | sed 's/.*HMC 固件版本 *//' | tr -d '\r' | sed 's/^ *//; s/ *$//')
+fi
 if [ -n "$HMC_CARD_SN" ]; then
     HMC_STATE="sn"
 elif [ -f "${redfish_chassis:-}" ] && grep -qa 'hmc-probe:.*HGX_FW_BMC_0.*在位' "${redfish_chassis}" 2>/dev/null; then

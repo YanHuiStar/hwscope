@@ -735,6 +735,7 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
         echo "|----|----|"
         if [ "${HMC_STATE:-}" = "present_no_sn" ]; then
             echo "| 状态 | 在位（BMC 固件清单登记 HGX_FW_BMC_0） |"
+            [ -n "${HMC_FW_VER:-}" ] && echo "| 固件版本 | ${HMC_FW_VER} |"
             echo "| 型号 / SN | BMC 未暴露（Chassis 集合与直查均未给出；可用 --hmc-sn / --hmc-pn 人工录入） |"
         else
             echo "| 状态 | 未发现（已尝试：Chassis 集合成员 / HGX_BMC_0 直查 / 固件清单 / Managers / IPMI FRU） |"
@@ -747,6 +748,7 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
         echo "|----|----|"
         [ -n "${HMC_CARD_MODEL:-}" ] && echo "| 型号 | ${HMC_CARD_MODEL} |"
         echo "| SN | ${HMC_CARD_SN:-未取到} |"
+        [ -n "${HMC_FW_VER:-}" ] && echo "| 固件版本 | ${HMC_FW_VER} |"
         # v1.67.30：同上（来源见段末注）
         echo ""
     fi

@@ -98,6 +98,10 @@ if ! printf '%s\n' "$_ids" | grep -qiE '(^|[^A-Za-z])H?BMC|HMC'; then
     _fw=$(_g "https://${BMC_IP}/redfish/v1/UpdateService/FirmwareInventory")
     if printf '%s' "$_fw" | grep -q 'HGX_FW_BMC_0'; then
         echo "# hmc-probe: FirmwareInventory 含 HGX_FW_BMC_0 → HMC 在位（SN 可能未暴露）"
+        # v1.67.35：HMC 固件版本可从该条目直接读到（实测 Supermicro HGX H100：HGX-22.10-1-rc67）
+        _hd=$(_g "https://${BMC_IP}/redfish/v1/UpdateService/FirmwareInventory/HGX_FW_BMC_0")
+        _hv=$(_jget "$_hd" Version)
+        [ -n "${_hv:-}" ] && echo "# hmc-probe: HMC 固件版本 ${_hv}"
     else
         echo "# hmc-probe: FirmwareInventory 未见 HGX_FW_BMC_0"
     fi
