@@ -28,7 +28,11 @@ glossary_txt() {
 net_extra_txt() {
     local out=""
     [ -n "$CABLE_SUMMARY" ]   && [ "$CABLE_SUMMARY" != "N/A" ]   && out="${out}  线缆   : ${CABLE_SUMMARY}"$'\n'
-    [ -n "$CABLE_PAIRS" ]     && [ "$CABLE_PAIRS" != "N/A" ]     && out="${out}  配对   : ${CABLE_PAIRS}"$'\n'
+    if [ -n "$CABLE_PAIRS" ] && [ "$CABLE_PAIRS" != "N/A" ]; then
+        out="${out}  配对   : ${CABLE_PAIRS}"$'\n'
+    elif [ -n "${CABLE_AMBIG:-}" ]; then
+        out="${out}  配对   : N/A（模块 SN 为批次号：${CABLE_AMBIG}，同一 SN 覆盖多个口）"$'\n'
+    fi
     if [ -n "$LINKTYPE_SUMMARY" ] && [ "$LINKTYPE_SUMMARY" != "N/A" ]; then
         _ltc=$(printf '%s' "$LINKTYPE_SUMMARY" | tr ',' '\n' | grep -c .)
         out="${out}  端口模式: ${_ltc} 个 CA（逐端口见后）"$'\n'
@@ -40,7 +44,12 @@ net_extra_txt() {
 net_extra_md() {
     local out=""
     [ -n "$CABLE_SUMMARY" ]   && [ "$CABLE_SUMMARY" != "N/A" ]   && out="${out}| 线缆类型 | ${CABLE_SUMMARY} |"$'\n'
-    [ -n "$CABLE_PAIRS" ]     && [ "$CABLE_PAIRS" != "N/A" ]     && out="${out}| 线缆配对 | ${CABLE_PAIRS} |"$'\n'
+    if [ -n "$CABLE_PAIRS" ] && [ "$CABLE_PAIRS" != "N/A" ]; then
+        out="${out}| 线缆配对 | ${CABLE_PAIRS} |"$'\n'
+    elif [ -n "${CABLE_AMBIG:-}" ]; then
+        # v1.67.37：模块 SN 是批次号（多口同值）→ 如实说明无法据此配对，并给出可行做法
+        out="${out}| 线缆配对 | N/A（模块 SN 为**批次号**：${CABLE_AMBIG}，同一 SN 覆盖多个口，不能据此判定连线；可用拔插联动或线缆标签核对） |"$'\n'
+    fi
     # v1.50.0：端口模式改为摘要行（逐端口明细见网络段「端口模式（每端口）」表）
     if [ -n "$LINKTYPE_SUMMARY" ] && [ "$LINKTYPE_SUMMARY" != "N/A" ]; then
         _ltc=$(printf '%s' "$LINKTYPE_SUMMARY" | tr ',' '\n' | grep -c .)

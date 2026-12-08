@@ -995,21 +995,29 @@ if [ -f "${ipmi_sel_elist}" ]; then
 fi
 
 # ─── 线缆配对检测（同一根线两端 EEPROM serial 相同） ───
-CABLE_PAIRS=""
-declare -A CABLE_SERIALS
+#   v1.67.37：**同一 serial 可能被多个口共享**（AOC/光模块的 SN 常是批次号）——实测 B300 机：
+#   BATCHSN-示例 出现在 mlx5_0 / mlx5_1 / mlx5_18 / mlx5_19 四个口上。旧实现"首次出现即记下、
+#   后面每个都配它"，于是输出 mlx5_0↔mlx5_1 / mlx5_0↔mlx5_18 / mlx5_0↔mlx5_19 这种假配对。
+#   新判据：**恰好 2 个口共享同一 serial = 一根线**；≥3 个口 → 判为批次号，不配对、单独说明。
+CABLE_PAIRS=""; CABLE_AMBIG=""
+declare -A CABLE_SER_DEVS
 for f in "${NET_DIR}"/mlxlink_mlx5_*_module.log; do
     [ -f "$f" ] || continue
     dev=$(basename "$f" | sed 's/mlxlink_\(.*\)_module.log/\1/')
     [ -z "$dev" ] && continue
-    serial=$(grep -iE "Serial Number|serial number" "$f" | head -1 | cut -d':' -f2- | tr -d ' \t')
-    [ -z "$serial" ] || [ "$serial" = "N/A" ] && continue
-    if [ -n "${CABLE_SERIALS[$serial]}" ]; then
-        CABLE_PAIRS="${CABLE_PAIRS}${CABLE_SERIALS[$serial]}↔${dev},"
-    else
-        CABLE_SERIALS[$serial]="$dev"
-    fi
+    serial=$(grep -iE "Serial Number|serial number" "$f" | head -1 | cut -d':' -f2- | tr -d ' \t\r')
+    { [ -z "$serial" ] || [ "$serial" = "N/A" ]; } && continue
+    CABLE_SER_DEVS[$serial]="${CABLE_SER_DEVS[$serial]:-}${CABLE_SER_DEVS[$serial]:+ }${dev}"
 done
-CABLE_PAIRS=$(echo "$CABLE_PAIRS" | sed 's/,$//')
+for _ser in "${!CABLE_SER_DEVS[@]}"; do
+    read -r -a _cl <<< "${CABLE_SER_DEVS[$_ser]}"
+    case "${#_cl[@]}" in
+        2) CABLE_PAIRS="${CABLE_PAIRS}${_cl[0]}↔${_cl[1]}," ;;
+        *) [ "${#_cl[@]}" -ge 3 ] && CABLE_AMBIG="${CABLE_AMBIG}${_ser}×${#_cl[@]}," ;;
+    esac
+done
+CABLE_PAIRS=$(printf '%s' "$CABLE_PAIRS" | sed 's/,$//')
+CABLE_AMBIG=$(printf '%s' "$CABLE_AMBIG" | sed 's/,$//')
 
 # ─── v1.54.26：网卡协议模式（IB/ETH）与 SR-IOV（数据早有，报告此前不展示）──────────
 #   实测差异真实存在：DGX A100 的 SWB 口 P1 全 IB，但双口卡的 P2 有 8 口跑 ETH；
