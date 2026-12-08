@@ -379,7 +379,7 @@ gen_md() {
 | 机箱类型 | ${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-N/A}} |
 | 机箱 SN | ${CHASSIS_SN:-N/A} |
 | 机箱 P/N | ${BMC_CHASSIS_PN:-N/A} |
-| 系统 UUID | ${SYSTEM_UUID:-N/A} |
+| UUID | ${SYSTEM_UUID:-N/A} |
 | BIOS | ${BIOS_VERSION:-N/A} |
 | BMC IP | ${BMC_IP:-N/A} |
 | BMC MAC | ${BMC_MAC:-N/A} |
@@ -454,7 +454,7 @@ $( _cpu_mc0=$(grep -m1 -iE '^microcode' "${OUT}/cpu/proc_cpuinfo_full.log" 2>/de
    printf '| CPU 型号 | %s |\n' "${CPU_MODEL:-N/A}"
    printf '| 插槽数 | %s |\n' "${CPU_SOCKETS:-N/A}"
    printf '| 核心 / 线程 | %s 核 × %s 路 = %s 核 ｜ %s 线程/颗 = %s 线程 |\n' "${CPU_CORES:-N/A}" "${CPU_SOCKETS:-N/A}" "${CPU_TOTAL_CORES:-N/A}" "${_thr0:-N/A}" "${_thr_total:-N/A}"
-   printf '| Stepping / 微码 | %s ｜ %s |\n' "${CPU_STEPPING:-N/A}" "${_cpu_mc_s:-—}"
+   printf '| Stepping / 微码补丁 | %s ｜ %s |\n' "${CPU_STEPPING:-N/A}" "${_cpu_mc_s:-—}"
    printf '| 最大频率 | %s MHz（当前 %s MHz 为采集瞬间值） |\n' "${CPU_MAX_SPEED:-N/A}" "${CPU_CUR_SPEED:-N/A}"
 )
 $(if [ -n "${CPU_FREQ_POLICY:-}" ]; then echo "| 频率策略 | ${CPU_FREQ_POLICY} |"; fi)
@@ -468,7 +468,7 @@ $(if [ -n "$CPU_DETAILS" ]; then
     done < <(printf '%s\n' "$CPU_DETAILS")
     echo "### 处理器明细（CPU）"
     _cpu_mc=$(grep -m1 -iE '^microcode' "${OUT}/cpu/proc_cpuinfo_full.log" 2>/dev/null | awk -F': *' '{print $2}' | tr -d ' \r')
-    _mc_hdr=""; [ -n "${_cpu_mc:-}" ] && _mc_hdr=" | 微码"
+    _mc_hdr=""; [ -n "${_cpu_mc:-}" ] && _mc_hdr=" | 微码补丁"
     _mc_sep=""; [ -n "${_cpu_mc:-}" ] && _mc_sep="|-------"
     _mc_cell=""; [ -n "${_cpu_mc:-}" ] && _mc_cell=" | ${_cpu_mc}"      # 独立单元格（原写法把微码并进了 Stepping）
     if [ "$c_has_sn" -eq 1 ]; then
@@ -482,6 +482,9 @@ $(if [ -n "$CPU_DETAILS" ]; then
         done
         echo ""
         echo "> **标识（DMI）**：SMBIOS Type 4 Serial Number（BIOS 提供），随 CPU 走、不随机器走，可用于配件流转核对；部分平台不提供（该列自动隐藏）。定义见文末「术语说明」。"
+        echo ""
+        echo "> **微码补丁**：CPU 固件补丁版本（/proc/cpuinfo 的 microcode），同一型号共享、换芯片不变，**不是唯一标识**；"
+        echo "> 同机型内多台微码不一致，说明 BIOS / 补丁未同步，需统一后再交付。"
     else
         echo "| # | Socket | 型号 | 核心 | 线程 | 最大频率 | 当前频率 | Stepping${_mc_hdr} |"
         echo "|---|--------|------|------|-----------|------|---------${_mc_sep}|"
@@ -492,7 +495,10 @@ $(if [ -n "$CPU_DETAILS" ]; then
         echo ""
         # v1.67.30：平台不提供 CPU 序列号时，说明用什么做配件核对（避免被当采集失败）
         echo "> **标识（DMI）列未显示**：本平台 BIOS 未填充 SMBIOS Type 4 Serial Number（AMD EPYC 等常见）。"
-        echo "> 配件流转以 **整机 SN + 主机基板 SN** 为准；同型号多颗 CPU 可用「型号 + Stepping + 微码」核对配置一致性。"
+        echo "> 配件流转以 **整机 SN + 主机基板 SN** 为准；同型号多颗 CPU 可用「型号 + Stepping」核对型号/步进是否一致。"
+        echo ""
+        echo "> **微码补丁**：CPU 固件补丁版本（/proc/cpuinfo 的 microcode），同一型号共享、换芯片不变，**不是唯一标识**；"
+        echo "> 同机型内多台微码不一致，说明 BIOS / 补丁未同步，需统一后再交付。"
         # `*` = 最大频率非取自 SMBIOS（BIOS 值不可信）而取自 lscpu；只说明一次
         case "$CPU_DETAILS" in
             *"*|"*)
