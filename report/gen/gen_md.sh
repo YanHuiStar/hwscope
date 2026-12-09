@@ -376,10 +376,10 @@ gen_md() {
 | 主机基板型号 | ${MB_BOARD_MODEL:-N/A} |
 | 主机基板 SN | ${MB_BOARD_SN_DISP:-N/A} |
 | 主机基板 P/N | ${BMC_BOARD_PN:-N/A} |
-| 机箱类型 | ${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-N/A}} |
+| 机箱类型 | ${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-N/A}}$( [ "${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-}}" = "Other" ] && echo "（SMBIOS 未填具体形态，设备形态按模组/加速卡判定）" ) |
 | 机箱 SN | ${CHASSIS_SN:-N/A} |
 | 机箱 P/N | ${BMC_CHASSIS_PN:-N/A} |
-| UUID | ${SYSTEM_UUID:-N/A} |
+| UUID | ${SYSTEM_UUID:-N/A}$(case "${SYSTEM_UUID:-}" in 00000000-0000-0000-0000-*) echo "（BIOS 未填，后 6 字节为 BMC MAC，属 BMC 生成值）" ;; esac) |
 | BIOS | ${BIOS_VERSION:-N/A} |
 | BMC IP | ${BMC_IP:-N/A} |
 | BMC MAC | ${BMC_MAC:-N/A} |
@@ -726,6 +726,15 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
         echo ""
         echo "> 这是 HGX 系统级装配件（P/N 935- 开头，由整机厂/NVIDIA 装配），与上面的「模组底板」"
         echo "> （P/N 699-26xx 板卡级）不是同一张板，序列号不可互换。"
+        # v1.67.41：型号一致性——实测 Supermicro HGX：8 张卡报 H100，而系统装配件写 HGX H200（底板属 H200），
+        #   两个型号并存却不说明，客户会以为采集错了。
+        _asm_gen=$(printf '%s' "${HGX_SYS_ASM_MODEL:-}" | grep -oE 'H100|H200|H800|B200|B300|GB200|GB300|A100|A800|MI[0-9]+' | head -1)
+        _gpu_gen=$(printf '%s' "${GPU_NAMES:-}" | grep -oE 'H100|H200|H800|B200|B300|GB200|GB300|A100|A800|MI[0-9]+' | head -1)
+        if [ -n "${_asm_gen:-}" ] && [ -n "${_gpu_gen:-}" ] && [ "$_asm_gen" != "$_gpu_gen" ]; then
+            echo "> ⚠️ **型号不一致**：加速卡报 ${_gpu_gen}，而系统装配件/底板报 ${_asm_gen}"
+            echo "> （常见于换过 GPU 模组、或 BMC 装配件信息未更新）——建议现场核对实际模组型号后再交付。"
+            echo ""
+        fi
         echo ""
     fi
     if [ "${HMC_STATE:-}" = "absent" ] || [ "${HMC_STATE:-}" = "present_no_sn" ]; then
@@ -927,8 +936,9 @@ fi)
 |----|----|
 | 端口总览 | $(if [ "${NIC_PORT_TOTAL:-0}" -gt 0 ]; then printf '%s 口｜Up %s / Down %s' "${NIC_PORT_TOTAL}" "${NIC_PORT_UP:-0}" "${NIC_PORT_DOWN:-0}"; _unp=${IB_UNPLUGGED:-0}; _oth=$(( ${NIC_PORT_DOWN:-0} - _unp )); if [ "$_unp" -gt 0 ] 2>/dev/null && [ "$_oth" -gt 0 ] 2>/dev/null; then printf '（未插线缆 %s，其余 %s 口未连通：以太口未接或 IB 未起）' "$_unp" "$_oth"; elif [ "$_unp" -gt 0 ] 2>/dev/null; then printf '（未插线缆 %s）' "$_unp"; elif [ "$_oth" -gt 0 ] 2>/dev/null; then printf '（%s 口未连通：以太口未接或 IB 未起）' "$_oth"; fi; else printf '%s' "${IB_COUNT:-0} 个 CA（无端口级数据）"; fi) |
 | 协议分布 | $(if [ -n "${NIC_LINKTYPE_SUMMARY:-}" ]; then printf '%s（按网卡固件 mlxconfig 统计，与上面接口数不同源）' "${NIC_LINKTYPE_SUMMARY}"; elif [ "${IB_COUNT:-0}" -gt 0 ] 2>/dev/null; then printf '未识别（无 mlxconfig 数据）——本机有 %s 个 Mellanox CA，需安装 MFT（DOCA/ofed 自带）并执行 `mst start` 后复采；失败原因见 network/mst_notice.log' "${IB_COUNT}"; else printf '未识别（无 mlxconfig 数据）'; fi) |
-| 速率 | 额定 ${IB_NOMINAL_BREAKDOWN:-${IB_NOMINAL:-N/A}}${IB_ACTIVE_SPEED:+ ｜ 实际协商 ${IB_ACTIVE_SPEED}} |$(if [ -n "${IB_FW_INCONSISTENT}" ]; then printf '\n| IB 固件一致性 | ⚠️ 同型号卡固件版本不一致（仅供核对，非故障判定）：%s |' "${IB_FW_INCONSISTENT}"; fi)
+| 速率 | $(if [ "${NIC_LT_IB:-0}" -eq 0 ] 2>/dev/null && [ "${NIC_LT_ETH:-0}" -gt 0 ] 2>/dev/null; then printf 'N/A（当前 %s 口全部为以太模式，无 IB 链路；网卡硬件支持 %s）' "${NIC_LT_ETH}" "${IB_NOMINAL:-N/A}"; else printf '%s%s' "${IB_NOMINAL_BREAKDOWN:-${IB_NOMINAL:-N/A}}" "${IB_ACTIVE_SPEED:+ ｜ 实际协商 ${IB_ACTIVE_SPEED}}"; fi) |$(if [ -n "${IB_FW_INCONSISTENT}" ]; then printf '\n| IB 固件一致性 | ⚠️ 同型号卡固件版本不一致（仅供核对，非故障判定）：%s |' "${IB_FW_INCONSISTENT}"; fi)
 $(if [ "${ACC_NIC_IB_NONE:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | 无（本机网卡均为通用 PCIe 网卡） |"; elif [ "${ACC_NIC_IB_UNKNOWN:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | 待确认（$(if [ "${GPU_TOPO_STATE:-none}" = "none" ]; then echo '本次未采集到 GPU 拓扑输出'; else echo 'GPU 拓扑输出未含网卡列'; fi)，无法判定直连关系） |"; elif [ "${ACC_NIC_IB_INFERRED:-0}" = "1" ]; then echo "| 计算网卡（GPU 直连） | ${ACC_NIC_IB_COUNT} 张 / ${ACC_NIC_IB_PORT} 口（按设备配置推定） |"; elif [ "${ACC_NIC_IB_COUNT:-0}" -gt 0 ]; then echo "| 计算网卡（GPU 直连） | ${ACC_NIC_IB_COUNT} 张 / ${ACC_NIC_IB_PORT} 口（与硬件概览同源口径） |"; fi; if [ "${ACC_NIC_DPU_COUNT:-0}" -gt 0 ] 2>/dev/null; then echo "| DPU | ${ACC_NIC_DPU:-N/A}（${ACC_NIC_DPU_COUNT} 张 / ${ACC_NIC_DPU_PORT:-0} 口）——BlueField 系列，按 DPU 归类，不计入计算网卡 |"; fi; if [ -n "${NIC_SRIOV_SUMMARY:-}" ]; then echo "| SR-IOV | ${NIC_SRIOV_SUMMARY} |"; fi)
+$( [ "${NIC_LT_IB:-0}" -eq 0 ] 2>/dev/null && [ "${NIC_LT_ETH:-0}" -gt 0 ] 2>/dev/null && echo "| 计算网卡协议 | 当前 ${NIC_LT_ETH} 口全部以太模式，未跑 IB/RDMA（GPU 直连是物理连接属性，与协议模式无关） |" )
 $(net_extra_md)
 
 $(if [ "${ACC_NIC_IB_INFERRED:-0}" = "1" ]; then echo "> 计算网卡按 GPU 直连归类；本次采集未包含 GPU↔网卡拓扑信息，数量按设备配置推定。"; echo ""; fi)
@@ -1187,7 +1197,7 @@ $(if [ -n "$PSU_DETAILS" ]; then
           ppwr_d="${ppower:-}"; case "$ppwr_d" in N/A|n/a|"") ppwr_d="—" ;; esac
           case "${pmodel:-}" in ""|N/A|n/a|—) _pnomodel=$((_pnomodel+1)) ;; esac
           printf '| %s | %s | %s | %s | %s | %s | %s |\n' "$pseq" "$pdesc" "$pmodel" "$ppn" "$psn" "$pcap_d" "$ppwr_d"
-    done < <(printf '%s\n' "$PSU_DETAILS")
+    done < <(printf '%s\n' "$PSU_DETAILS" | awk -F'|' '{n=$1; sub(/^PSU/,"",n); if(n=="")n=9999; printf "%06d\t%s\n", n, $0}' | sort -k1,1n | cut -f2-)   # v1.67.41：按 PSU 编号顺序渲染
     # v1.54.10：型号/部件号/序列号**整列皆空**时给出平台说明，避免看起来像采集失败。
     #   实测 NVIDIA DGX A100：BMC 只有 MID/IOEL/IOER/PDB/GB/M.2/SW 七段 FRU，**没有 PSU 独立 FRU 段**，
     #   容量（3315W）与实时功率均来自 IPMI 传感器（PSUx_PIN/PSUx_POUT）→ 三列必然为空。
@@ -1330,7 +1340,6 @@ $(
     fi
     if [ "${NVLINK_HEALTH:-N/A}" != "N/A" ]; then
         echo "| NVLink | ${NVLINK_HEALTH}${NVLINK_CRC:+ (存在CRC错误)} |"
-    [ -n "${DCGM_COMPUTE_MODE:-}" ] && echo "| Compute Mode | ${DCGM_COMPUTE_MODE} |"
     fi
     if [ -n "${GPU_PLATFORM:-}" ] && [ "$GPU_PLATFORM" != "nvidia" ] && [ "$GPU_PLATFORM" != "mixed" ] && [ "$GPU_PLATFORM" != "none" ]; then
         # v1.53.34：非 NVIDIA 平台（AMD/昇腾/国产）**不输出 DCGM 行**——DCGM 是 NVIDIA 工具，
@@ -1429,8 +1438,12 @@ $(
     if [ -n "${RAID_CACHE_POLICY:-}" ]; then
         echo "| RAID 写缓存策略 | ${RAID_CACHE_POLICY} |"
     fi
+    if [ -n "${PSU_REDUNDANCY:-}" ]; then echo "| 电源状态 | ${PSU_REDUNDANCY} |";     elif [ "${PSU_COUNT_DMI:-0}" -gt 0 ] 2>/dev/null || [ -n "${PSU_DETAILS:-}" ]; then         _psu_n=$(printf '%s
+' "${PSU_DETAILS:-}" | grep -cE '^PSU[0-9]+');         echo "| 电源状态 | ${_psu_n:-0} 颗在位（该平台无冗余状态传感器） |"; fi
+    if [ "${FAN_COUNT:-0}" -gt 0 ] 2>/dev/null; then echo "| 风扇 | ${FAN_COUNT} 个（${FAN_SPEED:-转速 N/A}${FAN_SOURCE:+，数据源 ${FAN_SOURCE}}）${FAN_REDUNDANCY:+；冗余 ${FAN_REDUNDANCY}} |"; elif [ "${FAN_DATA_OK:-1}" = "0" ]; then echo "| 风扇 | N/A（未取到数据，需复核 BMC 响应） |"; fi
 )
 $(if [ -n "${PSU_REDUNDANCY:-}" ]; then echo "| 电源冗余 | ${PSU_REDUNDANCY} |"; fi; if [ -n "${FAN_REDUNDANCY:-}" ]; then echo "| 风扇冗余 | ${FAN_REDUNDANCY} |"; fi; printf '%s
+$(if [ "${FAN_COUNT:-0}" -gt 0 ] 2>/dev/null; then echo "| 风扇 | ${FAN_COUNT} 个（${FAN_SPEED:-转速 N/A}${FAN_SOURCE:+，数据源 ${FAN_SOURCE}}）${FAN_REDUNDANCY:+；冗余 ${FAN_REDUNDANCY}} |"; elif [ "${FAN_DATA_OK:-1}" = "0" ]; then echo "| 风扇 | N/A（未取到数据，需复核 BMC 响应） |"; fi)
 ' "| SEL PCIe 错误 | ${SEL_PCIE_ERR:-0} 条${SEL_PCIE_ERR_NOTE:-} |"; if [ "${SYS_DISK_EXT:-0}" -eq 1 ] 2>/dev/null; then printf '| 启动介质 | 系统运行在外置介质（%s）——流动测试盘/临时装机常见做法，非故障；长期交付建议迁至内置盘（性能与可靠性更稳） |
 ' "${SYS_DISK_DISP:-$SYS_DISK}"; fi)
 

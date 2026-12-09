@@ -551,6 +551,23 @@ if [ -f "$_fru_src" ]; then
         #   其余由 SMBIOS/dmidecode 枚举；BMC 另有一组 B_PSU0~B_PSU5_Pout（输出功率）采用
         #   不同编号体系，与 SMBIOS 槽位编号无法一一对应，故不做映射、只在表下如实说明，
         #   避免客户对着 6 个裸 N/A 猜「是不是电源坏了」。
+        # ── v1.67.41：编号完整性兜底 ────────────────────────────────────────────
+        #   实测 Supermicro HGX H200：dmidecode Type 39 有 PSU1..PSU8 八条（PSU6/PSU7 两条 FRU 未填充），
+        #   最终明细却只剩 7 行（PSU7 整行消失），与「电源配置 8 颗」自相矛盾。
+        #   这里按 dmidecode 的 Location 编号对账，缺哪个补哪个（占位行，供电状态由下方传感器说明）。
+        if [ -f "${dmidecode_psu:-}" ] && grep -q "System Power Supply" "${dmidecode_psu}" 2>/dev/null; then
+            _dmi_all=$(grep -v "^#" "${dmidecode_psu}" | awk '/System Power Supply/{idx++} /Location:/{loc=$NF; gsub(/^[A-Za-z]+_/,"",loc); split(loc,a,"PSU"); n=(a[2]!=""?a[2]:idx); if(n!="")print n}')
+            _have_all=$(printf '%s\n' "${PSU_DETAILS:-}" | grep -oE "^PSU[0-9]+" | sed 's/^PSU//')
+            for _dn in $_dmi_all; do
+                printf '%s\n' "$_have_all" | grep -qx "$_dn" && continue
+                PSU_DETAILS="${PSU_DETAILS}PSU${_dn}|（FRU 未读到——BIOS 未填充该条记录，供电状态见下方 IPMI 传感器）|—|—|Unknown|N/A"$'\n'
+            done
+            if [ -n "$PSU_DETAILS" ]; then
+                PSU_DETAILS=$(printf '%s\n' "$PSU_DETAILS" | grep -v '^$' \
+                    | awk -F'|' '{n=$1; sub(/^PSU/,"",n); if(n=="")n=9999; printf "%06d\t%s\n", n, $0}' \
+                    | sort -k1,1n | cut -f2-)$'\n'
+            fi
+        fi
         _psu_nopwr=0; _psu_has_pout=0
         if [ -n "${PSU_DETAILS:-}" ]; then
             _psu_nopwr=$(printf '%s\n' "$PSU_DETAILS" | awk -F'|' 'NF>=6 && ($6=="" || $6=="N/A"){c++} END{print c+0}')
@@ -912,7 +929,9 @@ if [ -n "${PSU_DETAILS:-}" ]; then
         {
             sn = (NF >= 4 ? $4 : "")
             gsub(/[#*[:space:]]+$/, "", sn); sn = toupper(sn)
-            if (sn == "" || sn == "N/A") { print; next }
+            # v1.67.41：占位/未知 SN 不参与去重——否则两颗都"FRU 未读到"的电源（SN 同为 —/Unknown）
+            #   会被并成一行（实测 Supermicro HGX H200：PSU6、PSU7 都未填，最终只剩 PSU6，与"8 颗"矛盾）
+            if (sn == "" || sn == "N/A" || sn == "—" || sn == "-" || sn == "UNKNOWN"                 || sn == "NOT SPECIFIED" || sn ~ /^TO BE FILLED/ || sn == "0") { print; next }
             if (sn in seen) {
                 # 已见过：若本行信息更多（非 N/A 字段数），替换已输出的那行
                 n = 0; for (i = 1; i <= NF; i++) if ($i != "N/A" && $i != "") n++

@@ -125,6 +125,26 @@ for f in "${NET_DIR}"/mlxlink_mlx5_*.log; do
     if [ -n "$_IB_HCAS" ] && ! echo "$_IB_HCAS" | grep -qw "$_dev"; then continue; fi
     _hex=$(grep -m1 "Enabled Link Speed" "$f" 2>/dev/null | grep -oE "0x[0-9a-fA-F]+" | head -1)
     [ -z "$_hex" ] && continue
+    # v1.67.41：额定速率——mlxlink 该行带 ANSI 色码，速率列表是「400G_4X,200G_2X,…」这种数值形态
+    #   （不含 NDR/HDR 字样），而位掩码在以太模式下会误判（0x00013ff2 取低 10 位 → bit9 → 「1600G (GDR)」，
+    #   实际硬件为 400G）。改为：剥色码 → 取该行所有 <N>G_ 数值 → 最大一个映射代际。
+    _ext=$(grep -m1 "Enabled Link Speed" "$f" 2>/dev/null \
+           | sed 's/\x1b\[[0-9;]*m//g' | grep -oE '[0-9]+G_' | tr -d 'G_' | sort -n | tail -1)
+    case "${_ext:-}" in
+        1600) _nom="1600G (GDR)" ;;
+        800)  _nom="800G (XDR)" ;;
+        400)  _nom="400G (NDR)" ;;
+        200)  _nom="200G (HDR)" ;;
+        100)  _nom="100G (EDR)" ;;
+        56)   _nom="56G (FDR)" ;;
+        50)   _nom="50G (HDR100)" ;;
+        40)   _nom="40G (QDR)" ;;
+        25)   _nom="25G" ;;
+        20)   _nom="20G (DDR)" ;;
+        10)   _nom="10G (SDR)" ;;
+        *)    _nom="" ;;
+    esac
+    if [ -n "${_nom:-}" ]; then _NOMINAL_SPEEDS+=("$_nom"); continue; fi
     # 纯 bash 十六进制解码（兼容 mawk/gawk）
     _v=$((_hex & 0x3ff)) 2>/dev/null || continue
     # 解码最大速率族（从高位往下找第一个置位 bit）
@@ -421,6 +441,10 @@ if [ -f "$_man_hmc" ]; then
     fi
 fi
 
+# ── v1.67.41：三态判定必须放在**所有来源解析之后**（Chassis 集合/Assembly/FRU 都跑完）——
+#   原来放在 FRU 之后、Chassis 解析之前，导致「集合里有 HGX_BMC_0 带 SN」的机器被判成「未发现」。
+
+
 # ⓿ 人工录入优先（--gpu-baseboard-sn / conf: GPU_BASEBOARD_SN）——厂商铭牌/维修单为准
 #   文件由采集端写：bmc/gpu_baseboard_manual.log，内容 `SN=…` / `PN=…`
 _man_bb="${BMC_DIR}/gpu_baseboard_manual.log"
@@ -526,18 +550,7 @@ fi
 
 # ── v1.67.34：HMC 三态（有 SN / 在位但 SN 未暴露 / 未发现）──────────────────
 #   依据采集端写的注释行：`# hmc-probe: … HGX_FW_BMC_0 → HMC 在位`。
-HMC_FW_VER=""
-if [ -f "${redfish_chassis:-}" ]; then
-    HMC_FW_VER=$(grep -a 'hmc-probe: HMC 固件版本' "${redfish_chassis}" 2>/dev/null | head -1 \
-                 | sed 's/.*HMC 固件版本 *//' | tr -d '\r' | sed 's/^ *//; s/ *$//')
-fi
-if [ -n "$HMC_CARD_SN" ]; then
-    HMC_STATE="sn"
-elif [ -f "${redfish_chassis:-}" ] && grep -qa 'hmc-probe:.*HGX_FW_BMC_0.*在位' "${redfish_chassis}" 2>/dev/null; then
-    HMC_STATE="present_no_sn"
-elif [ -f "${redfish_chassis:-}" ] && grep -qa 'hmc-probe:' "${redfish_chassis}" 2>/dev/null; then
-    HMC_STATE="absent"
-fi
+
 
 # ② Redfish Chassis 侧：底板(Zone) + HMC 本体(HGX_BMC_*) + 明细表
 if [ -f "${redfish_chassis}" ]; then
@@ -638,6 +651,24 @@ for _lf in "${ipmi_lan1}" "${ipmi_lan2}" "${ipmi_lan_all}"; do
             [ -n "$_lm" ] && BMC_MAC="$_lm"
         fi
     fi
+
+# ── v1.67.41：HMC 的型号/PN/SN 也可能**直接出现在 /Chassis 集合成员里** ─────────
+#   实测 Supermicro HGX H100/H200：集合里有 `HGX_BMC_0|Component|P2312-A04|965-22312-0001-000|<SN>`，
+#   而 Assembly 里没有该条、IPMI FRU 也没有 → 旧实现只认 Assembly/FRU，于是报「未发现 HMC」，
+#   但 SN 就在同一份日志里。这里补第三路：集合成员行。
+if [ -z "$HMC_CARD_SN" ] && [ -n "${CHASSIS_ROWS:-}" ]; then
+    _hmc_row=$(printf '%s\n' "$CHASSIS_ROWS" | awk -F'|' '$1 ~ /HGX_BMC_[0-9]+|HGX_HMC_|^HMC/ {print; exit}')
+    if [ -n "${_hmc_row:-}" ]; then
+        IFS='|' read -r _hid _hty _hmn _hpn _hsn <<< "$_hmc_row"
+        _hsn=$(printf '%s' "${_hsn:-}" | sed 's/^ *//; s/ *$//')
+        if [ -n "$_hsn" ] && ! _is_placeholder "$_hsn"; then
+            HMC_CARD_SN="$_hsn"
+            [ -n "${_hmn:-}" ] && [ "$_hmn" != "-" ] && HMC_CARD_MODEL="$_hmn"
+            [ -n "${_hpn:-}" ] && [ "$_hpn" != "-" ] && HMC_CARD_PN="$_hpn"
+            HMC_CARD_SRC="Redfish Chassis (${_hid})"
+        fi
+    fi
+fi
 done
 # v1.54.30：BMC 管理地址来源（DHCP / 静态）——交接单登记管理口时，静态还是动态会影响
 #   后续换网/换机是否要改回固定 IP，客户常问，故与地址一起标注。
@@ -1080,4 +1111,19 @@ if [ $((NIC_SRIOV_ON+NIC_SRIOV_OFF)) -gt 0 ]; then
     else
         NIC_SRIOV_SUMMARY="关闭（${NIC_SRIOV_OFF} 张 Mellanox 卡，VF=0；非 Mellanox 网卡不适用）"
     fi
+fi
+
+# ── v1.67.41：HMC 三态/固件版本判定放在**文件末尾**（所有来源都已解析完）──
+#   此前放在 FRU 之后，而 Chassis 集合成员的 HMC SN 解析在其后 → 明明有 SN 却判成「未发现」。
+HMC_FW_VER=""
+if [ -f "${redfish_chassis:-}" ]; then
+    HMC_FW_VER=$(grep -a 'hmc-probe: HMC 固件版本' "${redfish_chassis}" 2>/dev/null | head -1 \
+                 | sed 's/.*HMC 固件版本 *//' | tr -d '\r' | sed 's/^ *//; s/ *$//')
+fi
+if [ -n "$HMC_CARD_SN" ]; then
+    HMC_STATE="sn"
+elif [ -f "${redfish_chassis:-}" ] && grep -qa 'hmc-probe:.*HGX_FW_BMC_0.*在位' "${redfish_chassis}" 2>/dev/null; then
+    HMC_STATE="present_no_sn"
+elif [ -f "${redfish_chassis:-}" ] && grep -qa 'hmc-probe:' "${redfish_chassis}" 2>/dev/null; then
+    HMC_STATE="absent"
 fi

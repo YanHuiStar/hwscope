@@ -108,5 +108,13 @@ if ! printf '%s\n' "$_ids" | grep -qiE '(^|[^A-Za-z])H?BMC|HMC'; then
     rm -f "$_tmpf" 2>/dev/null
 else
     echo "# hmc-probe: Chassis 集合已含 BMC/HMC 成员，无需直查"
+    # v1.67.41：集合里有成员也要取 HMC 固件版本（原来这一支不查固件清单，导致在位机型缺版本）
+    _fw=$(_g "https://${BMC_IP}/redfish/v1/UpdateService/FirmwareInventory")
+    if printf '%s' "$_fw" | grep -q 'HGX_FW_BMC_0'; then
+        echo "# hmc-probe: FirmwareInventory 含 HGX_FW_BMC_0 → HMC 在位（SN 可能未暴露）"
+        _hd=$(_g "https://${BMC_IP}/redfish/v1/UpdateService/FirmwareInventory/HGX_FW_BMC_0")
+        _hv=$(_jget "$_hd" Version)
+        [ -n "${_hv:-}" ] && echo "# hmc-probe: HMC 固件版本 ${_hv}"
+    fi
 fi
 exit 0
