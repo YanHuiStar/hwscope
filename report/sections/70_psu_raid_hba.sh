@@ -557,6 +557,14 @@ if [ -f "$_fru_src" ]; then
         #   这里按 dmidecode 的 Location 编号对账，缺哪个补哪个（占位行，供电状态由下方传感器说明）。
         if [ -f "${dmidecode_psu:-}" ] && grep -q "System Power Supply" "${dmidecode_psu}" 2>/dev/null; then
             _dmi_all=$(grep -v "^#" "${dmidecode_psu}" | awk '/System Power Supply/{idx++} /Location:/{loc=$NF; gsub(/^[A-Za-z]+_/,"",loc); split(loc,a,"PSU"); n=(a[2]!=""?a[2]:idx); if(n!="")print n}')
+            # v1.67.42：$( ) 会剥掉末尾换行，直接追加会让新行粘到上一行尾（实测把 PSU6 粘成上一行
+            #   功耗列的 "N/APSU6"，PSU6 整行消失）。追加前先把尾换行补回来。
+            case "${PSU_DETAILS:-}" in
+                ""|*$'
+') ;;
+                *) PSU_DETAILS="${PSU_DETAILS}"$'
+' ;;
+            esac
             _have_all=$(printf '%s\n' "${PSU_DETAILS:-}" | grep -oE "^PSU[0-9]+" | sed 's/^PSU//')
             for _dn in $_dmi_all; do
                 printf '%s\n' "$_have_all" | grep -qx "$_dn" && continue

@@ -1174,7 +1174,8 @@ fi)
 $(_pc="${PSU_COUNT_DMI:-0}"; _ps="${PSU_SLOT_TOTAL:-0}"; _cfg=""
     if [ "${_pc:-0}" -gt 0 ] 2>/dev/null; then
         if [ "${_ps:-0}" -gt 0 ] 2>/dev/null; then
-            if [ "$_pc" -ge "$_ps" ] 2>/dev/null; then _cfg="| 电源配置 | ${_pc} / ${_ps} 个槽位（全部在位） |"
+            if [ "$_pc" -eq "$_ps" ] 2>/dev/null; then _cfg="| 电源配置 | ${_pc} / ${_ps} 个槽位（全部在位） |"
+            elif [ "$_pc" -gt "$_ps" ] 2>/dev/null; then _cfg="| 电源配置 | ${_pc} 颗在位（SMBIOS/FRU 实装；槽位字段只记 ${_ps} 个，来源不一致，建议现场核对） |"
             else _cfg="| 电源配置 | ${_pc} / ${_ps} 个槽位在位 |"; fi
         else _cfg="| 电源配置 | ${_pc} 颗（SMBIOS/FRU 实装） |"; fi
     fi
