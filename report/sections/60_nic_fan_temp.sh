@@ -654,7 +654,51 @@ fi
 # （nct6775/it87/ast 等），此时采集端已落盘的 sensors_fan.log / hwmon_*/fan_values.log 有数据。
 # 原实现完全没读这条路，**明明采到了也显示 N/A**，还会让「风扇」章节误报采集失败。
 # 仅在 IPMI 无数据时兜底（IPMI 权威：带状态；风扇冗余自 v1.49.0 移除，见下）。
+# v1.67.45：口径改为「系统侧为主、BMC 兜底与校验」（用户口径）。
+#   先把 OS 侧（lm-sensors → hwmon sysfs）能看到的转速算出来，再与 IPMI 比对：
+#   - OS 有数据且不少于 IPMI：用 OS 明细（系统侧为基），IPMI 只作状态校验；
+#   - OS 只有部分（比 IPMI 少）：仍以 IPMI 明细补全，但来源里注明「OS 仅暴露 N 个」；
+#   - OS 完全没有（HGX 服务器常见，风扇走 SMBus/PMBus）：退回 IPMI；再退 SMBIOS Type 27。
 FAN_SOURCE="IPMI"
+FAN_DATA_OK_IPMI="${FAN_DATA_OK:-0}"
+FAN_COUNT_IPMI="${FAN_COUNT:-0}"
+_os_details=""; _os_src=""
+# ① lm-sensors
+if [ -f "${FAN_DIR}/sensors_fan.log" ]; then
+    _os_details=$(grep -vE "^#|^[[:space:]]*$" "${FAN_DIR}/sensors_fan.log" 2>/dev/null \
+        | grep -iE "rpm" | sed 's/^[[:space:]]*//' \
+        | awk '{name=$1; sub(/:$/,"",name); val=""; for(i=1;i<=NF;i++){ if($i ~ /^[0-9]+(\.[0-9]+)?$/) {val=$i; break} } if(name!="" && val!="") print name"|"val"|OS(lm-sensors)" }' \
+        | head -60)
+    [ -n "$_os_details" ] && _os_src="lm-sensors"
+fi
+# ② hwmon sysfs
+if [ -z "$_os_src" ]; then
+    _hw_files=$(find "${FAN_DIR}" -maxdepth 2 -name "fan_values.log" 2>/dev/null | head -5)
+    if [ -n "$_hw_files" ]; then
+        _os_details=$(cat $_hw_files 2>/dev/null | grep -iE "fan[0-9]+_input" \
+            | awk -F': *' '{n=$1; gsub(/[^0-9]/,"",n); print "fan"n"|"$2"|OS(hwmon)"}' | head -60)
+        [ -n "$_os_details" ] && _os_src="hwmon"
+    fi
+fi
+if [ -n "$_os_src" ]; then
+    _os_n=$(printf '%s\n' "$_os_details" | grep -c '|')
+    if [ "${FAN_DATA_OK_IPMI:-0}" -eq 1 ] 2>/dev/null && [ "${FAN_COUNT_IPMI:-0}" -gt "$_os_n" ] 2>/dev/null; then
+        # OS 只暴露部分风扇 → 明细仍用 IPMI 补全，但标明系统侧看到了几个
+        FAN_SOURCE="IPMI（OS 侧 ${_os_src} 仅暴露 ${_os_n} 个，已按 IPMI 补全）"
+    else
+        FAN_DETAILS="$_os_details"
+        FAN_COUNT="$_os_n"
+        _os_min=$(printf '%s\n' "$_os_details" | awk -F'|' '$2 ~ /^[0-9]+$/ {print $2}' | sort -n | head -1)
+        _os_max=$(printf '%s\n' "$_os_details" | awk -F'|' '$2 ~ /^[0-9]+$/ {print $2}' | sort -n | tail -1)
+        [ -n "$_os_min" ] && FAN_SPEED="${_os_min}-${_os_max} RPM"
+        FAN_DATA_OK=1
+        if [ "${FAN_DATA_OK_IPMI:-0}" -eq 1 ] 2>/dev/null; then
+            FAN_SOURCE="OS（${_os_src}）＋ IPMI 状态校验（${FAN_COUNT_IPMI} 个均正常）"
+        else
+            FAN_SOURCE="OS（${_os_src}）"
+        fi
+    fi
+fi
 if [ "${FAN_DATA_OK:-0}" -ne 1 ]; then
     _os_details=""; _os_src=""
 
@@ -755,8 +799,12 @@ fi
 # 从 lm-sensors（sensors_all.log）聚合 CPU 封装温度——标注"OS 侧"，验收不因此误判
 # v1.45.17：聚合全部 Package id 取 min-max（双路 CPU 此前只显示第一颗）
 TEMP_SUMMARY_OS=""
-if [ -z "$TEMP_SUMMARY" ] && [ -f "${sensors_all}" ]; then
-    _os_cpu=$(grep "Package id" "${sensors_all}" 2>/dev/null | grep -oE '[0-9.]+°C' | awk '
+# v1.67.45：口径「系统为基」——OS 侧 CPU 温度**总是**采集（不再只在 IPMI 无数据时兜底），
+#   报告里先给 OS 读数、再给 IPMI 传感器读数（两者互为校验）。
+if [ -f "${sensors_all}" ]; then
+    # v1.67.45：每行只取**第一个** °C（实测原实现把 "(high = +92.0°C, crit = +100.0°C)" 里的
+    #   阈值也当读数，双路机聚合成 "CPU 40-100°C"，看着像过热）。
+    _os_cpu=$(grep "Package id" "${sensors_all}" 2>/dev/null | sed 's/(.*//' | grep -oE '[0-9.]+°C' | awk '
         {gsub(/°C/,""); if(NR==1||$1+0<min)min=$1+0; if($1+0>max)max=$1+0}
         END{if(NR==1) printf "%.0f°C", min; else if(NR>1) printf "%.0f-%.0f°C", min, max}')
     if [ -n "$_os_cpu" ]; then

@@ -1153,7 +1153,8 @@ fi)
 |----|----|
 | 数量 | $(if [ "${FAN_DATA_OK:-0}" -eq 1 ] 2>/dev/null; then echo "${FAN_COUNT_BREAKDOWN:-${FAN_COUNT:-0}}"; else echo "N/A（未取到数据）"; fi) |
 | 转速 | ${FAN_SPEED:-N/A（该平台风扇转速未经标准 IPMI 传感器暴露，详见下方说明）} |
-| 温度 | ${TEMP_SUMMARY:-${TEMP_SUMMARY_OS:-N/A}} |$(if [ -n "$FAN_DETAILS" ]; then echo "
+| CPU 温度（OS） | ${TEMP_SUMMARY_OS:-—}$(if [ -n "${TEMP_SUMMARY_OS:-}" ] && [ -z "${TEMP_SUMMARY:-}" ]; then echo ""; fi) |
+| 温度（IPMI 传感器） | ${TEMP_SUMMARY:-—} |$(if [ -n "$FAN_DETAILS" ]; then echo "
 | 数据来源 | ${FAN_SOURCE:-IPMI} |"; fi)
 $(if [ -n "${FAN_REDUNDANCY:-}" ]; then echo "| 冗余 | ${FAN_REDUNDANCY} |"; fi)
 $(if [ -n "$FAN_DETAILS" ]; then

@@ -412,7 +412,7 @@ fi)
   数量   : $(if [ "${FAN_DATA_OK:-0}" -eq 1 ] 2>/dev/null; then echo "${FAN_COUNT_BREAKDOWN:-${FAN_COUNT:-0}}"; else echo "N/A（未取到数据）"; fi)
   转速   : ${FAN_SPEED:-N/A（该平台风扇转速未经标准 IPMI 传感器暴露）}
 $(if [ -n "${FAN_REDUNDANCY:-}" ]; then printf "  冗余   : %s\n" "${FAN_REDUNDANCY}"; fi)
-  温度   : ${TEMP_SUMMARY:-${TEMP_SUMMARY_OS:-N/A}}
+  温度   : ${TEMP_SUMMARY:-N/A}（IPMI 传感器）    CPU(OS): ${TEMP_SUMMARY_OS:-N/A}
 $(if [ -n "$FAN_DETAILS" ]; then echo "  来源   : ${FAN_SOURCE:-IPMI}"; fi)
 $(if [ -n "$FAN_DETAILS" ]; then
     echo "  风扇明细:"

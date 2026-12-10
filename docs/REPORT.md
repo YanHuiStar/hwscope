@@ -838,3 +838,20 @@ logs/remote_logs/                           # 远程采集归档（独立）
 - **NVIDIA / AMD**：已由真机样本回归（B200 / B300 / A100 / MI300X 等）。
 - **昇腾 / Intel / 国产加速卡**：代码路径与工具探测已实现，尚无真机样本，型号识别与输出解析标注「待真机校准」；无工具时回落 lspci 通用兜底，加速卡不会从报告中丢失。
 
+---
+
+**数据源优先级（v1.67.45 立规）**：**系统侧（OS）为基，BMC / Redfish 为兜底与校验**，有需要时才作为主源。
+
+| 指标 | 主源（系统侧） | 兜底 / 校验 |
+|---|---|---|
+| 整机 / 主机基板 / 机箱 SN | SMBIOS（dmidecode） | IPMI FRU、Redfish Chassis |
+| 电源颗数 | SMBIOS Type 39 **有效记录**（全占位记录不计） | IPMI PS*_Status 传感器 |
+| 风扇数量 / 转速 | lm-sensors → hwmon sysfs | IPMI 传感器（OS 无数据时）、SMBIOS Type 27 |
+| CPU 温度 | lm-sensors（coretemp/k10temp） | IPMI CPU_TEMP 传感器（两者并列展示、互为校验） |
+| 进风 / 内存 / PCH 温度 | — | IPMI 传感器（OS 侧通常不暴露） |
+| 内存 / 磁盘 / 网卡 / GPU | dmidecode、smartctl、lspci/ethtool、nvidia-smi | Redfish、DCGM |
+| 模组底板 SN / HMC | —（OS 侧不可见） | Redfish Chassis/Assembly、IPMI FRU、`--gpu-baseboard-sn` |
+| 固件版本 | nvidia-smi VBIOS / nvflash（InfoROM、构建日期） | Redfish FirmwareInventory |
+
+**原则**：任何「实物数量」都必须两侧对账；某侧缺数据不得推断为「没有」。
+**没采带外（无 `--bmc-ip`）时**报告会显式写明「本次未采集带外（Redfish）」，而不是写「未发现 / 未取到」。
