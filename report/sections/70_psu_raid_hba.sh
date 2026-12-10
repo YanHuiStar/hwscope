@@ -69,8 +69,22 @@ if [ -f "${dmidecode_psu}" ]; then
     # v1.49.18：去掉 `|| echo 0`——`grep -c` 无匹配时**既打印 0 又退出 1**，
     #   原写法会把结果变成两行 "0\n0"（实测 len=3），渲染成断行文案，
     #   且 `[ "0\n0" -ge 2 ]` 报错被 2>/dev/null 吞掉 → 验收的 SMBIOS 数量分支被跳过。
-    PSU_COUNT_DMI=$(grep -ci "System Power Supply" "${dmidecode_psu}" 2>/dev/null)
+    # v1.67.43：区分「有真实字段的记录」与「全占位记录」——全占位的很可能是空电源位。
+    #   实测某 Supermicro HGX：Type 39 共 8 条，PSU6/PSU7 的 Name/SN/Cap 全是占位
+    #   （To be filled by O.E.M. / Unknown），机器实际 6 颗；旧口径按"记录数"报 8 颗。
+    PSU_COUNT_DMI_ALL=$(grep -ci "System Power Supply" "${dmidecode_psu}" 2>/dev/null)
+    PSU_COUNT_DMI=$(grep -v "^#" "${dmidecode_psu}" 2>/dev/null | awk '
+        function ph(v) { return (v ~ /^[[:space:]]*$/ || v ~ /To [Bb]e [Ff]illed/ || v ~ /Not Specified/ || v ~ /Default string/ || v ~ /^UNKNOWN$/ || v ~ /^Unknown$/ || v ~ /^N\/A$/) }
+        function flush() { if (n != "" && real) c++ ; n=""; real=0 }
+        /System Power Supply/ { flush(); idx++; next }
+        /Location:/ { loc=$NF; gsub(/^[A-Za-z][A-Za-z]*_/, "", loc); split(loc, a, "PSU"); n=(a[2]!=""?a[2]:idx) }
+        /^[[:space:]]*Name:/          { v=$0; sub(/.*: /,"",v); if (!ph(v)) real=1 }
+        /^[[:space:]]*Manufacturer:/  { v=$0; sub(/.*: /,"",v); if (!ph(v)) real=1 }
+        /^[[:space:]]*Serial Number:/ { v=$0; sub(/.*: /,"",v); if (!ph(v)) real=1 }
+        END { flush(); print c+0 }')
     [ -n "$PSU_COUNT_DMI" ] || PSU_COUNT_DMI=0
+    [ -n "$PSU_COUNT_DMI_ALL" ] || PSU_COUNT_DMI_ALL=0
+    PSU_COUNT_DMI_PH=$(( PSU_COUNT_DMI_ALL - PSU_COUNT_DMI ))
 fi
 # ─── 每颗电源状态传感器（PS*_Status / PS* Status，v1.49.18）───
 # 为什么必须有：gen_acceptance.sh 的「电源状态」项（v1.49.17 取代「电源冗余（N+N）」）
@@ -299,15 +313,31 @@ if [ -f "$_fru_src" ]; then
     #   改为：dmidecode 里**FRU 未覆盖的编号**追加为占位行，交由下方字段补全逻辑填型号/SN/容量。
     #   FRU 已覆盖的编号保持不动（FRU 是带内更权威的来源）。编号取 Location 去掉 A_/B_ 槽位前缀。
     if [ -f "${dmidecode_psu}" ] && grep -q "System Power Supply" "${dmidecode_psu}" 2>/dev/null; then
-        _dmi_nums=$(grep -v "^#" "${dmidecode_psu}" 2>/dev/null | awk '
-            /System Power Supply/ { idx++ }
-            /Location:/ {
-                loc=$NF
-                gsub(/^[A-Za-z][A-Za-z]*_/, "", loc)     # A_PSU0 / B_PSU3 → PSU0 / PSU3
-                split(loc, a, "PSU")
-                n = (a[2] != "" ? a[2] : idx)
-                if (n != "") print n
-            }')
+        # v1.67.43：区分「有真实字段的记录」与「全占位记录」——后者很可能是空电源位，
+        #   不能当成实装 PSU（实测某 Supermicro HGX：PSU6/PSU7 全为 To be filled，
+        #   IPMI PS6/PS7 亦 Not Readable，机器实际 6 颗电源）。
+        _dmi_scan=$(grep -v "^#" "${dmidecode_psu}" 2>/dev/null | awk '
+            function ph(v) { return (v ~ /^[[:space:]]*$/ || v ~ /To [Bb]e [Ff]illed/ || v ~ /Not Specified/ || v ~ /Default string/ || v ~ /^UNKNOWN$/ || v ~ /^Unknown$/ || v ~ /^N\/A$/) }
+            function emit() {
+                if (n == "") return
+                if (real) printf "R:%s\n", n; else printf "P:%s\n", n
+            }
+            /System Power Supply/ { emit(); idx++; n=""; real=0; loc=""; next }
+            /Location:/ { loc=$NF; gsub(/^[A-Za-z][A-Za-z]*_/, "", loc); split(loc, a, "PSU"); n = (a[2] != "" ? a[2] : idx) }
+            /^[[:space:]]*Name:/            { v=$0; sub(/.*: /,"",v); if (!ph(v)) real=1 }
+            /^[[:space:]]*Manufacturer:/    { v=$0; sub(/.*: /,"",v); if (!ph(v)) real=1 }
+            /^[[:space:]]*Serial Number:/   { v=$0; sub(/.*: /,"",v); if (!ph(v)) real=1 }
+            END { emit() }')
+        _dmi_nums=$(printf '%s\n' "$_dmi_scan" | sed -n 's/^R://p')
+        _dmi_ph_nums=$(printf '%s\n' "$_dmi_scan" | sed -n 's/^P://p')
+        # 占位记录里，只有 IPMI 明确报 ok 的才认为是"FRU 读不到但电源在位"
+        _psu_ipmi_ok() {   # $1 = 编号
+            local f="${BMC_DIR}/ipmi_sensors.log" v=""
+            [ -f "$f" ] || return 1
+            v=$(grep -aE "^(PS|PSU)$1[_ ]?(Status|status)" "$f" 2>/dev/null | head -1 | awk -F'|' '{gsub(/^ +| +$/,"",$2); print $2}')
+            case "$v" in ok|OK|0x1|1) return 0 ;; esac
+            return 1
+        }
         _have_nums=$(printf '%s\n' "$PSU_DETAILS" | grep -oE "^PSU[0-9]+" | sed 's/^PSU//')
         # v1.48.97：上游（FRU 解析 → 功耗补全）用 $( ) 接管道，末尾换行会被剥掉；
         #   若不补回来，本循环第一次追加的 "PSU0|..." 会拼到上一行 SN 之后
@@ -317,7 +347,12 @@ if [ -f "$_fru_src" ]; then
             *) PSU_DETAILS="${PSU_DETAILS}"$'\n' ;;
         esac
         _dmi_added=0
-        for _dn in $_dmi_nums; do
+        _dmi_add_list="$_dmi_nums"
+        for _pn in $_dmi_ph_nums; do
+            _psu_ipmi_ok "$_pn" && _dmi_add_list="$_dmi_add_list $_pn"
+        done
+        PSU_PH_SKIPPED=$(printf '%s\n' "$_dmi_ph_nums" | grep -c . 2>/dev/null || echo 0)
+        for _dn in $_dmi_add_list; do
             printf '%s\n' "$_have_nums" | grep -qx "$_dn" && continue
             _dmi_added=$(( _dmi_added + 1 ))
             PSU_DETAILS="${PSU_DETAILS}PSU${_dn}|N/A|N/A|N/A|N/A|N/A"$'\n'
@@ -534,7 +569,7 @@ if [ -f "$_fru_src" ]; then
                 # v1.67.30：FRU 里已有型号/SN 时不得声称「未暴露单电源 FRU」——按取证结果分流
                 _psu_fru_ok=$(printf '%s\n' "$PSU_DETAILS" | awk -F'|' 'NF>=5 && $5!="" && $5!="N/A" && $5!="—"{c++} END{print c+0}')
                 if [ "${_psu_fru_ok:-0}" -gt 0 ] 2>/dev/null; then
-                    PSU_PLATFORM_NOTE="该平台无任何 PSU 功率传感器（无逐颗 _Pin/_Pout、也无 Total_Power），故「当前功耗」整列为空——属平台限制，非采集失败。在位电源三口径一致：IPMI FRU ${_psu_fru_ok} 条、PS 状态传感器 ${PSU_STATUS_OK:-0} 颗均 ok、SMBIOS Type 39 记 ${PSU_COUNT_DMI} 条"
+                    PSU_PLATFORM_NOTE="该平台无任何 PSU 功率传感器（无逐颗 _Pin/_Pout、也无 Total_Power），故「当前功耗」整列为空——属平台限制，非采集失败。在位电源三口径一致：带内（SMBIOS/FRU）${_psu_fru_ok} 颗有型号与 SN、IPMI 状态传感器 ${PSU_STATUS_OK:-0} 颗均 ok、SMBIOS Type 39 有效记录 ${PSU_COUNT_DMI} 条"
                 else
                     # v1.67.30：FRU 里已有型号/SN 时不得声称「未暴露单电源 FRU」——按取证结果分流
                 _psu_fru_ok=$(printf '%s\n' "$PSU_DETAILS" | awk -F'|' 'NF>=5 && $5!="" && $5!="N/A" && $5!="—"{c++} END{print c+0}')
@@ -546,6 +581,12 @@ if [ -f "$_fru_src" ]; then
                 fi
                 ;;
         esac
+    # v1.67.43：SMBIOS 里未填充的电源记录（多半是空电源位）单独说明，避免与明细颗数"对不上"
+    if [ "${PSU_COUNT_DMI_PH:-0}" -gt 0 ] 2>/dev/null; then
+        PSU_PH_NOTE="SMBIOS 另有 ${PSU_COUNT_DMI_PH} 条电源记录未填充（多为空电源位/未装），未计入颗数"
+        PSU_PLATFORM_NOTE="${PSU_PLATFORM_NOTE:+${PSU_PLATFORM_NOTE%；}；}${PSU_PH_NOTE}"
+        PSU_PLATFORM_NOTE_LEVEL="${PSU_PLATFORM_NOTE_LEVEL:-info}"
+    fi
         # v1.49.0：PSU「当前功耗」列的 N/A 说明（区别于「平台无该传感器」）。
         #   实测 B300（B300-sample-a，22.224）8 颗电源中仅 PSU6/7 有带内输入功率读数（_Pin），
         #   其余由 SMBIOS/dmidecode 枚举；BMC 另有一组 B_PSU0~B_PSU5_Pout（输出功率）采用
@@ -556,7 +597,8 @@ if [ -f "$_fru_src" ]; then
         #   最终明细却只剩 7 行（PSU7 整行消失），与「电源配置 8 颗」自相矛盾。
         #   这里按 dmidecode 的 Location 编号对账，缺哪个补哪个（占位行，供电状态由下方传感器说明）。
         if [ -f "${dmidecode_psu:-}" ] && grep -q "System Power Supply" "${dmidecode_psu}" 2>/dev/null; then
-            _dmi_all=$(grep -v "^#" "${dmidecode_psu}" | awk '/System Power Supply/{idx++} /Location:/{loc=$NF; gsub(/^[A-Za-z]+_/,"",loc); split(loc,a,"PSU"); n=(a[2]!=""?a[2]:idx); if(n!="")print n}')
+            _dmi_all="$_dmi_nums"
+            for _pn in ${_dmi_ph_nums:-}; do _psu_ipmi_ok "$_pn" && _dmi_all="$_dmi_all $_pn"; done
             # v1.67.42：$( ) 会剥掉末尾换行，直接追加会让新行粘到上一行尾（实测把 PSU6 粘成上一行
             #   功耗列的 "N/APSU6"，PSU6 整行消失）。追加前先把尾换行补回来。
             case "${PSU_DETAILS:-}" in
