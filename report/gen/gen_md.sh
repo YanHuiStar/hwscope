@@ -690,6 +690,7 @@ $(if [ -n "${GPU_XID:-}" ]; then
     echo '```'
 fi)
 
+$( _ml=0; [ "${GPU_COUNT:-0}" -ge 4 ] 2>/dev/null && _ml=1; printf '%s' "${PLATFORM:-}" | grep -qE 'SXM|OAM|_head' && _ml=1; if [ "$_ml" -eq 1 ] && [ "${REDFISH_OK:-0}" -ne 1 ] && [ -z "${HGX_BOARD_SN:-}" ] && [ -z "${HMC_CARD_SN:-}" ]; then echo "## 模组"; echo ""; echo "> 本次**未采集带外（Redfish）**：模组底板 / HMC 的 SN 与部件号只能从 BMC 带外读取，当前只有带内数据。"; echo "> 如需该段信息，重采时加 --bmc-ip <BMC地址>，或用 --gpu-baseboard-sn 手工录入底板 SN。"; echo ""; fi )
 $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-}" ]; then
     echo ""
     echo "## 模组"

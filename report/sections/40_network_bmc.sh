@@ -427,6 +427,11 @@ _is_placeholder() {
 }
 
 load_manifest "${BMC_DIR}" redfish_chassis "redfish_chassis.log"
+# v1.67.44：是否真的采到带外（Redfish）数据——82/86 个历史目录没有 redfish 日志，
+#   这种"没采"和"采了但平台不提供"必须分开说，不能都写成"未发现/未取到"。
+REDFISH_OK=0
+if [ -f "${redfish_chassis:-}" ] && grep -qav '^#' "${redfish_chassis}" 2>/dev/null; then REDFISH_OK=1; fi
+if [ "$REDFISH_OK" -eq 0 ] && [ -f "${BMC_DIR}/redfish_extra.log" ]    && grep -qav '^#' "${BMC_DIR}/redfish_extra.log" 2>/dev/null; then REDFISH_OK=1; fi
 HGX_BOARD_SN=""; HGX_BOARD_PN=""; HGX_BOARD_MODEL=""; HGX_BOARD_SRC=""
 HGX_BOARD_PLACEHOLDER=0; CHASSIS_ROWS=""; CHASSIS_SELF_ONLY=0
 HMC_CARD_SN=""; HMC_CARD_MODEL=""; HMC_CARD_SRC=""; HMC_STATE=""
@@ -1120,7 +1125,9 @@ if [ -f "${redfish_chassis:-}" ]; then
     HMC_FW_VER=$(grep -a 'hmc-probe: HMC 固件版本' "${redfish_chassis}" 2>/dev/null | head -1 \
                  | sed 's/.*HMC 固件版本 *//' | tr -d '\r' | sed 's/^ *//; s/ *$//')
 fi
-if [ -n "$HMC_CARD_SN" ]; then
+if [ "${REDFISH_OK:-0}" -ne 1 ] && [ -z "$HMC_CARD_SN" ]; then
+    HMC_STATE=""          # v1.67.44：没采带外就不判"未发现"——没试过 ≠ 不存在
+elif [ -n "$HMC_CARD_SN" ]; then
     HMC_STATE="sn"
 elif [ -f "${redfish_chassis:-}" ] && grep -qa 'hmc-probe:.*HGX_FW_BMC_0.*在位' "${redfish_chassis}" 2>/dev/null; then
     HMC_STATE="present_no_sn"
