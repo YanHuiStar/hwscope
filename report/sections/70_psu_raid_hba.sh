@@ -851,8 +851,34 @@ done
 # RAID 硬件存在性（lspci 仅匹配 RAID bus controller 类目——SAS controller/Serial Attached SCSI 是
 # HBA 直通卡类目，归 HBA_PCI_PRESENT；排除 Intel VMD 虚拟 RAID 与 PCIe Switch 管理端点——
 # PEX89/97 交换机管理端点被 lspci 分类为 Serial Attached SCSI controller，非 RAID/HBA 卡）
+
 RAID_PCI_PRESENT=$(grep -iE "RAID bus controller" "${lspci_all}" 2>/dev/null | grep -viE "Intel.*VMD|Volume Management|PCIe Switch management endpoint|PEX89|PEX97" | head -1)
 RAID_VMD_PRESENT=$(grep -icE "RAID bus controller.*Intel.*VMD|Volume Management Device NVMe RAID" "${lspci_all}" 2>/dev/null)
+
+# ── v1.67.46：OS 侧 RAID 卡实体清单（无 storcli 也能列出"插着什么卡"）─────────
+#   数据全部来自已有采集：lspci（型号/BDF/子系统）、dmesg（驱动加载/FW Ready/机框/盘）、
+#   /sys/class/scsi_host（驱动绑定）。口径：系统侧为基，storcli 只补 VD/BBU/端口明细。
+RAID_OS_ROWS=""
+if [ -n "${RAID_PCI_PRESENT:-}" ]; then
+    _dm="${OUT}/os/dmesg_full.log"
+    while IFS= read -r _ln; do
+        [ -z "$_ln" ] && continue
+        _bdf=$(printf '%s' "$_ln" | awk '{print $1}')
+        # 去掉 lspci 的类别前缀（"RAID bus controller [0104]: "），只留厂商+型号
+        _desc=$(printf '%s' "$_ln" | sed 's/^[^ ]* //; s/^[A-Za-z ]*\[[0-9a-f]\{4\}\]: //')
+        # 驱动与状态（dmesg 里同一 BDF 的加载记录）
+        _drv=""; _state=""; _encl=""; _disks=0
+        if [ -f "$_dm" ]; then
+            _drv=$(grep -aoE "(megaraid_sas|mpt3sas|mpt2sas|smartpqi|hpsa|arcmsr|aacraid) (0000:)?${_bdf}:" "$_dm" 2>/dev/null | head -1 | awk '{print $1}')
+            grep -aq "${_bdf}: FW now in Ready state" "$_dm" 2>/dev/null && _state="FW Ready"
+            _encl=$(grep -a "Enclosure" "$_dm" 2>/dev/null | head -1 | grep -oE "BROADCOM [A-Za-z0-9_-]+|LSI [A-Za-z0-9_-]+" | head -1)
+            _disks=$(grep -acE "scsi [0-9]+:0:[0-9]+:0: Direct-Access" "$_dm" 2>/dev/null)
+        fi
+        [ -z "$_drv" ] && [ -f "${OUT}/os/lsmod_all.log" ] && \
+            _drv=$(grep -oE "^(megaraid_sas|mpt3sas|smartpqi|hpsa)" "${OUT}/os/lsmod_all.log" 2>/dev/null | head -1)
+        RAID_OS_ROWS="${RAID_OS_ROWS}${_bdf}|${_desc}|${_drv:-—}|${_state:-—}|${_encl:-—}|${_disks:-0}"$'\n'
+    done < <(printf '%s\n' "$RAID_PCI_PRESENT")
+fi
 # Linux 软件 RAID（mdadm /proc/mdstat：md 设备列表，如 "md0 : active raid1 sda1 sdb1"）
 MD_RAID_LIST=""
 # v1.52.12：软 RAID 明细 —— 原实现只 awk '{print $1}' 取设备名，把级别/成员盘/阵列健康
