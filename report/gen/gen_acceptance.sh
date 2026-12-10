@@ -952,6 +952,10 @@ gen_acceptance() {
         if [ "${ACC_NIC_ETH_COUNT:-0}" -gt 0 ] 2>/dev/null; then
             _ethd=$(_dist_str eth)
             echo "| 其它网卡 | ${ACC_NIC_ETH:-N/A} | 张 | ${ACC_NIC_ETH_COUNT}（${_ethd:-${ACC_NIC_ETH_PORT} 口}，共 ${ACC_NIC_ETH_PORT} 口） |"
+        [ "${RAID_HW_COUNT:-0}" -gt 0 ] 2>/dev/null \
+            && echo "| 阵列卡 | ${RAID_HW_MODEL:-RAID 控制器}（详见「RAID 控制器」段） | 张 | ${RAID_HW_COUNT} |"
+        [ -n "${HBA_PCI_PRESENT:-}" ] 2>/dev/null \
+            && echo "| HBA(直通卡) | $(printf '%s' "${HBA_PCI_PRESENT}" | sed 's/^[^ ]* //; s/^[A-Za-z ]*\[[0-9a-f]*\]: //; s/\[[0-9a-f:]*\]//g')（详见「HBA」段） | 张 | 1 |"
         if [ "${STORAGE_COUNT:-0}" -eq 0 ] 2>/dev/null && [ "${_stor_rows:-0}" -gt 0 ] 2>/dev/null; then
             # v1.61.0：项目名「存储」→「硬盘（内置）」；USB/虚拟盘不并入
             # v1.61.1：配置单只说明「无内置硬盘」，不列外置盘清单——
@@ -972,10 +976,6 @@ gen_acceptance() {
                 echo "| 硬盘 | ${ACC_DISK_MODEL:-N/A}（${STORAGE_TOTAL:-0}） | 块 | ${STORAGE_COUNT:-0} |"
             fi
         fi
-        [ "${RAID_HW_COUNT:-0}" -gt 0 ] 2>/dev/null \
-            && echo "| 阵列卡 | ${RAID_HW_MODEL:-RAID 控制器}（详见「RAID 控制器」段） | 张 | ${RAID_HW_COUNT} |"
-        [ -n "${HBA_PCI_PRESENT:-}" ] 2>/dev/null \
-            && echo "| HBA(直通卡) | $(printf '%s' "${HBA_PCI_PRESENT}" | sed 's/^[^ ]* //; s/^[A-Za-z ]*\[[0-9a-f]*\]: //; s/\[[0-9a-f:]*\]//g')（详见「HBA」段） | 张 | 1 |"
         fi
 
         # v1.52.17：区分「平台无本地数据盘」与「采集失败」。实测一台 ASUS B300 本机只有
