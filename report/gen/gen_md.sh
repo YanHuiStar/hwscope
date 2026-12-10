@@ -1462,7 +1462,7 @@ $(
         echo "| RAID 写缓存策略 | ${RAID_CACHE_POLICY} |"
     fi
     if [ "${GPUFW_VER_MISMATCH:-0}" = "1" ] 2>/dev/null; then
-        echo "| ⚠️ 驱动/FM 版本 | 驱动与 fabricmanager 版本不一致：会导致 NVSwitch SXid 10001、SOE 超时、post init 失败（重启不能自愈，须先统一版本） |"
+        echo "| ⚠️ 驱动/FM 版本 | 驱动与 fabricmanager 主次版本不同：可能导致 NVSwitch SXid 10001 / post init 失败；若确认是配套安装，请排查残留旧进程/旧二进制后重启复查 |"
     fi
     if [ -n "${PSU_REDUNDANCY:-}" ]; then echo "| 电源状态 | ${PSU_REDUNDANCY} |";     elif [ "${PSU_COUNT_DMI:-0}" -gt 0 ] 2>/dev/null || [ -n "${PSU_DETAILS:-}" ]; then         _psu_n=$(printf '%s
 ' "${PSU_DETAILS:-}" | grep -cE '^PSU[0-9]+');         echo "| 电源状态 | ${_psu_n:-0} 颗在位（该平台无冗余状态传感器） |"; fi

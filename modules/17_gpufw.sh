@@ -212,7 +212,7 @@ run_gpufw() {
                 _fm_mm=$(printf '%s' "$_fm_v"  | cut -d. -f1,2)
                 if [ "$_drv_mm" != "$_fm_mm" ]; then
                     echo "GPUFW_VER_MISMATCH=1"
-                    printf '⚠️ 版本不一致 : 驱动 %s ≠ fabricmanager %s —— NVSwitch 会出现 SXid 10001 / SOE 超时 /\n' "$_drv_v" "$_fm_v"
+                    printf '⚠️ 版本对照 : 驱动 %s ≠ fabricmanager %s —— 若确认是配套安装，优先排查残留旧进程/旧二进制；\n' "$_drv_v" "$_fm_v"
                     printf '                post init 失败；**重启不能自愈，必须先把 fabricmanager 升/降到与驱动一致**。\n'
                 else
                     echo "GPUFW_VER_MISMATCH=0"
