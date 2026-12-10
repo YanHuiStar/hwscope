@@ -921,6 +921,30 @@ gen_acceptance() {
         else
             echo "| GPU | 未识别到（${MACHINE_CLASS_LABEL:-${PLATFORM_LABEL:-N/A}}） | — | — |"
         fi
+        if [ "${STORAGE_COUNT:-0}" -eq 0 ] 2>/dev/null && [ "${_stor_rows:-0}" -gt 0 ] 2>/dev/null; then
+            # v1.61.0：项目名「存储」→「硬盘（内置）」；USB/虚拟盘不并入
+            # v1.61.1：配置单只说明「无内置硬盘」，不列外置盘清单——
+            #   设备名/容量/接口属于存储段「外置/USB 介质」那一行，塞进配置单又长又重复。
+            if [ -n "${USB_LIST:-}" ] || [ "${VIRT_DEV:-0}" -gt 0 ] 2>/dev/null; then
+                echo "| 硬盘 | 无内置硬盘（系统运行于外置介质，明细见「存储」段） | 块 | 0 |"
+            else
+                echo "| 硬盘 | 无内置硬盘（未配内置盘） | 块 | 0 |"
+            fi
+        else
+            if [ -n "${ACC_DISK_SPEC:-}" ]; then
+                _cntcell="${STORAGE_COUNT:-0}"
+                if [ -n "${ACC_DISK_GRP_N:-}" ] && [ "${ACC_DISK_GRP_N}" != "${STORAGE_COUNT:-0}" ]; then
+                    _cntcell="${STORAGE_COUNT:-0}（其中物理盘 ${ACC_DISK_GRP_N}）"
+                fi
+                echo "| 硬盘 | ${ACC_DISK_SPEC}（共 ${STORAGE_TOTAL:-0}） | 块 | ${_cntcell} |"
+            else
+                echo "| 硬盘 | ${ACC_DISK_MODEL:-N/A}（${STORAGE_TOTAL:-0}） | 块 | ${STORAGE_COUNT:-0} |"
+            fi
+        fi
+        [ "${RAID_HW_COUNT:-0}" -gt 0 ] 2>/dev/null \
+            && echo "| 阵列卡 | ${RAID_HW_MODEL:-RAID 控制器}（详见「RAID 控制器」段） | 张 | ${RAID_HW_COUNT} |"
+        [ -n "${HBA_PCI_PRESENT:-}" ] 2>/dev/null \
+            && echo "| HBA(直通卡) | $(printf '%s' "${HBA_PCI_PRESENT}" | sed 's/^[^ ]* //; s/^[A-Za-z ]*\[[0-9a-f]*\]: //; s/\[[0-9a-f:]*\]//g')（详见「HBA」段） | 张 | 1 |"
         if [ "${ACC_NIC_IB_NONE:-0}" = "1" ] 2>/dev/null; then
             # v1.61.4：明显不是直连形态 → 直接写「无」，不再是"未判定（不推定）"这类口语化解释
             echo "| 计算网卡 | 无（本机网卡均为通用 PCIe 网卡） | 张 | 0 |"
@@ -959,26 +983,6 @@ gen_acceptance() {
         #   让读者以为「没采到数据」；实际是「该机未配本地数据盘」（GPU 服务器常走网络存储）。
         #   判据：block_devices_all 有非注释数据行 → 采集本身成功。
         _stor_rows=$([ -f "${block_devices_all:-}" ] && grep -vcE '^#|^$' "${block_devices_all}" 2>/dev/null || echo 0)
-        if [ "${STORAGE_COUNT:-0}" -eq 0 ] 2>/dev/null && [ "${_stor_rows:-0}" -gt 0 ] 2>/dev/null; then
-            # v1.61.0：项目名「存储」→「硬盘（内置）」；USB/虚拟盘不并入
-            # v1.61.1：配置单只说明「无内置硬盘」，不列外置盘清单——
-            #   设备名/容量/接口属于存储段「外置/USB 介质」那一行，塞进配置单又长又重复。
-            if [ -n "${USB_LIST:-}" ] || [ "${VIRT_DEV:-0}" -gt 0 ] 2>/dev/null; then
-                echo "| 硬盘 | 无内置硬盘（系统运行于外置介质，明细见「存储」段） | 块 | 0 |"
-            else
-                echo "| 硬盘 | 无内置硬盘（未配内置盘） | 块 | 0 |"
-            fi
-        else
-            if [ -n "${ACC_DISK_SPEC:-}" ]; then
-                _cntcell="${STORAGE_COUNT:-0}"
-                if [ -n "${ACC_DISK_GRP_N:-}" ] && [ "${ACC_DISK_GRP_N}" != "${STORAGE_COUNT:-0}" ]; then
-                    _cntcell="${STORAGE_COUNT:-0}（其中物理盘 ${ACC_DISK_GRP_N}）"
-                fi
-                echo "| 硬盘 | ${ACC_DISK_SPEC}（共 ${STORAGE_TOTAL:-0}） | 块 | ${_cntcell} |"
-            else
-                echo "| 硬盘 | ${ACC_DISK_MODEL:-N/A}（${STORAGE_TOTAL:-0}） | 块 | ${STORAGE_COUNT:-0} |"
-            fi
-        fi
         # v1.62.39：数量按「实际在位」计（空槽占位记录不算电源），三个分支统一
         _acc_psu_inplace=${ACC_PSU_COUNT:-0}
         # v1.62.43：明细表已剔除 0 W 记录，ACC_PSU_COUNT 就是在位电源数，不再二次相减（否则 6-2 得 4）
@@ -1001,8 +1005,6 @@ gen_acceptance() {
         # v1.54.12：风扇补进概览——原来只在正文有，配置单/交接单上看不到。
         #   （阵列不进概览：硬件概览只列硬件部件，阵列属 RAID 段，有阵列卡时在 RAID 控制器段呈现。）
         if [ "${FAN_DATA_OK:-0}" -eq 1 ] 2>/dev/null; then
-        [ "${RAID_HW_COUNT:-0}" -gt 0 ] 2>/dev/null \
-            && echo "| 阵列卡 | ${RAID_HW_MODEL:-RAID 控制器}（详见「RAID 控制器」段） | 张 | ${RAID_HW_COUNT} |"
             echo "| 风扇 | ${FAN_COUNT_BREAKDOWN:-${FAN_COUNT:-0}} | 个 | ${FAN_COUNT:-0} |"
         fi
         # v1.54.27：① 无 BMC 的平台不显示本行（原先恒写 `BMC（固件 N/A）` 属噪音）
