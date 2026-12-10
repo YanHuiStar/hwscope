@@ -891,10 +891,16 @@ else
                 echo "| ${_ri} | ${_rbdf} | ${_rdesc} | ${_rdrv:-—} | ${_rstate:-—} | ${_rencl:-—} | ${_rdsk:-0} |"
             done < <(printf '%s\n' "$RAID_OS_ROWS")
             echo ""
-            echo "> 以上来自系统侧（lspci / dmesg）。**虚拟盘 / 缓存电池(BBU) / 端口与物理盘明细需 storcli64**（安装后重跑 report 即可补全）。"
-            echo "> 若现场未接硬盘或未装电池，本报告只体现为「控制器在位、无 VD、BBU 未知」——属装配/接线状态，不是故障。"
+            echo "> 以上来自系统侧（lspci / dmesg）。"
+            _rdisk_sum=$(printf '%s\n' "${RAID_OS_ROWS:-}" | awk -F'|' '{s+=$6} END{print s+0}')
+            if [ "${_rdisk_sum:-0}" -eq 0 ] 2>/dev/null; then
+                echo "> **未见该控制器下的物理盘**（dmesg 无 Direct-Access 盘）：若现场已插盘，请检查背板线缆与盘位供电；"
+                echo "> 若确实未接线，属**装配未完成**，不影响本机 NVMe 直连存储的使用。"
+            fi
+            echo "> **缓存电池（BBU/超级电容）状态需 storcli64 才能读取** —— 本报告「未读到」不代表电池缺失或故障。"
+            echo "> 虚拟盘（VD）/ 端口 / 逐盘明细同样需 storcli64：安装后重跑 report 即可补全。"
         else
-        echo "> ⚠️ 检测到 RAID 控制器（$(echo "$RAID_PCI_PRESENT" | sed 's/.*: //' | xargs)），但 storcli64 未安装或采集失败——RAID 配置/虚拟盘/底层盘信息不可用，需现场安装 storcli64 后重采"
+            echo "> ⚠️ 检测到 RAID 控制器（$(echo "$RAID_PCI_PRESENT" | sed 's/.*: //' | xargs)），但 storcli64 未安装或采集失败——RAID 配置/虚拟盘/底层盘信息不可用，需现场安装 storcli64 后重采"
         fi
     elif [ -n "$MD_RAID_LIST" ]; then
         echo "## RAID 控制器"

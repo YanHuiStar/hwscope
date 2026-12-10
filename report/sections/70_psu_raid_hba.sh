@@ -872,7 +872,9 @@ if [ -n "${RAID_PCI_PRESENT:-}" ]; then
             _drv=$(grep -aoE "(megaraid_sas|mpt3sas|mpt2sas|smartpqi|hpsa|arcmsr|aacraid) (0000:)?${_bdf}:" "$_dm" 2>/dev/null | head -1 | awk '{print $1}')
             grep -aq "${_bdf}: FW now in Ready state" "$_dm" 2>/dev/null && _state="FW Ready"
             _encl=$(grep -a "Enclosure" "$_dm" 2>/dev/null | head -1 | grep -oE "BROADCOM [A-Za-z0-9_-]+|LSI [A-Za-z0-9_-]+" | head -1)
-            _disks=$(grep -acE "scsi [0-9]+:0:[0-9]+:0: Direct-Access" "$_dm" 2>/dev/null)
+            # v1.67.47：只统计**真硬盘**——排除 USB 系统盘/读卡器等（实测本机唯一 Direct-Access 是
+            #   Acer SSD RE100 的 USB 桥，误算成 RAID 卡下挂了 1 块盘）
+            _disks=$(grep -aE "scsi [0-9]+:[0-9]+:[0-9]+:[0-9]+: Direct-Access" "$_dm" 2>/dev/null                      | grep -viE "USB|RE100|Flash|Card ?Reader|Disk 8\.07" | grep -c . 2>/dev/null || echo 0)
         fi
         [ -z "$_drv" ] && [ -f "${OUT}/os/lsmod_all.log" ] && \
             _drv=$(grep -oE "^(megaraid_sas|mpt3sas|smartpqi|hpsa)" "${OUT}/os/lsmod_all.log" 2>/dev/null | head -1)
