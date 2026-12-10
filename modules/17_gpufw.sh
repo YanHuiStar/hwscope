@@ -197,6 +197,27 @@ run_gpufw() {
             _mst_loaded=no
             grep -qE '^mst_pciconf[[:space:]]' /proc/modules 2>/dev/null && _mst_loaded=yes
             printf 'MST 状态   : /dev/mst 节点 %s 个；mst_pciconf 已加载=%s\n' "$_mst_nodes" "$_mst_loaded"
+            # v1.67.48：驱动 vs fabricmanager 版本一致性 —— 实测版本不一致时会出现
+            #   "Version mismatch, kernel version <驱动>, user version <FM>" →
+            #   nvidia-nvswitch*: Non-fatal PRI WRITE SYSB error (SXid 10001) / SOE command timeout /
+            #   "Failed during device post init"。这种不一致**重启也不能自愈**，必须先统一版本。
+            _drv_v=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1 | tr -d ' ')
+            _fm_v=""
+            _fm_v=$(nv-fabricmanager --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1)
+            [ -z "$_fm_v" ] && _fm_v=$(dpkg -l 2>/dev/null | awk '/nvidia-fabricmanager/ && $1=="ii" {print $3; exit}' | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1)
+            [ -z "$_fm_v" ] && _fm_v=$(rpm -qa 2>/dev/null | grep -m1 fabricmanager | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1)
+            printf '驱动版本   : %s\nfabricmgr  : %s\n' "${_drv_v:-未知}" "${_fm_v:-未安装/未取到}"
+            if [ -n "${_drv_v:-}" ] && [ -n "${_fm_v:-}" ]; then
+                _drv_mm=$(printf '%s' "$_drv_v" | cut -d. -f1,2)
+                _fm_mm=$(printf '%s' "$_fm_v"  | cut -d. -f1,2)
+                if [ "$_drv_mm" != "$_fm_mm" ]; then
+                    echo "GPUFW_VER_MISMATCH=1"
+                    printf '⚠️ 版本不一致 : 驱动 %s ≠ fabricmanager %s —— NVSwitch 会出现 SXid 10001 / SOE 超时 /\n' "$_drv_v" "$_fm_v"
+                    printf '                post init 失败；**重启不能自愈，必须先把 fabricmanager 升/降到与驱动一致**。\n'
+                else
+                    echo "GPUFW_VER_MISMATCH=0"
+                fi
+            fi
             printf '建议       : 本模块停过 GPU 服务并卸过驱动。**接下来要跑 FLD/one-diag 等诊断工具前请先重启**\n'
             printf '             （实测不重启时 FLD 的 mst restart 会报 mst_pciconf module is in use → Unable to start MST）\n' 
             if [ "$gpu_after" != "${GPUFW_GPU_BEFORE:-0}" ] || [ "$ns_after" != "${GPUFW_NS_BEFORE:-0}" ]; then

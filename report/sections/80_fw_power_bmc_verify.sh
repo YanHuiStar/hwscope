@@ -202,6 +202,9 @@ if [ -f "${gpufw_devices:-/nonexistent}" ]; then
 fi
 if [ "${_gpufw_data_n:-0}" -gt 0 ] 2>/dev/null; then
     GPUFW_ACTIVE=1
+
+    # v1.67.48：--gpu-fw 采完后若驱动与 fabricmanager 版本不一致，采集端会写 GPUFW_VER_MISMATCH=1
+    GPUFW_VER_MISMATCH=""; [ "$(grep -ac 'GPUFW_VER_MISMATCH=1' "${OUT}/gpufw/nvflash_audit.log" 2>/dev/null)" != "0" ] && GPUFW_VER_MISMATCH=1
     # GPU 逐卡（一致性问题最常出在这里）
     GPUFW_DEV_ROWS=$(grep -v '^idx,' "${gpufw_devices}" 2>/dev/null | awk -F, '
         $2 == "GPU" { n++; printf "| %s | %s | %s | %s | %s |\n", n, $3, $5, $6, $10 }')
