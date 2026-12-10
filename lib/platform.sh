@@ -385,8 +385,13 @@ classify_machine() {
     # ─── v1.54.41：判定依据与缺失信号（报告「设备形态」行与验收口径展示）─────────
     local _miss=""
     local _chassis_weak=0
+    # v1.67.50：区分"字段为空"与"BIOS 填了 Other"——原来两者都写「chassis 类型未提供」，
+    #   而实测机器是 BIOS 明确填了 Other（不是没提供）。括号会被后面的压缩逻辑删掉，
+    #   所以这里直接写成**不带括号也能读通**的短句。
     case "${_chassis:-}" in
-        ""|*Other*|*Unknown*) _miss="chassis 类型未提供（BIOS 填 Other / 无 dmidecode 数据）"; _chassis_weak=1 ;;
+        "") _miss="chassis 类型未提供"; _chassis_weak=1 ;;
+        *Other*) _miss="SMBIOS chassis 类型填的是 Other（BIOS 未填具体形态）"; _chassis_weak=1 ;;
+        *Unknown*) _miss="SMBIOS chassis 类型为 Unknown"; _chassis_weak=1 ;;
     esac
     # BMC 缺失只在「chassis 也不可用」时才写进依据说明——台式机/笔记本本来就没 BMC，
     # 单列出来只是噪音（实测某 Supermicro SXM 样本曾被拼出「；；结论」这种残句）
