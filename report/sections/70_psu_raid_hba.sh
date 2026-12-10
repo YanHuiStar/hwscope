@@ -881,6 +881,14 @@ if [ -n "${RAID_PCI_PRESENT:-}" ]; then
         RAID_OS_ROWS="${RAID_OS_ROWS}${_bdf}|${_desc}|${_drv:-—}|${_state:-—}|${_encl:-—}|${_disks:-0}"$'\n'
     done < <(printf '%s\n' "$RAID_PCI_PRESENT")
 fi
+
+# v1.67.51：硬件概览 / 清单预览要能列出「插着什么阵列卡」（原来只有 RAID 段里有）
+RAID_HW_MODEL=""; RAID_HW_COUNT=0
+if [ -n "${RAID_OS_ROWS:-}" ]; then
+    RAID_HW_COUNT=$(printf '%s\n' "$RAID_OS_ROWS" | grep -c '|')
+    RAID_HW_MODEL=$(printf '%s\n' "$RAID_OS_ROWS" | head -1 | awk -F'|' '{print $2}' \
+        | sed 's/\[[0-9a-fA-F:]*\]//g; s#^Broadcom / LSI ##; s#^NVIDIA ##; s#^LSI ##; s/  */ /g; s/ *$//')
+fi
 # Linux 软件 RAID（mdadm /proc/mdstat：md 设备列表，如 "md0 : active raid1 sda1 sdb1"）
 MD_RAID_LIST=""
 # v1.52.12：软 RAID 明细 —— 原实现只 awk '{print $1}' 取设备名，把级别/成员盘/阵列健康

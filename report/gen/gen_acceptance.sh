@@ -1001,6 +1001,8 @@ gen_acceptance() {
         # v1.54.12：风扇补进概览——原来只在正文有，配置单/交接单上看不到。
         #   （阵列不进概览：硬件概览只列硬件部件，阵列属 RAID 段，有阵列卡时在 RAID 控制器段呈现。）
         if [ "${FAN_DATA_OK:-0}" -eq 1 ] 2>/dev/null; then
+        [ "${RAID_HW_COUNT:-0}" -gt 0 ] 2>/dev/null \
+            && echo "| 阵列卡 | ${RAID_HW_MODEL:-RAID 控制器}（详见「RAID 控制器」段） | 张 | ${RAID_HW_COUNT} |"
             echo "| 风扇 | ${FAN_COUNT_BREAKDOWN:-${FAN_COUNT:-0}} | 个 | ${FAN_COUNT:-0} |"
         fi
         # v1.54.27：① 无 BMC 的平台不显示本行（原先恒写 `BMC（固件 N/A）` 属噪音）

@@ -119,7 +119,9 @@ gen_hwinfo() {
             [ "${GPU_PCI_N:-0}" -gt "${GPU_COUNT:-0}" ] 2>/dev/null && _gn=${GPU_PCI_N}
             echo "| GPU | $(hw_md "$p_gpu") | 张 | ${_gn} |"
         fi
-        [ -n "${ACC_NIC_IB_COUNT:-}" ] && [ "${ACC_NIC_IB_COUNT:-0}" -gt 0 ] 2>/dev/null \
+                [ "${RAID_HW_COUNT:-0}" -gt 0 ] 2>/dev/null \
+            && echo "| 阵列卡 | $(hw_md "${RAID_HW_MODEL:-RAID 控制器}") | 张 | ${RAID_HW_COUNT} |"
+[ -n "${ACC_NIC_IB_COUNT:-}" ] && [ "${ACC_NIC_IB_COUNT:-0}" -gt 0 ] 2>/dev/null \
             && echo "| 计算网卡 | $(hw_md "$(hw_short "$p_nic_c")") | 张 | ${ACC_NIC_IB_COUNT} |"
         [ -n "${ACC_NIC_ETH_COUNT:-}" ] && [ "${ACC_NIC_ETH_COUNT:-0}" -gt 0 ] 2>/dev/null \
             && echo "| 其它网卡 | $(hw_md "$(hw_short "$p_nic_o")") | 张 | ${ACC_NIC_ETH_COUNT} |"
