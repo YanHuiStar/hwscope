@@ -921,30 +921,6 @@ gen_acceptance() {
         else
             echo "| GPU | 未识别到（${MACHINE_CLASS_LABEL:-${PLATFORM_LABEL:-N/A}}） | — | — |"
         fi
-        if [ "${STORAGE_COUNT:-0}" -eq 0 ] 2>/dev/null && [ "${_stor_rows:-0}" -gt 0 ] 2>/dev/null; then
-            # v1.61.0：项目名「存储」→「硬盘（内置）」；USB/虚拟盘不并入
-            # v1.61.1：配置单只说明「无内置硬盘」，不列外置盘清单——
-            #   设备名/容量/接口属于存储段「外置/USB 介质」那一行，塞进配置单又长又重复。
-            if [ -n "${USB_LIST:-}" ] || [ "${VIRT_DEV:-0}" -gt 0 ] 2>/dev/null; then
-                echo "| 硬盘 | 无内置硬盘（系统运行于外置介质，明细见「存储」段） | 块 | 0 |"
-            else
-                echo "| 硬盘 | 无内置硬盘（未配内置盘） | 块 | 0 |"
-            fi
-        else
-            if [ -n "${ACC_DISK_SPEC:-}" ]; then
-                _cntcell="${STORAGE_COUNT:-0}"
-                if [ -n "${ACC_DISK_GRP_N:-}" ] && [ "${ACC_DISK_GRP_N}" != "${STORAGE_COUNT:-0}" ]; then
-                    _cntcell="${STORAGE_COUNT:-0}（其中物理盘 ${ACC_DISK_GRP_N}）"
-                fi
-                echo "| 硬盘 | ${ACC_DISK_SPEC}（共 ${STORAGE_TOTAL:-0}） | 块 | ${_cntcell} |"
-            else
-                echo "| 硬盘 | ${ACC_DISK_MODEL:-N/A}（${STORAGE_TOTAL:-0}） | 块 | ${STORAGE_COUNT:-0} |"
-            fi
-        fi
-        [ "${RAID_HW_COUNT:-0}" -gt 0 ] 2>/dev/null \
-            && echo "| 阵列卡 | ${RAID_HW_MODEL:-RAID 控制器}（详见「RAID 控制器」段） | 张 | ${RAID_HW_COUNT} |"
-        [ -n "${HBA_PCI_PRESENT:-}" ] 2>/dev/null \
-            && echo "| HBA(直通卡) | $(printf '%s' "${HBA_PCI_PRESENT}" | sed 's/^[^ ]* //; s/^[A-Za-z ]*\[[0-9a-f]*\]: //; s/\[[0-9a-f:]*\]//g')（详见「HBA」段） | 张 | 1 |"
         if [ "${ACC_NIC_IB_NONE:-0}" = "1" ] 2>/dev/null; then
             # v1.61.4：明显不是直连形态 → 直接写「无」，不再是"未判定（不推定）"这类口语化解释
             echo "| 计算网卡 | 无（本机网卡均为通用 PCIe 网卡） | 张 | 0 |"
@@ -976,6 +952,30 @@ gen_acceptance() {
         if [ "${ACC_NIC_ETH_COUNT:-0}" -gt 0 ] 2>/dev/null; then
             _ethd=$(_dist_str eth)
             echo "| 其它网卡 | ${ACC_NIC_ETH:-N/A} | 张 | ${ACC_NIC_ETH_COUNT}（${_ethd:-${ACC_NIC_ETH_PORT} 口}，共 ${ACC_NIC_ETH_PORT} 口） |"
+        if [ "${STORAGE_COUNT:-0}" -eq 0 ] 2>/dev/null && [ "${_stor_rows:-0}" -gt 0 ] 2>/dev/null; then
+            # v1.61.0：项目名「存储」→「硬盘（内置）」；USB/虚拟盘不并入
+            # v1.61.1：配置单只说明「无内置硬盘」，不列外置盘清单——
+            #   设备名/容量/接口属于存储段「外置/USB 介质」那一行，塞进配置单又长又重复。
+            if [ -n "${USB_LIST:-}" ] || [ "${VIRT_DEV:-0}" -gt 0 ] 2>/dev/null; then
+                echo "| 硬盘 | 无内置硬盘（系统运行于外置介质，明细见「存储」段） | 块 | 0 |"
+            else
+                echo "| 硬盘 | 无内置硬盘（未配内置盘） | 块 | 0 |"
+            fi
+        else
+            if [ -n "${ACC_DISK_SPEC:-}" ]; then
+                _cntcell="${STORAGE_COUNT:-0}"
+                if [ -n "${ACC_DISK_GRP_N:-}" ] && [ "${ACC_DISK_GRP_N}" != "${STORAGE_COUNT:-0}" ]; then
+                    _cntcell="${STORAGE_COUNT:-0}（其中物理盘 ${ACC_DISK_GRP_N}）"
+                fi
+                echo "| 硬盘 | ${ACC_DISK_SPEC}（共 ${STORAGE_TOTAL:-0}） | 块 | ${_cntcell} |"
+            else
+                echo "| 硬盘 | ${ACC_DISK_MODEL:-N/A}（${STORAGE_TOTAL:-0}） | 块 | ${STORAGE_COUNT:-0} |"
+            fi
+        fi
+        [ "${RAID_HW_COUNT:-0}" -gt 0 ] 2>/dev/null \
+            && echo "| 阵列卡 | ${RAID_HW_MODEL:-RAID 控制器}（详见「RAID 控制器」段） | 张 | ${RAID_HW_COUNT} |"
+        [ -n "${HBA_PCI_PRESENT:-}" ] 2>/dev/null \
+            && echo "| HBA(直通卡) | $(printf '%s' "${HBA_PCI_PRESENT}" | sed 's/^[^ ]* //; s/^[A-Za-z ]*\[[0-9a-f]*\]: //; s/\[[0-9a-f:]*\]//g')（详见「HBA」段） | 张 | 1 |"
         fi
 
         # v1.52.17：区分「平台无本地数据盘」与「采集失败」。实测一台 ASUS B300 本机只有
