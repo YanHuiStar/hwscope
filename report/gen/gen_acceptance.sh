@@ -398,7 +398,7 @@ gen_acceptance() {
             [ "${PSU_PH_N:-0}" -gt 0 ] 2>/dev/null && _unk_kind="SMBIOS 0 W 记录（无额定容量，不对应独立 AC 接口）"
             _psu_unk_note="；另有 ${PSU_STATUS_UNK} 个电源位传感器报 Not Readable（${PSU_STATUS_UNK_D}）——${_unk_kind}，判为未装/非电源，不是电源故障"
         fi
-        add_item "电源状态" "PASS" "${PSU_STATUS_OK} 颗在位电源状态正常（IPMI PS*_Status=0x1${_psu_unk_note}${PSU_STATUS_TEMP:+；温度 ${PSU_STATUS_TEMP}}${PSU_STATUS_PWR:+；功耗 ${PSU_STATUS_PWR}}）${_pwr_slot}${_pwr_red}"
+        add_item "电源状态" "PASS" "${PSU_STATUS_OK} 颗在位电源状态正常（IPMI ${PSU_STATUS_SEM_NOTE:-PS*_Status=0x1}${_psu_unk_note}${PSU_STATUS_TEMP:+；温度 ${PSU_STATUS_TEMP}}${PSU_STATUS_PWR:+；功耗 ${PSU_STATUS_PWR}}）${_pwr_slot}${_pwr_red}"
     elif [ "${_pcf}" -ge 2 ] 2>/dev/null; then
         add_item "电源状态" "PASS" "SMBIOS/FRU 确认 ${_pcf} 颗电源在位（该平台 IPMI 未暴露电源状态传感器，按在位数量判定）${_pwr_slot}${_pwr_red}"
     elif [ -n "${PSU_DETAILS:-}" ]; then

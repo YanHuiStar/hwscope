@@ -160,7 +160,10 @@ if [ -n "$_psu_st_src" ]; then
     # v1.67.60：记录该平台的状态量语义，供报告/验收如实表述（不要一律写「PS*_Status=0x1」）
     PSU_STATUS_SEM_NOTE="PS*_Status=0x1"
     if grep -aqE '^PS[0-9]+[ _]?Status[^|]*\|[^|]*\|[[:space:]]*discrete' "$_psu_st_src" 2>/dev/null; then
-        PSU_STATUS_SEM_NOTE="PS*_Status 离散状态量无告警事件（该平台以 0x0 表示正常，不提供 ok/fail 语义）"
+        PSU_STATUS_SEM_NOTE="PS*_Status 离散状态量无告警事件，该平台以 0x0 表示正常"
+    elif grep -aqE '^PS[0-9]+[ _]?Status[^|]*\|[[:space:]]*0x0+[[:space:]]*\|' "$_psu_st_src" 2>/dev/null; then
+        # v1.67.61：sdr list 形态 `PS1_Status | 0x00 | ok`——该平台 0x00 表示正常，不能写「=0x1」
+        PSU_STATUS_SEM_NOTE="PS*_Status=0x00，该平台以 0 表示正常"
     fi
     # 温度佐证（PS*_Temp 最高值）；功耗佐证（PSU* Power In / PS*_Pin / PWR_PSU* 合计）
     _psu_temp_max=$(grep -vh "^#" "${PSU_DIR}/ipmi_psu_sensors.log" "${BMC_DIR}/ipmi_sensors_temp.log" 2>/dev/null \
