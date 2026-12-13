@@ -119,10 +119,14 @@ gen_hwinfo() {
             [ "${GPU_PCI_N:-0}" -gt "${GPU_COUNT:-0}" ] 2>/dev/null && _gn=${GPU_PCI_N}
             echo "| GPU | $(hw_md "$p_gpu") | 张 | ${_gn} |"
         fi
+        # 概览里两行都写「网卡」，对应关系（v1.67.63）：
+        #   第 1 行「网卡」= 计算网卡 → ACC_NIC_IB*（GPU 物理直连的 RDMA 网卡，按 nvidia-smi topo 的 PIX/PXB 判定）
+        #   第 2 行「网卡」= 通用网卡 → ACC_NIC_ETH*（其余网卡：管理口 / 业务口 / 板载 LOM）
+        # 顺序固定：计算网卡在前、通用网卡在后；某类计数为 0 时该行不出现，顺序不变。
         [ -n "${ACC_NIC_IB_COUNT:-}" ] && [ "${ACC_NIC_IB_COUNT:-0}" -gt 0 ] 2>/dev/null \
-            && echo "| 计算网卡 | $(hw_md "$(hw_short "$p_nic_c")") | 张 | ${ACC_NIC_IB_COUNT} |"
+            && echo "| 网卡 | $(hw_md "$(hw_short "$p_nic_c")") | 张 | ${ACC_NIC_IB_COUNT} |"
         [ -n "${ACC_NIC_ETH_COUNT:-}" ] && [ "${ACC_NIC_ETH_COUNT:-0}" -gt 0 ] 2>/dev/null \
-            && echo "| 其它网卡 | $(hw_md "$(hw_short "$p_nic_o")") | 张 | ${ACC_NIC_ETH_COUNT} |"
+            && echo "| 网卡 | $(hw_md "$(hw_short "$p_nic_o")") | 张 | ${ACC_NIC_ETH_COUNT} |"
         [ "${RAID_HW_COUNT:-0}" -gt 0 ] 2>/dev/null \
             && echo "| 阵列卡 | $(hw_md "${RAID_HW_MODEL:-RAID 控制器}") | 张 | ${RAID_HW_COUNT} |"
         [ -n "${HBA_PCI_PRESENT:-}" ] 2>/dev/null \
