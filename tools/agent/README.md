@@ -218,3 +218,14 @@ bash tools/agent/repo_realign.sh --protect --auto     # 再自动 cherry-pick（
 
 开发环境的限制清单（MSYS 管道吞输出、heredoc 处理反斜杠、PowerShell 输出缓冲、网络预检 HEAD 误判等）
 见 [docs/AGENT_ENV.md](../../docs/AGENT_ENV.md)。修改脚本前建议先阅读该文。
+
+**同源判定（v1.67.62）**：比对前先看「原始数据指纹」——DIMM 已插数、盘数、网口数、PCIe 设备数、
+GPU 卡数、电源条数，**全部取自采集原始日志**（`dmidecode_memory_full.log` / `disk_inventory.csv` /
+`nic_inventory.csv` / `lspci_all.log` / `dmidecode_psu.log`+`ipmi_psu_fru.log`），不取报告行数。
+指纹不符 → `[SKIP] 不同源`（同型号不同机器，差异属固有，不报回归）；指纹一致才比对结构指标。
+为什么不取报告行数当指纹：解析一旦真坏（如 PSU 行数掉成 0），行数变化会被误判成「不同机器」而跳过，
+把真回归藏起来。自测方法：临时把某个解析结果截断（如只保留 3 行 PSU），跑本脚本应报 `[DIFF]` 而非 `[SKIP]`。
+
+**跑之前先确认样本根**：默认根是 `<项目>/output`，那里通常只有 `modules/`、`test/` 等非样本目录，
+会报「未找到采集样本目录」。多机样本请显式指定：
+`HWSCOPE_SAMPLE_ROOT=<含每台 SN 子目录的根> bash tools/agent/report_regression.sh --all`。

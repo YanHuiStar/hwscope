@@ -199,7 +199,51 @@ extract_metrics() {
               }'
     fi
 
-    # 12. 来源样本指纹（v1.52.14）——**只记哈希、不记 SN**（隐私红线：真实 SN 禁进 git）。
+    # 12. 原始数据指纹（v1.67.62）——**只看采集原始日志，不看解析产物**
+    #   用途：判断"两台机器的硬件配置是否同一形态"。若用解析产物（psu_rows 等）当指纹，
+    #   解析一旦真坏（行数掉成 0）就会被误判成"不同机器"而 SKIP，把真回归藏起来。
+    echo "[raw]"
+    local _mfull="${dir}/memory/dmidecode_memory_full.log"
+    local _dinv="${dir}/storage/disk_inventory.csv"
+    local _ninv="${dir}/network/nic_inventory.csv"
+    local _lspci="${dir}/pcie/lspci_all.log"
+    local _d39="${dir}/psu/dmidecode_psu.log"
+    local _dfru="${dir}/psu/ipmi_psu_fru.log"
+    # 只数 Type 17 块内以制表符开头的 `Size:` 行——裸 'Size:' 会把 Volatile/Non-Volatile/Cache/Logical Size
+    # 一并算进去（实测 32 条 DIMM 被数成 160）
+    # 已插 DIMM 数 = Type 17 块数 − 空槽块数（空槽块的 Size 是 "No Module Installed"）
+    #   避坑：裸数 "Size:" 会把 Volatile/Non-Volatile/Cache/Logical Size 一起算进去（32 条数成 160）；
+    #   按 tab 锚定又因部分平台空格缩进而少算一半 —— 数块最稳。
+    local _mb _me
+    _mb=$(grep -ac '^Memory Device' "$_mfull" 2>/dev/null | tr -d ' ')
+    _me=$(grep -ac 'No Module Installed' "$_mfull" 2>/dev/null | tr -d ' ')
+    case "${_mb:-0}" in ''|*[!0-9]*) _mb=0 ;; esac
+    case "${_me:-0}" in ''|*[!0-9]*) _me=0 ;; esac
+    echo "  raw_dimm=$(( _mb - _me ))"
+    echo "  raw_disk=$(grep -v '^#' "$_dinv" 2>/dev/null | grep -c . | tr -d ' ')"
+    echo "  raw_nic=$(grep -v '^#' "$_ninv" 2>/dev/null | grep -c . | tr -d ' ')"
+    echo "  raw_pcie=$(grep -cE '^[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]\.[0-7]' "$_lspci" 2>/dev/null | tr -d ' ')"
+    # GPU：按 PCI class 0300/0302 计（排除 BMC 显卡）
+    echo "  raw_gpu=$(grep -E '\[030[02]\]|\[0380\]' "$_lspci" 2>/dev/null | grep -vE 'ASPEED|Matrox|Graphics Family' | grep -c . | tr -d ' ')"
+    # 电源：SMBIOS Type 39 有效条数 与 IPMI FRU 条数取大者（任一来源完整即可定位形态）
+    local _p39 _pfru
+    _p39=$(grep -ac 'System Power Supply' "$_d39" 2>/dev/null | tr -d ' ')
+    _pfru=$(grep -acE 'FRU Device Description : .*PSU' "$_dfru" 2>/dev/null | tr -d ' ')
+    case "${_p39:-0}" in ''|*[!0-9]*) _p39=0 ;; esac
+    case "${_pfru:-0}" in ''|*[!0-9]*) _pfru=0 ;; esac
+    # 第三、四来源：PWR_PSU 行（部分平台不经 FRU 列电源）与 PS*_Status 传感器条数
+    local _ppwr _pst
+    _ppwr=$(grep -ahoE '^PWR_PSU[0-9]+' "${dir}/psu/ipmi_psu_power.log" "${dir}/psu/ipmi_psu_sensors.log" 2>/dev/null | sort -u | grep -c . | tr -d ' ')
+    _pst=$(grep -ahoE '^PS[0-9]+[ _]?Status' "${dir}/psu/ipmi_psu_sensors.log" "${dir}/bmc/ipmi_sensors.log" 2>/dev/null | sort -u | grep -c . | tr -d ' ')
+    case "${_ppwr:-0}" in ''|*[!0-9]*) _ppwr=0 ;; esac
+    case "${_pst:-0}"  in ''|*[!0-9]*) _pst=0  ;; esac
+    local _pmax=$_p39
+    [ "$_pfru" -gt "$_pmax" ] && _pmax=$_pfru
+    [ "$_ppwr" -gt "$_pmax" ] && _pmax=$_ppwr
+    [ "$_pst"  -gt "$_pmax" ] && _pmax=$_pst
+    echo "  raw_psu=$_pmax"
+
+    # 13. 来源样本指纹（v1.52.14）——**只记哈希、不记 SN**（隐私红线：真实 SN 禁进 git）。
     #     目的：将来能回答"这份基线是哪台机器刷的"，多台同名机器轮流刷时便于定位数值漂移。
     #     比对时**必须排除该行**（否则换一台机器必然报差异，反而制造噪音）。
     echo "[source]"
@@ -214,7 +258,11 @@ extract_metrics() {
 #   指纹不符 → 不同源，跳过并提示（不误报）
 # 向后兼容：旧基线（指标行齐全）同样能提取到指纹；提不到则不判同源（退回原比对行为）
 source_fingerprint() {
-    grep -E "^  (gpu_json_count|nic_rows|dimm_rows|disk_rows|psu_rows|pcie_appendix_rows)=" "$1" 2>/dev/null | sort
+    # v1.67.62：只用「原始数据指纹」（[raw] 段）。旧实现取报告行数当指纹 →
+    #   解析真坏时行数变化会被当成"不同机器"而 SKIP，把回归藏起来（用户明确要求别误判）。
+    #   兼容：旧基线无 [raw] 段 → 返回空 → 调用方退回原比对行为（不误报也不漏报）。
+    awk '/^\[raw\]$/{f=1;next} /^\[/{f=0} f && /^  raw_/ {print}
+         /^  raw_/ && !seen { } END{}' "$1" 2>/dev/null | sort
 }
 
 # ─── 单样本执行 ───

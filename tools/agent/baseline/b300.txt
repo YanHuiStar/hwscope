@@ -1,6 +1,7 @@
 # 报告解析回归指标（tools/agent/report_regression.sh）
 [table_columns]
-  table_rows=326
+  MISMATCH line 55: header 9 cols, separator 8 segs
+  table_rows=463
 [gpu]
   gpu_detail_rows=8
   model: NVIDIA B300 SXM6 AC
@@ -9,41 +10,48 @@
   dimm_rows=32
   header: | # | 插槽 | 容量 | 厂商 | SN | 部件号 | 额定速率 | 当前速率 | Rank |
 [psu]
-  psu_rows=8
+  psu_rows=10
 [values]
-  psu_power_values=2
-  nic_psid_values=9
-  nic_sn_values=12
+  psu_power_values=0
+  nic_psid_values=12
+  nic_sn_values=14
   dimm_sn_values=24
-  nic_link_state_values=12
+  nic_link_state_values=14
 [pcie]
-  | 链路统计 | 83 条 · 满速 77 · 降速/降宽 0 · bridge 协商 4 · 管理芯片 1 · 外设 1 |
-  pcie_appendix_rows=83
+  | 链路统计 | 116 条 · 满速 107 · 降速/降宽 0 · bridge 协商 6 · 管理芯片 1 · 外设 2 |
+  pcie_appendix_rows=116
 [disk]
-  disk_rows=0
+  disk_rows=1
 [nic]
-  nic_rows=21
-  header: | # | 接口 | BDF | 端口 | MAC | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | 物理位置 |
+  nic_rows=24
+  header: | # | 接口 | BDF | 端口 | MAC / GUID | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | 物理位置 |
 [json]
-  json_bytes=38256
+  json_bytes=55782
         1 "disk_count"
         1 "platform"
 [html]
-  html_table_open=28
-  html_table_close=28
-  html_bytes=56156
+  html_table_open=35
+  html_table_close=35
+  html_bytes=77701
 [acceptance]
-        5 N/A
-       14 PASS
+        4 N/A
+       15 PASS
 [acceptance_hw]
   准系统 | 台 | 1
   CPU | 颗 | 2
   内存 | 条 | 24
   GPU | 张 | 8
   计算网卡 | 张 | 8（共 8 口）
-  其它网卡 | 张 | 1（四口×1，共 4 口）
-  硬盘 | 块 | 0
-  电源 | 个 | 8
-  风扇 | 个 | 12
+  其它网卡 | 张 | 2（双口×1 + 四口×1，共 6 口）
+  硬盘 | 块 | 1
+  电源 | 个 | 10
+  风扇 | 个 | 46
+[raw]
+  raw_dimm=24
+  raw_disk=2
+  raw_nic=15
+  raw_pcie=648
+  raw_gpu=8
+  raw_psu=10
 [source]
-  source_fp_hash=78ce941ac804
+  source_fp_hash=2549569303af

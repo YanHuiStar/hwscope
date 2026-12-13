@@ -1,6 +1,6 @@
 # 报告解析回归指标（tools/agent/report_regression.sh）
 [table_columns]
-  table_rows=394
+  table_rows=411
 [gpu]
   gpu_detail_rows=8
   model: NVIDIA B200
@@ -12,39 +12,45 @@
   psu_rows=12
 [values]
   psu_power_values=0
-  nic_psid_values=14
-  nic_sn_values=14
-  dimm_sn_values=16
-  nic_link_state_values=14
+  nic_psid_values=24
+  nic_sn_values=24
+  dimm_sn_values=32
+  nic_link_state_values=24
 [pcie]
-  | 链路统计 | 96 条 · 满速 88 · 降速/降宽 0 · bridge 协商 6 · 管理芯片 1 · 外设 1 |
-  pcie_appendix_rows=96
+  | 链路统计 | 108 条 · 满速 94 · 降速/降宽 0 · bridge 协商 12 · 管理芯片 1 · 外设 1 |
+  pcie_appendix_rows=108
 [disk]
-  disk_rows=2
+  disk_rows=8
 [nic]
-  nic_rows=24
-  header: | # | 接口 | BDF | 端口 | MAC | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | GPU直连 | 物理位置 |
+  nic_rows=35
+  header: | # | 接口 | BDF | 端口 | MAC / GUID | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | GPU直连 | 物理位置 |
 [json]
-  json_bytes=44735
+  json_bytes=56376
         1 "disk_count"
         1 "platform"
 [html]
-  html_table_open=30
-  html_table_close=30
-  html_bytes=63672
+  html_table_open=31
+  html_table_close=31
+  html_bytes=74935
 [acceptance]
         4 N/A
        16 PASS
-        2 WARN
 [acceptance_hw]
   准系统 | 台 | 1
   CPU | 颗 | 2
-  内存 | 条 | 16
+  内存 | 条 | 32
   GPU | 张 | 8
-  计算网卡 | 张 | 8（单口×8，共 8 口）
+  计算网卡 | 张 | 8（双口×8，共 16 口）
+  DPU | 张 | 1（双口×1，共 2 口）
   其它网卡 | 张 | 2（双口×1 + 四口×1，共 6 口）
-  硬盘 | 块 | 2
+  硬盘 | 块 | 8
   电源 | 个 | 12
-  风扇 | 个 | 50
+[raw]
+  raw_dimm=32
+  raw_disk=9
+  raw_nic=25
+  raw_pcie=619
+  raw_gpu=8
+  raw_psu=12
 [source]
-  source_fp_hash=0102b74a444c
+  source_fp_hash=c21e930c3e82

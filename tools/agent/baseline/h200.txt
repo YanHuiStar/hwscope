@@ -1,6 +1,7 @@
 # 报告解析回归指标（tools/agent/report_regression.sh）
 [table_columns]
-  table_rows=209
+  MISMATCH line 53: header 9 cols, separator 8 segs
+  table_rows=395
 [gpu]
   gpu_detail_rows=8
   model: NVIDIA H200
@@ -9,39 +10,48 @@
   dimm_rows=32
   header: | # | 插槽 | 容量 | 厂商 | SN | 部件号 | 额定速率 | 当前速率 | Rank |
 [psu]
-  psu_rows=2
+  psu_rows=6
 [values]
-  psu_power_values=2
-  nic_psid_values=8
-  nic_sn_values=8
+  psu_power_values=0
+  nic_psid_values=12
+  nic_sn_values=14
   dimm_sn_values=32
-  nic_link_state_values=8
+  nic_link_state_values=14
 [pcie]
-  pcie_appendix_rows=0
+  | 链路统计 | 84 条 · 满速 76 · 降速/降宽 0 · bridge 协商 7 · 管理芯片 0 · 板载低速位 1 |
+  pcie_appendix_rows=84
 [disk]
   disk_rows=3
 [nic]
-  nic_rows=16
-  header: | # | 接口 | BDF | 端口 | MAC | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | GPU直连 | 物理位置 |
+  nic_rows=25
+  header: | # | 接口 | BDF | 端口 | MAC / GUID | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | GPU直连 | 物理位置 |
 [json]
-  json_bytes=21587
+  json_bytes=48162
         1 "disk_count"
         1 "platform"
 [html]
-  html_table_open=27
-  html_table_close=27
-  html_bytes=37919
+  html_table_open=31
+  html_table_close=31
+  html_bytes=68237
 [acceptance]
-        9 N/A
-       12 PASS
+        5 N/A
+       14 PASS
 [acceptance_hw]
   准系统 | 台 | 1
   CPU | 颗 | 2
   内存 | 条 | 32
   GPU | 张 | 8
-  计算网卡 | 张 | 8（单口×8，共 8 口）
+  计算网卡 | 张 | 10（单口×8 + 双口×2，共 12 口）
+  其它网卡 | 张 | 1（双口×1，共 2 口）
   硬盘 | 块 | 3
-  电源 | 个 | 2
-  风扇 | 个 | 12
+  电源 | 个 | 6
+  风扇 | 个 | 32
+[raw]
+  raw_dimm=32
+  raw_disk=4
+  raw_nic=14
+  raw_pcie=489
+  raw_gpu=8
+  raw_psu=6
 [source]
-  source_fp_hash=fa9c46f984c5
+  source_fp_hash=e97d3b956171

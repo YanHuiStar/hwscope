@@ -1,48 +1,58 @@
 # 报告解析回归指标（tools/agent/report_regression.sh）
 [table_columns]
-  table_rows=221
+  MISMATCH line 54: header 9 cols, separator 8 segs
+  table_rows=413
 [gpu]
   gpu_detail_rows=0
   model: N/A
   gpu_json_count=0
 [memory]
-  dimm_rows=32
+  dimm_rows=24
   header: | # | 插槽 | 容量 | 厂商 | SN | 部件号 | 额定速率 | 当前速率 | Rank |
 [psu]
-  psu_rows=6
+  psu_rows=8
 [values]
-  psu_power_values=6
-  nic_psid_values=1
-  nic_sn_values=7
-  dimm_sn_values=32
-  nic_link_state_values=7
+  psu_power_values=0
+  nic_psid_values=12
+  nic_sn_values=12
+  dimm_sn_values=12
+  nic_link_state_values=12
 [pcie]
-  pcie_appendix_rows=0
+  | 链路统计 | 112 条 · 满速 105 · 降速/降宽 0 · bridge 协商 3 · 管理芯片 1 · 外设 3 |
+  pcie_appendix_rows=112
 [disk]
   disk_rows=2
 [nic]
-  nic_rows=11
-  header: | # | 接口 | BDF | 端口 | MAC | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | 物理位置 |
+  nic_rows=22
+  header: | # | 接口 | BDF | 端口 | MAC / GUID | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | 物理位置 |
 [json]
-  json_bytes=20090
+  json_bytes=48357
         1 "disk_count"
         1 "platform"
 [html]
-  html_table_open=28
-  html_table_close=28
-  html_bytes=38789
+  html_table_open=32
+  html_table_close=32
+  html_bytes=71213
 [acceptance]
-        6 N/A
+        2 FAIL
+        5 N/A
        10 PASS
 [acceptance_hw]
   准系统 | 台 | 1
   CPU | 颗 | 2
-  内存 | 条 | 32
+  内存 | 条 | 12
   GPU | — | —
-  计算网卡 | 张 | 1（单口×1，共 1 口）
-  其它网卡 | 张 | 3（双口×3，共 6 口）
-  硬盘 | 块 | 3（其中物理盘 2）
-  电源 | 个 | 6
-  风扇 | 个 | 25
+  计算网卡 | 张 | 8（单口×8，共 8 口）
+  其它网卡 | 张 | 2（双口×2，共 4 口）
+  硬盘 | 块 | 2
+  电源 | 个 | 8
+  风扇 | 个 | 18
+[raw]
+  raw_dimm=12
+  raw_disk=3
+  raw_nic=14
+  raw_pcie=227
+  raw_gpu=0
+  raw_psu=8
 [source]
-  source_fp_hash=405443b27c5c
+  source_fp_hash=cf07076b3450

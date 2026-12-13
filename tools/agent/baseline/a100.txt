@@ -1,37 +1,38 @@
 # 报告解析回归指标（tools/agent/report_regression.sh）
 [table_columns]
-  table_rows=427
+  MISMATCH line 54: header 9 cols, separator 8 segs
+  table_rows=504
 [gpu]
   gpu_detail_rows=8
-  model: NVIDIA A100-SXM4-80GB
+  model: NVIDIA A100-SXM4-40GB
   gpu_json_count=8
 [memory]
   dimm_rows=32
-  header: | # | 插槽 | 容量 | 厂商 | SN | 部件号 | 额定速率 | 当前速率 | Rank | 位宽 |
+  header: | # | 插槽 | 容量 | 厂商 | SN | 部件号 | 额定速率 | 当前速率 | Rank |
 [psu]
-  psu_rows=4
+  psu_rows=6
 [values]
-  psu_power_values=0
-  nic_psid_values=6
-  nic_sn_values=8
+  psu_power_values=6
+  nic_psid_values=12
+  nic_sn_values=13
   dimm_sn_values=16
-  nic_link_state_values=8
+  nic_link_state_values=13
 [pcie]
-  | 链路统计 | 186 条 · 满速 178 · 降速/降宽 0 · bridge 协商 3 · 管理芯片 1 · 外设 4 |
-  pcie_appendix_rows=186
+  | 链路统计 | 187 条 · 满速 181 · 降速/降宽 0 · bridge 协商 2 · 管理芯片 1 · 外设 3 |
+  pcie_appendix_rows=187
 [disk]
   disk_rows=6
 [nic]
-  nic_rows=14
-  header: | # | 接口 | BDF | 端口 | MAC | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | GPU直连 | 物理位置 |
+  nic_rows=24
+  header: | # | 接口 | BDF | 端口 | MAC / GUID | SN | 型号 | 芯片 | 固件 | PCIe(协商) | PSID | Link 状态 | GPU直连 | 物理位置 |
 [json]
-  json_bytes=53728
+  json_bytes=67543
         1 "disk_count"
         1 "platform"
 [html]
-  html_table_open=29
-  html_table_close=29
-  html_bytes=71718
+  html_table_open=34
+  html_table_close=34
+  html_bytes=89535
 [acceptance]
         4 N/A
        16 PASS
@@ -40,9 +41,17 @@
   CPU | 颗 | 2
   内存 | 条 | 16
   GPU | 张 | 8
-  计算网卡 | 张 | 5（单口×4 + 双口×1，共 6 口）
-  其它网卡 | 张 | 1（双口×1，共 2 口）
+  计算网卡 | 张 | 8（单口×8，共 8 口）
+  其它网卡 | 张 | 3（单口×1 + 双口×2，共 5 口）
   硬盘 | 块 | 6
-  电源 | 个 | 4
+  电源 | 个 | 6
+  风扇 | 个 | 22
+[raw]
+  raw_dimm=16
+  raw_disk=7
+  raw_nic=14
+  raw_pcie=283
+  raw_gpu=8
+  raw_psu=6
 [source]
-  source_fp_hash=6a9ba6810f0d
+  source_fp_hash=3a8878b45380
