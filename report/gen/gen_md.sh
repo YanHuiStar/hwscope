@@ -274,6 +274,9 @@ gen_md() {
           PWR_TABLE_MD="${PWR_TABLE_MD}| PSU 输入功率 | 未提供 | 该平台 BMC 未暴露 PSU 输入功率传感器；整机功耗见「BMC 总功率传感器」行 |"$'\n'
       fi
       [ -n "${PSU_REDUNDANCY:-}" ] && PWR_TABLE_MD="${PWR_TABLE_MD}| 电源冗余 | ${PSU_REDUNDANCY} | 来自 BMC 冗余传感器（平台不暴露时不显示本行） |"$'\n'
+    if [ "${PSU_DCMI_ZERO:-0}" -eq 1 ] 2>/dev/null; then
+        PWR_TABLE_MD="${PWR_TABLE_MD}| DCMI 平台功耗 | N/A（BMC 返回全 0） | 该平台 dcmi power reading 四个读数均为 0，疑未实现；整机功耗见「BMC 总功率传感器」行 |"$'\n'
+    fi
     if [ -n "$PSU_DCMI" ]; then
         _dv="$(_ptrim "${PSU_DCMI#*: }")"; [ "$_dv" = "$PSU_DCMI" ] && _dv="$(_ptrim "$PSU_DCMI")"
         case "$_dv" in
@@ -1193,7 +1196,7 @@ elif [ "${FAN_COUNT:-0}" -eq 0 ] 2>/dev/null; then
 fi)
 
 ## 电源 PSU
-$(_pc="${PSU_COUNT_DMI:-0}"; _ps="${PSU_SLOT_TOTAL:-0}"; _cfg=""
+$(_pc="${PSU_COUNT_FINAL:-0}"; [ "${_pc:-0}" -gt 0 ] 2>/dev/null || _pc="${PSU_COUNT_DMI:-0}"; _ps="${PSU_SLOT_TOTAL:-0}"; _cfg=""
     if [ "${_pc:-0}" -gt 0 ] 2>/dev/null; then
         if [ "${_ps:-0}" -gt 0 ] 2>/dev/null; then
             if [ "$_pc" -eq "$_ps" ] 2>/dev/null; then _cfg="| 电源配置 | ${_pc} / ${_ps} 个槽位（全部在位） |"

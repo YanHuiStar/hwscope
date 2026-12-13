@@ -117,7 +117,16 @@ if [ -n "$_psu_st_src" ]; then
             if (n == "") next
             v=$2; gsub(/^[ \t]+|[ \t]+$/, "", v); vv=tolower(v)
             s=$3; gsub(/^[ \t]+|[ \t]+$/, "", s); ss=tolower(s)
-            if (vv ~ /^0x[0-9a-f]+$/) { ok = (vv == "0x1" || vv == "0x01") }
+            # v1.67.60：离散状态量（$3 == discrete）按"事件位"解读——实测 Gigabyte B200 的
+            #   `PS1_Status | 0x0 | discrete | 0x0180` 是**无告警事件**（同机 12 颗全 0x0、12 颗全在位、
+            #   hotspots 全 ok），旧逻辑把 0x0 一律判成"非 0x1 = 异常" → 12 颗全报 FAIL（误报）。
+            #   规则：discrete + 0x0 → 正常（无事件）；discrete + 其它值 → 无法判定（不判坏）；
+            #   非离散（阈值型 0x1=正常）保持原判定。
+            if (vv ~ /^0x[0-9a-f]+$/) {
+                if (ss ~ /discrete/) ok = (vv == "0x0" || vv == "0x00") ? 1 : -1
+                else if (ss ~ /ok/)  ok = (vv == "0x00" || vv == "0x0") ? 1 : ((vv == "0x1" || vv == "0x01") ? 1 : 0)
+                else                 ok = (vv == "0x1" || vv == "0x01")
+            }
             # v1.62.37：`na` / `Not Readable` / `ns`（No State）**不是故障**——实测 Supermicro 8U 机上
             #   空电源位的占位传感器就是 `Not Readable | ns`，被判成「2 颗电源异常」直接 FAIL（误报）。
             #   这类归为 -1（无法判定/未装），只有明确 0x0 / fail / error 才算 BAD。
@@ -148,6 +157,11 @@ if [ -n "$_psu_st_src" ]; then
     [ -n "$PSU_STATUS_UNK" ] || PSU_STATUS_UNK=0
     [ -n "$PSU_STATUS_OK" ] || PSU_STATUS_OK=0
     [ -n "$PSU_STATUS_BAD" ] || PSU_STATUS_BAD=0
+    # v1.67.60：记录该平台的状态量语义，供报告/验收如实表述（不要一律写「PS*_Status=0x1」）
+    PSU_STATUS_SEM_NOTE="PS*_Status=0x1"
+    if grep -aqE '^PS[0-9]+[ _]?Status[^|]*\|[^|]*\|[[:space:]]*discrete' "$_psu_st_src" 2>/dev/null; then
+        PSU_STATUS_SEM_NOTE="PS*_Status 离散状态量无告警事件（该平台以 0x0 表示正常，不提供 ok/fail 语义）"
+    fi
     # 温度佐证（PS*_Temp 最高值）；功耗佐证（PSU* Power In / PS*_Pin / PWR_PSU* 合计）
     _psu_temp_max=$(grep -vh "^#" "${PSU_DIR}/ipmi_psu_sensors.log" "${BMC_DIR}/ipmi_sensors_temp.log" 2>/dev/null \
         | awk -F'|' 'tolower($1) ~ /^psu?[0-9]+[ _]?temp/ { v=$2; gsub(/ /,"",v); if (v ~ /^[0-9]+(\.[0-9]+)?$/) { if (v+0 > m) m = v+0 } } END { if (m > 0) printf "%.0f", m }')
@@ -688,6 +702,12 @@ if [ -f "$_fru_src" ]; then
         dcmi_min=$(grep -iE "Minimum" "${PSU_DIR}/ipmi_dcmi_power.log" 2>/dev/null | head -1 | grep -oE "[0-9.]+" | head -1)
         dcmi_max=$(grep -iE "Maximum" "${PSU_DIR}/ipmi_dcmi_power.log" 2>/dev/null | head -1 | grep -oE "[0-9.]+" | head -1)
         dcmi_avg=$(grep -iE "Average power reading" "${PSU_DIR}/ipmi_dcmi_power.log" 2>/dev/null | head -1 | grep -oE "[0-9.]+" | head -1)
+        # v1.67.57：四个读数全 0 = BMC 未实现该命令（实测 B300 NVL8 托盘 dcmi 全返回 0，
+        #   而同机 BMC 总功率传感器报 3000W、逐颗 PIn 合计 3220W）——显示 0W 会与整机读数矛盾。
+        case "${dcmi_cur}${dcmi_min}${dcmi_max}${dcmi_avg}" in
+            *[1-9]*) : ;;
+            *) PSU_DCMI_ZERO=1; dcmi_cur="" ;;
+        esac
         if [ -n "$dcmi_cur" ]; then
             # v1.48.97：原文案把「瞬时」与「窗口统计」并排成「当前 X · 最小 Y · 最大 Z」，
             #   实测该机 min=max=750 而瞬时=770 → 读起来像「电源最高只有 750W 却跑了 770W」，
@@ -1031,6 +1051,128 @@ if [ -n "${PSU_DETAILS:-}" ]; then
         END {
             for (i = 1; i <= no; i++) print line[order[i]]
         }')
+fi
+
+# ─── v1.67.55：按「电源名称」去重 + 剔除装配件串位 + 接入逐颗输入功率 ───────────
+#   实测 5 台 B300 NVL8 托盘（HX248）：SMBIOS Type 39 给出 10 条干净记录
+#   （Location=PSU0_12V/PSU1_12V/PSU0..PSU7_54V，Name+SN+Max Power 齐全），IPMI FRU 也给出同名 10 条。
+#   两条来源并存时旧逻辑按"编号"合并 → 每颗出现 2~3 行（一行有 FRU、一两行「FRU 未读到」），
+#   还混进一条底板装配件记录（NVIDIA HGX B300 NVL8 / 935-26287-0070-000）占掉了 PSU6_54V。
+#   规则：① 同一「名称」只留信息最全的一行（占位行在真实行存在时丢弃）；
+#         ② 型号/部件号看着像底板装配件（含 HGX / 935- 部件号）的行不当作电源，整行弃用；
+#         ③ 该名称被全部弃用时输出「（FRU 未读到）」占位，颗数仍对得上；
+#         ④ 有逐颗输入功率传感器（PSU0_54V_PIn / PS1_PIn …）就把读数填进"当前功耗"列。
+if [ -n "${PSU_DETAILS:-}" ]; then
+    _psu_pin_map="/tmp/_psu_pin_$$.map"; : > "$_psu_pin_map"
+    for _pf in "${PSU_DIR}/ipmi_psu_sensors.log" "${PSU_DIR}/ipmi_psu_power.log" \
+               "${BMC_DIR:-${OUT}/bmc}/ipmi_sensors.log" "${BMC_DIR:-${OUT}/bmc}/ipmi_sensors_power.log"; do
+        [ -f "$_pf" ] || continue
+        grep -aE '^(PSU[0-9]+[A-Za-z0-9_]*_PIn|PS[0-9]+_PIn)' "$_pf" 2>/dev/null \
+            | awk -F'|' '{n=$1; v=$2; gsub(/[[:space:]]+$/,"",n); gsub(/^[[:space:]]+|[[:space:]]+$/,"",v); sub(/_PIn$/,"",n); if (v != "") print n"\t"v}' >> "$_psu_pin_map"
+    done
+    PSU_DETAILS=$(printf '%s\n' "$PSU_DETAILS" | awk -F'|' -v MAP="$_psu_pin_map" '
+        BEGIN{ OFS="|"
+            while ((getline _l < MAP) > 0) { split(_l, _a, "\t"); if (_a[2] != "") PWR[_a[1]] = _a[2] }
+            PH = "（FRU 未读到——BIOS 未填充该条记录，供电状态见下方 IPMI 传感器）"
+        }
+        function watts(nm) {
+            if (nm in PWR) return PWR[nm]
+            t = nm; sub(/^PSU/, "PS", t);                       if (t in PWR) return PWR[t]
+            t = nm; sub(/_(12V|54V)$/, "", t);                  if (t in PWR) return PWR[t]
+            t = nm; sub(/_(12V|54V)$/, "", t); sub(/^PSU/, "PS", t); if (t in PWR) return PWR[t]
+            return ""
+        }
+        {
+            name = $1; gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
+            if (name == "") next
+            model = (NF >= 2 ? $2 : ""); pn = (NF >= 3 ? $3 : "")
+            if (model ~ /HGX|Baseboard|Assembly|装配件|底板/ || pn ~ /^935-/) next
+            n = 0
+            for (i = 2; i <= NF; i++) if ($i != "N/A" && $i != "—" && $i != "-" && $i != "Unknown" && $i != "") n++
+            if (!(name in seen)) { seen[name] = 1; order[++no] = name; line[name] = $0; score[name] = n }
+            else if (n > score[name]) { line[name] = $0; score[name] = n }
+        }
+        END {
+            for (i = 1; i <= no; i++) {
+                nm = order[i]
+                row = (nm in line) ? line[nm] : (nm "|" PH "|—|—|Unknown|—")
+                split(row, f, "|")
+                w = watts(nm)
+                if (w != "") {
+                    while (length(f) < 6) f[length(f)+1] = "—"
+                    f[6] = (w ~ /^[0-9.]+$/ ? sprintf("%.0fW", w) : w)
+                    row = f[1] "|" f[2] "|" f[3] "|" f[4] "|" f[5] "|" f[6]
+                }
+                print row
+            }
+        }')
+    rm -f "$_psu_pin_map"
+fi
+
+# ─── v1.67.56：IPMI FRU 为准重建 PSU 清单（Type 39 只供"额度容量"）────────────────
+#   理由见上：BIOS 的 Type 39 可能写脏（底板装配件串位 / Default string）且 SN 与位置错位，
+#   而 IPMI FRU 每颗电源一条、型号与 SN 齐全。FRU 无 PSU 条目的平台保持原有清单不动。
+_psu_fru_src=""
+for _pf in "${PSU_DIR}/ipmi_psu_fru.log" "${ipmi_fru_all:-}"; do
+    [ -n "$_pf" ] && [ -f "$_pf" ] || continue
+    if grep -aqE 'FRU Device Description : .*PSU' "$_pf" 2>/dev/null; then _psu_fru_src="$_pf"; break; fi
+done
+if [ -n "$_psu_fru_src" ] && [ -f "${dmidecode_psu:-}" ]; then
+    _cap_map="/tmp/_psu_cap_$$.map"; _pin_map2="/tmp/_psu_pin2_$$.map"
+    : > "$_cap_map"; : > "$_pin_map2"
+    # ① 电源轨容量：Location 尾部 => 轨名（12V/54V/无），取该轨 Max Power 的众数
+    awk -F: '
+        /Location:/ { loc=$2; gsub(/^[ \t]+|[ \t]+$/,"",loc); rail = (loc ~ /_12V$/) ? "12V" : ((loc ~ /_54V$/) ? "54V" : "OTHER") }
+        /Max Power Capacity:/ { cap=$2; gsub(/[^0-9]/,"",cap); if (rail != "" && cap != "") cnt[rail SUBSEP cap]++; rail=""; }
+        END { for (k in cnt) { split(k, a, SUBSEP); if (cnt[k] > best[a[1]]) { best[a[1]] = cnt[k]; top[a[1]] = a[2] } }
+              for (r in top) print r"\t" top[r] }' "${dmidecode_psu}" > "$_cap_map" 2>/dev/null
+    # ② 逐颗输入功率
+    for _pf in "${PSU_DIR}/ipmi_psu_sensors.log" "${PSU_DIR}/ipmi_psu_power.log" \
+               "${BMC_DIR:-${OUT}/bmc}/ipmi_sensors.log" "${BMC_DIR:-${OUT}/bmc}/ipmi_sensors_power.log"; do
+        [ -f "$_pf" ] || continue
+        grep -aE '^(PSU[0-9]+[A-Za-z0-9_]*_PIn|PS[0-9]+_PIn)' "$_pf" 2>/dev/null \
+            | awk -F'|' '{n=$1; v=$2; gsub(/[[:space:]]+$/,"",n); gsub(/^[[:space:]]+|[[:space:]]+$/,"",v); sub(/_PIn$/,"",n); if (v != "") print n"\t"v}' >> "$_pin_map2"
+    done
+    # ③ 由 FRU 重建清单
+    PSU_DETAILS_NEW=$(awk -v CAPF="$_cap_map" -v PINF="$_pin_map2" '
+        BEGIN{
+            while ((getline l < CAPF) > 0) { split(l, a, "\t"); CAP[a[1]] = a[2] }
+            while ((getline l < PINF) > 0) { split(l, a, "\t"); PWR[a[1]] = a[2] }
+        }
+        function clean(v) { gsub(/^[ \t]+|[ \t]+$/,"",v); return v }
+        /FRU Device Description :/ {
+            name = $0; sub(/^.*FRU Device Description :[ \t]*/, "", name)
+            sub(/[ \t]*\(ID [0-9]+\)[ \t]*$/, "", name)
+            if (name !~ /PSU/) { skip = 1 } else { skip = 0; sub(/^FRU_/, "", name); cur = name; order[++no] = cur }
+            next
+        }
+        skip { next }
+        /Product Name/        { v = $0; sub(/^[^:]*:[ \t]*/, "", v); MDL[cur] = clean(v) }
+        /Product Part Number/ { v = $0; sub(/^[^:]*:[ \t]*/, "", v); PN[cur]  = clean(v) }
+        /Product Serial/      { v = $0; sub(/^[^:]*:[ \t]*/, "", v); SN[cur]  = clean(v) }
+        END {
+            for (i = 1; i <= no; i++) {
+                nm = order[i]
+                rail = (nm ~ /_12V$/) ? "12V" : ((nm ~ /_54V$/) ? "54V" : "OTHER")
+                cap = (rail in CAP) ? CAP[rail] "W" : "N/A"
+                w = ""
+                if (nm in PWR) w = PWR[nm]
+                else { t = nm; sub(/^PSU/, "PS", t); if (t in PWR) w = PWR[t] }
+                pwr = (w == "") ? "—" : ((w ~ /^[0-9.]+$/) ? sprintf("%.0fW", w) : w)
+                print nm "|" (MDL[nm] == "" ? "N/A" : MDL[nm]) "|" (PN[nm] == "" ? "N/A" : PN[nm]) \
+                      "|" (SN[nm] == "" ? "N/A" : SN[nm]) "|" cap "|" pwr
+            }
+        }' "$_psu_fru_src")
+    rm -f "$_cap_map" "$_pin_map2"
+    if [ -n "$PSU_DETAILS_NEW" ]; then
+        PSU_DETAILS="$PSU_DETAILS_NEW"
+        PSU_COUNT_FINAL=$(printf '%s\n' "$PSU_DETAILS" | grep -c . )
+        PSU_PLATFORM_NOTE="型号/序列号取自 IPMI FRU（SMBIOS Type 39 有少数记录未正确填充或与位置错位，仅用于额度容量按电源轨匹配）"
+        # v1.67.58：明细重建后重算「逐颗输入功率合计」（原计算在重建之前，读到的是全 —）
+        _psum2=$(printf '%s
+' "$PSU_DETAILS" | awk -F'|' '{ v=$6; gsub(/[^0-9.]/,"",v); if (v != "") { s += v; n++ } } END { printf "%d %d", s, n }')
+        PSU_PIN_N=${_psum2#* }; PSU_PIN_SUM=${_psum2% *}
+    fi
 fi
 
 PSU_REDUNDANCY=""

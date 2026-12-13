@@ -362,6 +362,10 @@ gen_acceptance() {
     #   正常」，实测覆盖面 8/8：① PS*_Status 传感器 0x1=正常（5/8，能报 FAIL）；
     #   ② SMBIOS/dmidecode 在位数量（8/8，兜底"有没有"）；③ 温度/功耗读数（写进说明佐证）；
     #   附：冗余等级有数据才提，不再作为独立判定。
+    # v1.67.59：颗数以最终 PSU 清单为准（PSU_COUNT_FINAL）——BIOS 的 Type 39 可能写脏（装配件串位 /
+    #   Default string），按它计数会把 10 颗算成 9 颗，与报告明细表自相矛盾。
+    _pcf=${PSU_COUNT_FINAL:-0}
+    [ "${_pcf:-0}" -gt 0 ] 2>/dev/null || _pcf=${PSU_COUNT_DMI:-0}
     _pwr_red=""
     [ -n "${PSU_REDUNDANT:-}" ] && [ "${PSU_REDUNDANT}" != "N/A" ] && _pwr_red="；冗余等级：${PSU_REDUNDANT}"
     # v1.50.0：在位/槽位对比——交付验收常遇场地供电受限导致不满配，把"插了几个槽位"
@@ -369,12 +373,12 @@ gen_acceptance() {
     _pwr_slot=""
     if [ -n "${PSU_SLOT_TOTAL:-}" ]; then
         _pn=${PSU_SENSOR_SEEN:-0}
-        [ "$_pn" -eq 0 ] 2>/dev/null && _pn=${PSU_COUNT_DMI:-0}
+        [ "$_pn" -eq 0 ] 2>/dev/null && _pn=${_pcf}
         # v1.61.2：三源冲突（SMBIOS/FRU 条数 ≠ IPMI 状态覆盖颗数 ≠ 槽位字段）时不报「在位 X/Y」——
         #   实测一台机 8 颗实装、状态传感器只覆盖 2 颗、槽位字段记 7 个，原逻辑写「在位 2/7」
         #   与本报告「SMBIOS 确认 8 颗」自相矛盾。以 SMBIOS/FRU 条数为实装数，其余只作说明。
-        if [ "${PSU_COUNT_DMI:-0}" -gt 0 ] 2>/dev/null && [ "${PSU_COUNT_DMI}" -ne "${PSU_SENSOR_SEEN:-0}" ] 2>/dev/null; then
-            if [ "${PSU_COUNT_DMI}" -le "${PSU_SLOT_TOTAL}" ] 2>/dev/null; then
+        if [ "${_pcf}" -gt 0 ] 2>/dev/null && [ "${_pcf}" -ne "${PSU_SENSOR_SEEN:-0}" ] 2>/dev/null; then
+            if [ "${_pcf}" -le "${PSU_SLOT_TOTAL}" ] 2>/dev/null; then
                 _pwr_slot="；在位 ${PSU_COUNT_DMI}/${PSU_SLOT_TOTAL} 个电源槽位（IPMI 状态传感器覆盖 ${PSU_SENSOR_SEEN:-0} 颗）"
             else
                 _pwr_slot="；实装 ${PSU_COUNT_DMI} 颗（SMBIOS/FRU），槽位字段记 ${PSU_SLOT_TOTAL} 个、IPMI 状态覆盖 ${PSU_SENSOR_SEEN:-0} 颗——来源不一致，建议现场核对"
@@ -395,8 +399,8 @@ gen_acceptance() {
             _psu_unk_note="；另有 ${PSU_STATUS_UNK} 个电源位传感器报 Not Readable（${PSU_STATUS_UNK_D}）——${_unk_kind}，判为未装/非电源，不是电源故障"
         fi
         add_item "电源状态" "PASS" "${PSU_STATUS_OK} 颗在位电源状态正常（IPMI PS*_Status=0x1${_psu_unk_note}${PSU_STATUS_TEMP:+；温度 ${PSU_STATUS_TEMP}}${PSU_STATUS_PWR:+；功耗 ${PSU_STATUS_PWR}}）${_pwr_slot}${_pwr_red}"
-    elif [ "${PSU_COUNT_DMI:-0}" -ge 2 ] 2>/dev/null; then
-        add_item "电源状态" "PASS" "SMBIOS 确认 ${PSU_COUNT_DMI} 颗电源在位（该平台 IPMI 未暴露电源状态传感器，按在位数量判定）${_pwr_slot}${_pwr_red}"
+    elif [ "${_pcf}" -ge 2 ] 2>/dev/null; then
+        add_item "电源状态" "PASS" "SMBIOS/FRU 确认 ${_pcf} 颗电源在位（该平台 IPMI 未暴露电源状态传感器，按在位数量判定）${_pwr_slot}${_pwr_red}"
     elif [ -n "${PSU_DETAILS:-}" ]; then
         _pc=$(printf '%s\n' "$PSU_DETAILS" | grep -c .)
         add_item "电源状态" "PASS" "PSU 明细 ${_pc} 条（电源 FRU/传感器可见，IPMI 无状态等级数据）${_pwr_slot}${_pwr_red}"
