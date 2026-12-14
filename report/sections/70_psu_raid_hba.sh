@@ -320,6 +320,30 @@ if [ -f "$_fru_src" ]; then
             printf "PSU%s||||%s|%sW\n", n, c, v
                 }')
     fi
+    # v1.68.1：华勤 MI355X 等平台的 PSU 传感器命名 —— PWR_PSU_<L|R><n>_POUT / _PIN
+    #   （左 6 路 L1~L6 + 右 6 路 R1~R6 = 12 路；无 PS*_Status、无 PSU FRU、无 SMBIOS Type 39）
+    #   与 DGX 的 PWR_PSU<N> 区别：编号前多一段 L/R，且有 PIN/POUT 两个读数（各占一行）。
+    #   取 POUT（电源输出，供负载）作「当前功耗」；额定容量取第 8 列（口径同上）。
+    #   实测 8 台 MI355X 因此前只认 ^PWR_PSU[0-9]+ → 整块电源 N/A、电源数量 0，
+    #   而同一份传感器日志里 24 行 PWR_PSU_* 明明在读（风扇侧也已认出 12 个 FAN_PSU_*）。
+    if [ -z "$PSU_DETAILS" ] && [ -f "$psu_power_csv" ] \
+       && grep -qE '^PWR_PSU_[LR][0-9]+_POUT' "$psu_power_csv" 2>/dev/null; then
+        PSU_DETAILS=$(grep -E '^PWR_PSU_[LR][0-9]+_POUT' "$psu_power_csv" 2>/dev/null | awk -F'|' '
+            BEGIN { i = 0 }
+            {
+                k=$1; gsub(/[ \t]/,"",k)
+                n=k; sub(/^PWR_PSU_/,"",n); sub(/_POUT$/,"",n)
+                i++
+                v=$2; gsub(/ /,"",v); if (v ~ /\./) sub(/\.?0+$/,"",v)
+                c=$8; gsub(/ /,"",c); if (c ~ /\./) sub(/\.?0+$/,"",c)
+                if (c ~ /^[0-9]+$/) c=c"W"; else c="N/A"
+                # 行首必须是 PSU<数字>（下游按 sub(/^PSU/,"",$1) 取序排序，PSU_L1 会排成 0）
+                printf "PSU%d (%s)||||%s|%sW\n", i, n, c, v
+            }')
+        # 来源标记走 sensor* 说明（「未暴露单电源 FRU（传感器确认存在与功耗）」）——
+        #   若留空会落到 *) 分支，那里会写「无任何 PSU 功率传感器…当前功耗整列为空」（与有读数的现状矛盾）
+        _psu_src="sensor_pwr"
+    fi
 
     # dmidecode Type 39 补充源（v1.44.0 立，v1.48.97 由「兜底」改为「补充」）
     #   v1.44.0 原逻辑 `-z "$PSU_DETAILS"`（只在 FRU **完全没有** PSU 条目时才用 dmidecode），
