@@ -238,8 +238,9 @@ gen_hwinfo() {
             printf '%s\n' "$NIC_DETAILS" | awk -F'|' '
                 function cat(pn, gd) {
                     if (pn ~ /BlueField/) return "DPU"
-                    if (gd == "GPU直连" && pn ~ /ConnectX-[678]|MLX|MCX/) return "计算网卡"
-                    return "其它网卡"
+                    # v1.67.64：归类值简化为 计算 / 通用 / DPU（原「计算网卡 / 其它网卡」太长，列宽占太多）
+                    if (gd == "GPU直连" && pn ~ /ConnectX-[678]|MLX|MCX/) return "计算"
+                    return "通用"
                 }
                 { if ($1 == "") next
                   m = $5; i = index(m, "（"); if (i > 0) m = substr(m, 1, i - 1)
