@@ -131,7 +131,7 @@ gen_hwinfo() {
             && echo "| RAID | $(hw_md "${RAID_HW_MODEL:-RAID 控制器}") | 张 | ${RAID_HW_COUNT} |"
         [ -n "${HBA_PCI_PRESENT:-}" ] 2>/dev/null \
             && echo "| HBA | $(hw_md "$(printf '%s' "${HBA_PCI_PRESENT}" | sed 's/^[^ ]* //; s/^[A-Za-z ]*\[[0-9a-f]*\]: //; s/\[[0-9a-f:]*\]//g')") | 张 | 1 |"
-        echo "| 硬盘 | $(hw_md "${p_disk:-—}") | 块 | ${STORAGE_COUNT:-0} |"
+        echo "| 硬盘 | $(hw_md "${p_disk}") | 块 | ${STORAGE_COUNT:-0} |"   # 无盘时留空，不写「—」
         echo "| 电源 | $(hw_md "$p_psu") | 个 | ${_psu_n:-0} |"
         echo "| 风扇 | 风扇组 | 个 | ${FAN_COUNT:-0} |"   # 不写「系统风扇」——部分平台的计数含电源仓风扇
         echo

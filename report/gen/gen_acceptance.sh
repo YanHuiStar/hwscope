@@ -921,9 +921,9 @@ gen_acceptance() {
         elif [ "${GPU_MODULE_STATE:-present}" = "unknown" ] 2>/dev/null; then
             # v1.53.42：**未识别到**就写未识别到——不写「无」（会读成"确认没装"），
             #   也不写"可能装有"（那是猜）。原因放括号里，需要的动作写清楚。
-            echo "| GPU | 未识别到（本次采集未枚举到加速卡：${GPU_MODULE_REASON}） | — | — |"
+            echo "| GPU |  | — | — |"
         else
-            echo "| GPU | 未识别到（${MACHINE_CLASS_LABEL:-${PLATFORM_LABEL:-N/A}}） | — | — |"
+            echo "| GPU |  | — | — |"
         fi
         if [ "${ACC_NIC_IB_NONE:-0}" = "1" ] 2>/dev/null; then
             # v1.61.4：明显不是直连形态 → 直接写「无」，不再是"未判定（不推定）"这类口语化解释
@@ -968,9 +968,9 @@ gen_acceptance() {
             # v1.61.1：配置单只说明「无内置硬盘」，不列外置盘清单——
             #   设备名/容量/接口属于存储段「外置/USB 介质」那一行，塞进配置单又长又重复。
             if [ -n "${USB_LIST:-}" ] || [ "${VIRT_DEV:-0}" -gt 0 ] 2>/dev/null; then
-                echo "| 硬盘 | 无内置硬盘（系统运行于外置介质，明细见「存储」段） | 块 | 0 |"
+                echo "| 硬盘 |  | 块 | 0 |"
             else
-                echo "| 硬盘 | 无内置硬盘（未配内置盘） | 块 | 0 |"
+                echo "| 硬盘 |  | 块 | 0 |"
             fi
         else
             if [ -n "${ACC_DISK_SPEC:-}" ]; then
