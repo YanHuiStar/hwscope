@@ -241,7 +241,8 @@ detect_gpu_vendors() {
                         | grep -iE "Advanced Micro Devices|AMD|ATI" | grep -oE "1002:[0-9a-fA-F]{4}" | cut -d: -f2 | sort -u); do
                     _n=$((_n + 1))
                     case "$_aid" in
-                        7408|74a1|74c2) ;;   # MI250X/MI300X/MI325X OAM 模组（ID 待真机校准）
+                        7408|74a1|74c2) ;;   # MI250X/MI300X/MI325X OAM 模组
+                        75a3) ;;             # MI355X OAM 模组（amd-smi static 的 asic.device_id=0x75a3，lspci 同为 1002:75a3）
                         *) _oam=0 ;;
                     esac
                 done

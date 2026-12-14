@@ -463,7 +463,11 @@ _gpu_pcie_from_full() {
 
 # ─── AMD GPU 解析（v1.46.1，ROCm）：nvidia GPU_CSV 无数据但 gpu_amd_inventory.json 存在时 ───
 load_manifest "${GPU_DIR}" gpu_amd_inventory "gpu_amd_inventory.json"
-if [ -z "$GPU_DETAILS" ] && [ -f "${gpu_amd_inventory}" ] 2>/dev/null; then
+# v1.68.0：条件放宽——采集端走了 PCI 兜底时会先建一份 lspci 明细（GPU_DETAILS 非空），
+#   原条件要求 GPU_DETAILS 为空 → AMD 数据（含新版 amd-smi 转换后的）永远进不来。
+#   判据改为「AMD 记录存在，且要么没有明细、要么该明细来自 PCI 兜底（gpu_pci_only.log）」。
+if [ -f "${gpu_amd_inventory}" ] 2>/dev/null \
+        && { [ -z "$GPU_DETAILS" ] || [ -f "${GPU_DIR}/gpu_pci_only.log" ]; }; then
     AMD_JSON="${gpu_amd_inventory}"
     _amd_cards=$(grep -oE '"card[0-9]+"' "${AMD_JSON}" 2>/dev/null | sort -u)
     if [ -n "$_amd_cards" ]; then
@@ -510,6 +514,21 @@ if [ -z "$GPU_DETAILS" ] && [ -f "${gpu_amd_inventory}" ] 2>/dev/null; then
         while IFS='|' read -r _cardn _an _auid _amem _atmp _apwr _autl; do
             [ -z "$_cardn" ] && continue
             [ -z "$_amem" ] && _amem="0"
+            # v1.48.24：per-card PCIe（pcie_full.log 按 BDF）+ 每卡 VBIOS（gpu_amd_full.log，真实 VBIOS 非 SMC）
+            #   v1.68.0：提到 verify_gpu_mem 之前——型号回填要用 BDF，且回填必须早于规格库匹配
+            _gbdf=$(echo "$_amd_bdfs" | sed -n "$((_ai + 1))p")
+            _gvb=$(echo "$_amd_vbios" | sed -n "$((_ai + 1))p")
+            # ─── v1.68.0：型号回填 ────────────────────────────────────────────────
+            #   rocm-smi 的 `Card Series` 对 MI355X 报「AMD Radeon Graphics」（ROCm 未识别该型号），
+            #   报告若照抄则整机 GPU 型号变成显卡泛称。用 device id（lspci_all.log 的 [1002:xxxx]）
+            #   查表回填真实型号；查不到保持原样（不猜）。
+            #   顺序敏感：必须早于下面 verify_gpu_mem，否则规格库匹配拿到的还是泛称
+            #   （→ GPU_MEM_SPEC 为空 → 验收概览显示「N/A HBM」）。
+            if [ -n "$_gbdf" ]; then
+                case "${GPU_DEVID_MAP[${_gbdf,,}]:-}" in
+                    1002:75a3) _an="AMD Instinct MI355X" ;;
+                esac
+            fi
             # 魔改/伪装检测（v1.46.2）：统一 verify_gpu_mem（B→MiB 后双口径匹配）
             _aspec=""
             if [ -n "$_amem" ] && command -v verify_gpu_mem >/dev/null 2>&1; then
@@ -523,9 +542,6 @@ if [ -z "$GPU_DETAILS" ] && [ -f "${gpu_amd_inventory}" ] 2>/dev/null; then
             # v1.48.24：汇总额定显存取首卡规格（188GB → GPU_MEM_SPEC，配置单不再 "N/A HBM"）
             [ -z "$GPU_MEM_SPEC" ] && [ -n "$_aspec" ] && GPU_MEM_SPEC="${_aspec}GB/卡"
             _amem_gb=$(awk -v b="$_amem" 'BEGIN{printf "%.0f", b/1024/1024/1024}')
-            # v1.48.24：per-card PCIe（pcie_full.log 按 BDF）+ 每卡 VBIOS（gpu_amd_full.log，真实 VBIOS 非 SMC）
-            _gbdf=$(echo "$_amd_bdfs" | sed -n "$((_ai + 1))p")
-            _gvb=$(echo "$_amd_vbios" | sed -n "$((_ai + 1))p")
             _gsn=$(echo "$_amd_sns" | sed -n "$((_ai + 1))p")
             _gpcie="N/A"; _gpciemax="N/A"
             if [ -n "$_gbdf" ]; then
@@ -541,6 +557,9 @@ if [ -z "$GPU_DETAILS" ] && [ -f "${gpu_amd_inventory}" ] 2>/dev/null; then
             _ai=$((_ai + 1))
         done < <(printf '%s\n' "$_amd_rows")
         GPU_DETAILS=$(printf '%s' "$GPU_DETAILS" | sed '/^$/d')
+        # v1.68.0：GPU_NAMES 改从明细汇总（原 grep JSON 的 Card Series 取到的是
+        #   rocm-smi 的泛称「AMD Radeon Graphics」，回填后的真实型号在明细第 2 列）
+        GPU_NAMES=$(printf '%s\n' "$GPU_DETAILS" | awk -F'|' '{print $2}' | sort -u | head -3 | tr '\n' ',' | sed 's/,$//')
         # 汇总：温度/功耗从明细聚合（v1.52.9 起 BDF 占第 4 列 → 字段 6=功耗 7=温度）
         GPU_TEMP=$(printf '%s
 ' "$GPU_DETAILS" | awk -F'|' '{gsub(/[^0-9.]/,"",$7); if($7+0>mx)mx=$7+0} END{if(mx>0) printf "%d°C", mx; else print "N/A"}')
@@ -582,6 +601,14 @@ if [ -z "$GPU_DETAILS" ] && [ -f "${gpu_amd_inventory}" ] 2>/dev/null; then
         GPU_PCI_VENDOR="AMD"
     fi
 fi
+
+# ─── v1.68.0：AMD 路径的驱动接管数要重算 ───────────────────────────────────────
+#   GPU_NVML_N 在 401 行赋值（= 当时的 GPU_COUNT），而 AMD 分支的 GPU_COUNT 要到
+#   464+ 行才算出（rocm-smi 解析）→ AMD 机器上 GPU_NVML_N 恒为 0，
+#   gen_acceptance「GPU 数量完整」据此判「PCI 枚举 8 张，驱动仅接管 0 张」= 误判掉卡。
+#   实测 8×MI355X 六台集体误判「不合格」，而同一份报告的 GPU 段写着「驱动可用 8 / PCI 枚举 8」。
+#   所有 GPU 分支结束后用最终 GPU_COUNT 重算一次即可（NVIDIA 路径值不变）。
+GPU_NVML_N=${GPU_COUNT:-0}
 
 # ─── 昇腾 Atlas 附注（v1.47.0）：npu-smi 全量日志（info/board/HCCS topo/health）已落盘 ───
 # HCCS 互联与健康判定解析【待真机校准】；当前统一 CSV 为 lspci 层（名称/BDF/PCIe 链路可判）
