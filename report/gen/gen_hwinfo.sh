@@ -54,11 +54,17 @@ gen_hwinfo() {
     _psu_n=$(printf '%s\n' "${PSU_DETAILS:-}" | grep -c .)
     _psu_spec=$(printf '%s\n' "${PSU_DETAILS:-}" | awk -F'|' '
         { m=$2; c=$5; gsub(/^[ \t]+|[ \t]+$/,"",m); gsub(/^[ \t]+|[ \t]+$/,"",c)
-          if (m == "" || m == "N/A" || m == "n/a") next
-          gsub(/[ \t]+N\/A$/, "", m)          # 型号尾巴上的 N/A（实测 AMD 平台「ACBEL R1CA2202E N/A」）
-          if (c ~ /^N\/A/ || c ~ /^n\/a/ || c == "" || c == "—") c = ""   # 容量常带成因说明（N/A（该机无 Type 39…））
-          k = (c == "" ? m : m " " c); n[k]++ }
-        END { i=0; for (k in n) { printf "%s%s ×%d", (i++ ? " + " : ""), k, n[k] } }')
+          # v1.68.2：型号空（平台无 PSU FRU，如华勤 MI355X 的 "PSU1 (L1)||||3210W|270W"）
+          #   但额定容量有值 → 用容量单独成 key；两者都空才跳过。
+          #   原实现在型号空时直接 next，整行被丢 → _psu_spec 空 → 预览显示「—」，
+          #   而验收概览同一台机已写 3210W（来源不同，两边不一致）。
+          if (c ~ /^N\/A/ || c ~ /^n\/a/ || c == "" || c == "—") c = ""
+          if (m == "N/A" || m == "n/a") m = ""
+          if (m != "") gsub(/[ \t]+N\/A$/, "", m)          # 型号尾巴上的 N/A（实测 AMD 平台「ACBEL R1CA2202E N/A」）
+          if (m == "" && c == "") next
+          k = (m == "" ? c : (c == "" ? m : m " " c)); n[k]++ }
+        END { c2 = 0; for (k in n) c2++          # v1.68.2：单一型号不加 ×N（数量列已给，避免「3210W ×12」+「个 12」重复）
+              i = 0; for (k in n) { printf "%s%s%s", (i++ ? " + " : ""), k, (c2 > 1 ? " ×" n[k] : "") } }')
     _dmi_cpu="${dmidecode_processor:-}"
 
     # ── 预览行数据 ──

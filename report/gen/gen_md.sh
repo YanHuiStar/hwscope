@@ -1471,8 +1471,7 @@ $(
 ' "${PSU_DETAILS:-}" | grep -cE '^PSU[0-9]+');         echo "| 电源状态 | ${_psu_n:-0} 颗在位（该平台无冗余状态传感器） |"; fi
     if [ "${FAN_COUNT:-0}" -gt 0 ] 2>/dev/null; then echo "| 风扇 | ${FAN_COUNT} 个（${FAN_SPEED:-转速 N/A}${FAN_SOURCE:+，数据源 ${FAN_SOURCE}}）${FAN_REDUNDANCY:+；冗余 ${FAN_REDUNDANCY}} |"; elif [ "${FAN_DATA_OK:-1}" = "0" ]; then echo "| 风扇 | N/A（未取到数据，需复核 BMC 响应） |"; fi
 )
-$(if [ -n "${PSU_REDUNDANCY:-}" ]; then echo "| 电源冗余 | ${PSU_REDUNDANCY} |"; fi; if [ -n "${FAN_REDUNDANCY:-}" ]; then echo "| 风扇冗余 | ${FAN_REDUNDANCY} |"; fi; printf '%s
-$(if [ "${FAN_COUNT:-0}" -gt 0 ] 2>/dev/null; then echo "| 风扇 | ${FAN_COUNT} 个（${FAN_SPEED:-转速 N/A}${FAN_SOURCE:+，数据源 ${FAN_SOURCE}}）${FAN_REDUNDANCY:+；冗余 ${FAN_REDUNDANCY}} |"; elif [ "${FAN_DATA_OK:-1}" = "0" ]; then echo "| 风扇 | N/A（未取到数据，需复核 BMC 响应） |"; fi)
+$(printf '%s\n
 ' "| SEL PCIe 错误 | ${SEL_PCIE_ERR:-0} 条${SEL_PCIE_ERR_NOTE:-} |"; if [ "${SYS_DISK_EXT:-0}" -eq 1 ] 2>/dev/null; then printf '| 启动介质 | 系统运行在外置介质（%s）——流动测试盘/临时装机常见做法，非故障；长期交付建议迁至内置盘（性能与可靠性更稳） |
 ' "${SYS_DISK_DISP:-$SYS_DISK}"; fi)
 
