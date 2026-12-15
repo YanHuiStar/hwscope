@@ -221,8 +221,16 @@ SUDO=""
 [ "`$(id -u)" = "0" ] || SUDO="sudo -n"
 if command -v ipmitool >/dev/null 2>&1; then
   for c in 1 2 3 4 5 6 7 8 9 10 11; do
-    ip=`$(`$SUDO ipmitool lan print `$c 2>/dev/null | awk -F: '/^IP Address/ && !/Source/ {gsub(/[ \t]/,"",`$2); print `$2}')
-    if [ -n "`$ip" ] && [ "`$ip" != "0.0.0.0" ]; then echo "CH`$c=`$ip"; fi
+    `$SUDO ipmitool lan print `$c 2>/dev/null | awk -F: -v ch=`$c '
+      /^IP Address/ && !/Source/ { gsub(/[ 	]/,"",`$2); ip=`$2 }
+      /^IP Address Source/ { sub(/^[^:]*:[ 	]*/, ""); gsub(/[ 	]+`$/, ""); src=`$0 }
+      END {
+        if (ip != "" && ip != "0.0.0.0") {
+          sub(/Address.*/, "", src)            # "DHCPAddress" → DHCP；"StaticAddress" → Static
+          printf "CH%d=%s|%s\n", ch, ip, src
+        }
+      }
+    '
   done
   echo "DONE"
 else
@@ -268,7 +276,12 @@ fi
                         if ($txt -match 'Network error|timed out|Connection (refused|reset)|Unable to open connection|host key|Connection abandoned') { $res = "SSH 连接失败/超时"; break }
                         $chans = @()
                         foreach ($ln in $out) {
-                            if ("$ln" -match '^CH(\d+)=(\S+)') { $chans += "$($Matches[2]) (ch$($Matches[1]))" }
+                            # v1.68.12：CH<ch>=<ip>|<source>（source: DHCP / Static，可空）
+                            if ("$ln" -match '^CH(\d+)=([^|]+)\|(.*)$') {
+                                $bn = $Matches[2].Trim(); $bs = $Matches[3].Trim()
+                                if ($bs) { $chans += "$bn (ch$($Matches[1]), $bs)" }
+                                else     { $chans += "$bn (ch$($Matches[1]))" }
+                            }
                         }
                         if ($txt -match 'NOIPMITOOL') { $res = "无 ipmitool" }
                         elseif ($chans.Count -gt 0) { $res = ($chans -join ' / ') }

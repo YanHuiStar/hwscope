@@ -32,8 +32,16 @@ SUDO=""
 [ "$(id -u)" = "0" ] || SUDO="sudo -n"
 if command -v ipmitool >/dev/null 2>&1; then
   for c in 1 2 3 4 5 6 7 8 9 10 11; do
-    ip=$($SUDO ipmitool lan print $c 2>/dev/null | awk -F: '/^IP Address/ && !/Source/ {gsub(/[ \t]/,"",$2); print $2}')
-    if [ -n "$ip" ] && [ "$ip" != "0.0.0.0" ]; then echo "CH$c=$ip"; fi
+    $SUDO ipmitool lan print $c 2>/dev/null | awk -F: -v ch=$c '
+      /^IP Address/ && !/Source/ { gsub(/[ 	]/,"",$2); ip=$2 }
+      /^IP Address Source/ { sub(/^[^:]*:[ 	]*/, ""); gsub(/[ 	]+$/, ""); src=$0 }
+      END {
+        if (ip != "" && ip != "0.0.0.0") {
+          sub(/Address.*/, "", src)
+          printf "CH%d=%s|%s\n", ch, ip, src
+        }
+      }
+    '
   done
   echo "DONE"
 else
@@ -95,13 +103,17 @@ def probe(ip):
             line = line.strip()
             if line.startswith("CH") and "=" in line:
                 ch, _, val = line.partition("=")
-                chans.append((ch[2:], val.strip()))
+                bip, _, bsrc = val.partition("|")
+                chans.append((ch[2:], bip.strip(), bsrc.strip()))
             elif line == "NOIPMITOOL":
                 no_ipmi = True
         if no_ipmi:
             return "无 ipmitool"
         if chans:
-            return " / ".join("%s (ch%s)" % (ipx, ch) for ch, ipx in chans)
+            out = []
+            for ch, bip, bsrc in chans:
+                out.append("%s (ch%s, %s)" % (bip, ch, bsrc) if bsrc else "%s (ch%s)" % (bip, ch))
+            return " / ".join(out)
         if "sudo" in err.lower():
             return "权限不足（非 root 且无 sudo -n）"
         return "无 BMC 地址"
