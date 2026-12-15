@@ -26,7 +26,8 @@
   给定时：对「22 端口开着」的主机尝试 SSH 登录，在远端执行 ipmitool lan print 1..11 读出该机的
   BMC 地址，并在结果表新增「BMC」列 + 末尾打印「主机 ↔ BMC」对应清单（方便知道哪个带内 IP
   对应哪个带外 BMC）。密码只经环境变量传给助手脚本 scan_ip_bmc.py，不进命令行、不写 CSV。
-  依赖：本机 python + paramiko（python -c "import paramiko" 需成功）。
+  SSH 后端：优先仓库自带 tools\win\bin\plink.exe（PuTTY，MIT）；没有时用本机 python+paramiko，
+  有 python 缺 paramiko 会自动 pip install paramiko，装不上/都没有则提示原因并跳过 BMC 查询。
 .EXAMPLE
   .\scan_ip.ps1                     # 扫本机有线网卡网段（含端口识别）
   .\scan_ip.ps1 -Subnet 192.168.1   # 扫指定网段
@@ -158,7 +159,11 @@ function Get-DeviceKind {
     return '仅 ICMP（端口被过滤）'
 }
 
-# ── v1.68.6：-Cred 给定时，对可 SSH 的主机查询 BMC 地址（主机 IP ↔ BMC IP 对应） ──
+# ── v1.68.8：-Cred 给定时，对可 SSH 的主机查询 BMC 地址（主机 IP ↔ BMC IP 对应） ──
+#    SSH 后端优先级（都不影响扫描本身，缺了只 WARN）：
+#      ① tools\win\bin\plink.exe —— 仓库自带 PuTTY plink（MIT，见 THIRD_PARTY_NOTICES.md），不依赖 Python
+#      ② python + paramiko —— 没有 plink 时用；有 python 缺 paramiko 会自动 pip install paramiko，
+#         装不上就明说原因并跳过 BMC 查询
 $bmcMap = @{}
 if ($Cred -and $openPorts.Count -gt 0) {
     $sshHosts = @()
@@ -166,26 +171,106 @@ if ($Cred -and $openPorts.Count -gt 0) {
     $sshHosts = @($sshHosts | Sort-Object { [int]($_ -split '\.')[-1] })
     if ($sshHosts.Count -gt 0) {
         Write-Host "查询 BMC 地址（SSH 登录 $($sshHosts.Count) 台；账号/密码来自 -Cred）..." -ForegroundColor Cyan
-        # v1.68.7：本机常有多个 python（有的没装 paramiko / WindowsApps 占位 / py 启动器），
-        #   逐个试 `import paramiko` 挑出能用的那个。注意脚本顶部 $ErrorActionPreference="Stop"
-        #   —— 原生程序往 stderr 写 traceback 会被当成终止性错误（实测在 step 上直接抛
-        #   NativeCommandError 中断扫描），所以探测期间临时改回 Continue 并把 stderr 一并吞掉。
-        $py = $null
         $eap = $ErrorActionPreference
-        $ErrorActionPreference = "Continue"
-        $cands = @()
-        foreach ($n in @("python", "python3", "py")) {
-            foreach ($c in @(Get-Command $n -All -ErrorAction SilentlyContinue)) { $cands += $c.Source }
-        }
-        $cands = @($cands | Select-Object -Unique)
-        foreach ($exe in $cands) {
-            $null = & $exe -c "import paramiko" 2>&1
-            if ($LASTEXITCODE -eq 0) { $py = $exe; break }
-        }
-        $ErrorActionPreference = $eap
-        if (-not $py) {
-            Write-Host "[WARN] 未找到装有 paramiko 的 python —— 跳过 BMC 查询（可用 `python -c ""import paramiko""` 自检；装：pip install paramiko）" -ForegroundColor Yellow
+        $ErrorActionPreference = "Continue"      # 原生程序 stderr 不炸（见 v1.68.7）
+
+        $plink = Join-Path $PSScriptRoot "bin\plink.exe"
+        $py = $null
+        $backend = $null
+
+        if (Test-Path $plink) {
+            $backend = "plink"
         } else {
+            # ② python + paramiko：先找 python（多个候选逐个试），缺 paramiko 自动装
+            $cands = @()
+            foreach ($n in @("python", "python3", "py")) {
+                foreach ($c in @(Get-Command $n -All -ErrorAction SilentlyContinue)) { $cands += $c.Source }
+            }
+            $cands = @($cands | Select-Object -Unique)
+            $pyNoMod = $null
+            foreach ($exe in $cands) {
+                $null = & $exe -c "import paramiko" 2>&1
+                if ($LASTEXITCODE -eq 0) { $py = $exe; break }
+                if (-not $pyNoMod) { $pyNoMod = $exe }
+            }
+            if (-not $py -and $pyNoMod) {
+                Write-Host "[INFO] python 已安装（$pyNoMod）但缺 paramiko —— 尝试自动安装 pip install paramiko ..." -ForegroundColor Cyan
+                $null = & $pyNoMod -m pip install --quiet --disable-pip-version-check paramiko 2>&1
+                $pipRc = $LASTEXITCODE
+                $null = & $pyNoMod -c "import paramiko" 2>&1
+                if ($LASTEXITCODE -eq 0) { $py = $pyNoMod; Write-Host "[INFO] paramiko 安装完成" -ForegroundColor Cyan }
+                else { Write-Host "[WARN] 已安装 python 但 paramiko 自动安装失败（pip 退出码 $pipRc）——跳过 BMC 查询；可手动执行: `"$pyNoMod`" -m pip install paramiko" -ForegroundColor Yellow }
+            }
+            if ($py) { $backend = "python" }
+            elseif (-not $cands.Count) {
+                Write-Host "[WARN] 未找到 SSH 后端：无 tools\win\bin\plink.exe，本机也没有 python —— 跳过 BMC 查询" -ForegroundColor Yellow
+            }
+        }
+
+        if ($backend -eq "plink") {
+            # 远端脚本：逐通道读 ipmitool lan print（非 root 试 sudo -n）
+            $rscript = @"
+SUDO=""
+[ "`$(id -u)" = "0" ] || SUDO="sudo -n"
+if command -v ipmitool >/dev/null 2>&1; then
+  for c in 1 2 3 4 5 6 7 8 9 10 11; do
+    ip=`$(`$SUDO ipmitool lan print `$c 2>/dev/null | awk -F: '/^IP Address/ && !/Source/ {gsub(/[ \t]/,"",`$2); print `$2}')
+    if [ -n "`$ip" ] && [ "`$ip" != "0.0.0.0" ]; then echo "CH`$c=`$ip"; fi
+  done
+  echo "DONE"
+else
+  echo "NOIPMITOOL"
+fi
+"@
+            # 远端 sh 必须用 LF（CRLF 会让 sh -s 报错）
+            # 另外 PowerShell 往原生命令管道会补末尾 CRLF，会让最后一行 fi 粘上 CR，
+            # dash 报 end of file unexpected (expecting fi) —— 所以先 TrimEnd 再补一个换行
+            $rscript = ($rscript -replace "`r", "").TrimEnd() + "`n"
+            $hasKeyscan = [bool](Get-Command ssh-keyscan -ErrorAction SilentlyContinue)
+            $hasKeygen = [bool](Get-Command ssh-keygen -ErrorAction SilentlyContinue)
+            foreach ($ip in $sshHosts) {
+                $res = ""
+                if (-not ($hasKeyscan -and $hasKeygen)) {
+                    $bmcMap[$ip] = "缺 ssh-keyscan/ssh-keygen，无法校验主机密钥"
+                    continue
+                }
+                # TOFU：ssh-keyscan 取主机公钥 → ssh-keygen -lf 算 SHA256 指纹 → plink -hostkey
+                $fp = $null
+                foreach ($kt in @("ed25519", "ecdsa", "rsa")) {
+                    $k = & ssh-keyscan -T 3 -t $kt $ip 2>$null | Where-Object { "$_" -notmatch '^#' } | Select-Object -First 1
+                    if ($k) {
+                        $line = ($k | & ssh-keygen -lf - 2>$null | Select-Object -First 1)
+                        if ("$line" -match '(SHA256:\S+)') { $fp = $Matches[1]; break }
+                    }
+                }
+                if (-not $fp) { $bmcMap[$ip] = "拿不到主机密钥指纹（ssh-keyscan 失败）"; continue }
+                foreach ($item in ($Cred -split ',')) {
+                    $item = "$item".Trim(); if ($item -notmatch '/') { continue }
+                    $u, $p = $item -split '/', 2
+                    $tmp = [System.IO.Path]::GetTempFileName()
+                    try {
+                        [System.IO.File]::WriteAllText($tmp, $p)
+                        $out = @($rscript | & $plink -batch -ssh -hostkey $fp -pwfile $tmp -l $u $ip "sh -s" 2>&1)
+                        $txt = ($out -join "`n")
+                        if ($txt -match 'Access denied|Authentication failed|Authentication rejected') { $res = "认证失败"; continue }
+                        if ($txt -match 'Network error|timed out|Connection (refused|reset)|Unable to open connection') { $res = "SSH 连接失败/超时"; break }
+                        $chans = @()
+                        foreach ($ln in $out) {
+                            if ("$ln" -match '^CH(\d+)=(\S+)') { $chans += "$($Matches[2]) (ch$($Matches[1]))" }
+                        }
+                        if ($txt -match 'NOIPMITOOL') { $res = "无 ipmitool" }
+                        elseif ($chans.Count -gt 0) { $res = ($chans -join ' / ') }
+                        elseif ($txt -match 'sudo') { $res = "权限不足（非 root 且无 sudo -n）" }
+                        else { $res = "无 BMC 地址" }
+                        break
+                    } finally {
+                        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+                    }
+                }
+                if (-not $res) { $res = "认证失败" }
+                $bmcMap[$ip] = $res
+            }
+        } elseif ($backend -eq "python") {
             $helper = Join-Path $PSScriptRoot "scan_ip_bmc.py"
             if (-not (Test-Path $helper)) {
                 Write-Host "[WARN] 缺少助手脚本: $helper" -ForegroundColor Yellow
@@ -202,6 +287,7 @@ if ($Cred -and $openPorts.Count -gt 0) {
                 }
             }
         }
+        $ErrorActionPreference = $eap
     }
 }
 
