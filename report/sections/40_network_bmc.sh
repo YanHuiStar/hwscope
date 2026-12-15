@@ -454,8 +454,8 @@ fi
 #   文件由采集端写：bmc/gpu_baseboard_manual.log，内容 `SN=…` / `PN=…`
 _man_bb="${BMC_DIR}/gpu_baseboard_manual.log"
 if [ -f "$_man_bb" ]; then
-    _msn=$(grep -a '^SN=' "$_man_bb" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '' | sed 's/^ *//; s/ *$//')
-    _mpn=$(grep -a '^PN=' "$_man_bb" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '' | sed 's/^ *//; s/ *$//')
+    _msn=$(grep -a '^SN=' "$_man_bb" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^ *//; s/ *$//')
+    _mpn=$(grep -a '^PN=' "$_man_bb" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^ *//; s/ *$//')
     if [ -n "${_msn:-}" ] && ! _is_placeholder "$_msn"; then
         HGX_BOARD_SN="$_msn"
         HGX_BOARD_PN="${_mpn:-}"

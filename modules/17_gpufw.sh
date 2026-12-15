@@ -151,6 +151,9 @@ run_gpufw() {
     #                        nvidia_modeset nvidia nvidia_vgpu_vfio nvidia_fs
     # 取舍：docker/udevd 默认**不动**（对通用服务器破坏性太大），仅保留在可选开关里；
     #   nvsm* 必须停——DGX 上 nv-hostengine 属于 nvsm，它持有 /dev/nvidia*（实测只停 dcgm 也会被它挡住）。
+    # v1.68.9（审查 P-04）：记录「停止前处于 active」的服务 —— 恢复时只重启这些，
+    #   采集前本来就没运行的服务不能因为巡检被启动。★必须模块级（trap 恢复时 local 已销毁）
+    GPUFW_SVC_WAS_ACTIVE="${GPUFW_SVC_WAS_ACTIVE:-}"
     GPUFW_SVC_LIST="${GPUFW_SERVICES:-nvidia-dcgm dcgm dcgm-exporter nvidia-fabricmanager fabricmanager nvidia-persistenced nvsm nv-hostengine}"
     GPUFW_MOD_LIST="${GPUFW_MODULES:-nouveau nv_peer_mem nv_peermem nvidia_peermem gdrdrv nvidia_uvm nvidia_drm nvidia_modeset nvidia nvidia_vgpu_vfio nvidia_fs}"
     [ "${GPUFW_STOP_DOCKER:-0}" = "1" ] && GPUFW_SVC_LIST="${GPUFW_SVC_LIST} nvidia-docker docker"
@@ -162,15 +165,16 @@ run_gpufw() {
         local s gpu_after ns_after
         local _m
         for _m in nvidia nvidia_modeset nvidia_drm nvidia_uvm; do modprobe "$_m" 2>/dev/null; done
-        # 只重启本机存在的服务（试不到的单位 systemctl start 会失败但无害）
-        for s in ${GPUFW_SVC_LIST:-}; do
+        # v1.68.9（审查 P-04）：只重启「停止前确实 active」的服务（GPUFW_SVC_WAS_ACTIVE），
+        #   采集前被运维有意停用的服务保持原样、不会被巡检拉起。
+        for s in ${GPUFW_SVC_WAS_ACTIVE:-}; do
             systemctl list-unit-files "$s.service" >/dev/null 2>&1 || true
             systemctl start "$s" >/dev/null 2>&1
         done
         sleep 8
         # 有的平台上 fabricmanager/dcgm 首次 start 会因驱动刚加载而失败 → 逐个复查，未起来的再 restart 一次
         local _retry=""
-        for s in ${GPUFW_SVC_LIST:-}; do
+        for s in ${GPUFW_SVC_WAS_ACTIVE:-}; do
             [ "$(systemctl is-active "$s" 2>/dev/null)" = "active" ] || _retry="${_retry} $s"
         done
         if [ -n "$_retry" ]; then
@@ -248,6 +252,8 @@ run_gpufw() {
     # 只对 active 的服务动手；停完复查（FLD 也是 stop → is-active 复查，最多 10 次）
     for s in ${GPUFW_SVC_LIST:-}; do
         [ "$(systemctl is-active "$s" 2>/dev/null)" = "active" ] || continue
+        # v1.68.9（审查 P-04）：只有停之前 active 的才记入"待恢复"清单
+        GPUFW_SVC_WAS_ACTIVE="${GPUFW_SVC_WAS_ACTIVE} $s"
         systemctl stop "$s" >/dev/null 2>&1
         _try=0
         while [ "$(systemctl is-active "$s" 2>/dev/null)" = "active" ] && [ "$_try" -lt 10 ]; do

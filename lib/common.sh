@@ -120,7 +120,9 @@ ipmi_snapshot() {   # $1=sensors|sdr —— 回显该快照的文件路径
         local waited=0 got=0
         local max_wait=$(( ${IPMI_TIMEOUT_SLOW:-240} + 60 ))
         local now=0 lt=0 age=0
-        while [ "$waited" -lt "$max_wait" ]; do
+        # v1.68.9（审查 P-13）：等待上界要略大于抢占阈值——原来 waited 到 max_wait 就退出，
+        #   而锁年龄判断是 age > max_wait（同时启动只差一两秒），残留锁永远等不到抢占。
+        while [ "$waited" -lt "$((max_wait + 8))" ]; do
             sleep 2; waited=$((waited + 2))
             if ! _ipmi_snapshot_stale "$cache"; then
                 printf '%s' "$cache"; return 0

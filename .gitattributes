@@ -13,3 +13,4 @@ LICENSE text eol=lf
 
 # 二进制（第三方 exe）：禁止 EOL 转换，否则会破坏可执行文件
 *.exe binary
+.gitattributes text eol=lf

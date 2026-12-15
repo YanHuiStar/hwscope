@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.68.8 (2026-10)
+# Version : 1.68.9 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.68.8"
+HWSCOPE_VERSION="v1.68.9"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -124,6 +124,10 @@ usage() {
         echo "  --hgx-bmc-user <user>           HGX 基板 BMC 用户名（默认 admin）"
         echo "  --hgx-bmc-pass <pass>           HGX 基板 BMC 密码（明文参数）"
         echo "  --gpu-fw                        采集 GPU/NVSwitch/PEX 深度固件（nvflash；可选，按需开启；会停 GPU 服务、期间 GPU 不可用）"
+        echo "  --gpu-baseboard-sn <SN>         GPU 模组底板序列号（BMC 不暴露该值时人工录入）"
+        echo "  --gpu-baseboard-pn <PN>         GPU 模组底板部件号（人工录入）"
+        echo "  --hmc-sn <SN>                   HMC（HGX 管理控制器）序列号（人工录入）"
+        echo "  --hmc-pn <PN>                   HMC 部件号（人工录入）"
         echo "  --lang en|zh                    本次运行的语言（默认 en；等同 '-h zh' 的持久形式）"
         echo "  -q, --quiet                     静默模式（仅输出异常）"
         echo "  -h, --help [en|zh]              显示此帮助（默认英文；'-h zh' 看中文）"
@@ -174,6 +178,7 @@ usage() {
     echo "  --gpu-baseboard-sn <SN>         GPU baseboard serial (manual entry when the BMC does not expose it)"
     echo "  --hmc-sn <SN>                   HMC (HGX management controller) serial (manual entry when the BMC does not expose it)"
     echo "  --hmc-pn <PN>                   HMC part number (manual entry)"
+    echo "  --gpu-baseboard-pn <PN>         GPU baseboard part number (manual entry)"
     echo "  --lang en|zh                    session-wide language (default en; same as '-h zh' but persistent)"
     echo "  -q, --quiet                     quiet mode (warnings and errors only)"
     echo "  -h, --help [en|zh]              show this help (default English; '-h zh' for Chinese)"
@@ -381,7 +386,9 @@ if [ -d "$OUTPUT_BASE" ]; then
                     *) echo -e "${RED}[ERROR] 拒绝删除一级目录: ${OUTPUT_BASE}（只允许删除二级及以上目录，请检查 --output 参数）${NC}"; exit 1 ;;
                 esac ;;
         esac
-        if [ -n "${HOME:-}" ] && { [ "$OUTPUT_BASE" = "$HOME" ] || [ "${OUTPUT_BASE#${HOME}/}" != "$OUTPUT_BASE" ]; }; then
+        # v1.68.9（审查 P-02）：原判定写反——输出目录在 $HOME 之下就拦（误杀 ~/hwscope/output/SN）。
+        #   应拦的是「输出目录 == $HOME」或「输出目录是 $HOME 的上级」（${HOME} 以输出目录为前缀）。
+        if [ -n "${HOME:-}" ] && { [ "$OUTPUT_BASE" = "$HOME" ]            || [ "${HOME#${OUTPUT_BASE%/}/}" != "$HOME" ]; }; then
             echo -e "${RED}[ERROR] 拒绝删除家目录: ${OUTPUT_BASE}${NC}"; exit 1
         fi
         if [ "${#OUTPUT_BASE}" -lt 6 ]; then
@@ -658,7 +665,7 @@ if [ -z "${BMC_IP:-}" ] && [ "${BMC_AUTO:-1}" -eq 1 ] 2>/dev/null && check_cmd i
             [ -n "$_a" ] || continue
             if [ "${HWSCOPE_SKIP_BMC_PROBE:-0}" = "1" ]; then _picked="${_c}|${_a}"; break; fi
             if _bmc_ip_reachable "$_a"; then _picked="${_c}|${_a}"; break; fi
-            _probe_log="${_probe_log}通道${_c}=${_a} 不可达；"
+            _probe_log="${_probe_log:+${_probe_log}；}通道${_c}=${_a} 不可达"
         done < <(printf '%b' "$_ordered")
 
         if [ -n "$_picked" ]; then
@@ -669,7 +676,7 @@ if [ -z "${BMC_IP:-}" ] && [ "${BMC_AUTO:-1}" -eq 1 ] 2>/dev/null && check_cmd i
             _first_ip=$(printf '%s' "$_first_cand" | cut -d'|' -f2)
             echo -e "${CYAN}[INFO] 带内探测到 BMC 地址: ${BMC_IP}（通道 ${BMC_AUTO_CHANNEL}，连通性测试可达）${NC}"
             if [ "$BMC_AUTO_CHANNEL" != "$_first_ch" ]; then
-                echo -e "${CYAN}[INFO] 通道 ${_first_ch} 的 ${_first_ip} 未选用（${_probe_log%\；}）——已改用可达的通道 ${BMC_AUTO_CHANNEL}${NC}"
+                echo -e "${CYAN}[INFO] 通道 ${_first_ch} 的 ${_first_ip} 未选用（${_probe_log}）——已改用可达的通道 ${BMC_AUTO_CHANNEL}${NC}"
             fi
             _n=$(printf '%b' "$_cands" | grep -c .)
             if [ "$_n" -gt 1 ]; then
@@ -682,7 +689,7 @@ if [ -z "${BMC_IP:-}" ] && [ "${BMC_AUTO:-1}" -eq 1 ] 2>/dev/null && check_cmd i
             BMC_UNREACHABLE=1; export BMC_UNREACHABLE
             BMC_IP=""; unset BMC_IP
             BMC_AUTO_CHANNEL=""
-            echo -e "${YELLOW}[WARN] BMC 地址不可达（已测试：${_probe_log%\；}）——跳过带外 IPMI 与 Redfish 采集（不产生超时报错），只采带内${NC}"
+            echo -e "${YELLOW}[WARN] BMC 地址不可达（已测试：${_probe_log}）——跳过带外 IPMI 与 Redfish 采集（不产生超时报错），只采带内${NC}"
             echo -e "${YELLOW}       如需带外采集：确认管理网接线后加 --bmc-ip <可达地址>，或先在本机 ping 一下 BMC 地址${NC}"
         fi
         # ─── v1.62.9：**BMC 账户也自动探测**（用户口径：一般取 ID 2）────────────────
@@ -887,6 +894,9 @@ if [ "$PARALLEL" -eq 1 ]; then
                 if [ "$mod_rc" -eq 124 ] 2>/dev/null || [ "$mod_rc" -gt 128 ] 2>/dev/null; then
                     warn=$((warn + 1))
                     echo "[WARN] 模块超时/中断（exit=${mod_rc}，时限 $([ "$id" = "gpufw" ] && echo "${GPUFW_TIMEOUT}s" || echo "${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}}s")）——采集可能不完整，请检查对应模块日志" >> "${OUTPUT_BASE}/.${id}_log" 2>/dev/null
+                elif [ "${mod_rc:-0}" -ne 0 ] 2>/dev/null; then
+                    warn=$((warn + 1))
+                    echo "[WARN] 模块异常退出（exit=${mod_rc}），采集可能不完整"
                 fi
                 echo "$warn" > "${OUTPUT_BASE}/.${id}_warn"
                 rm -f "${OUTPUT_BASE}/${id}/.warn_count"   # 不计入模块文件数
@@ -978,12 +988,22 @@ if [ "$PARALLEL" -eq 1 ]; then
                 if [ "$mod_rc" -eq 124 ] 2>/dev/null || [ "$mod_rc" -gt 128 ] 2>/dev/null; then
                     warn=$((warn + 1))
                     echo "[WARN] 模块超时/中断（exit=${mod_rc}，时限 ${GPUFW_TIMEOUT}s）"
+                elif [ "${mod_rc:-0}" -ne 0 ] 2>/dev/null; then
+                    warn=$((warn + 1))
+                    echo "[WARN] 模块异常退出（exit=${mod_rc}），采集可能不完整"
                 fi
                 echo "$warn" > "${OUTPUT_BASE}/.${id}_warn"
                 rm -f "${OUTPUT_BASE}/${id}/.warn_count"
                 find "${OUTPUT_BASE}/${id}" -type f 2>/dev/null | wc -l > "${OUTPUT_BASE}/.${id}_files"
                 touch "${OUTPUT_BASE}/.${id}_done"
-            ) > "${OUTPUT_BASE}/${id}_log" 2>&1
+            ) > "${OUTPUT_BASE}/.${id}_log" 2>&1
+            # v1.68.9（审查 P-01）：文件名原来少了前导点 → 永远没人读、清理也删不到（会随归档外发）。
+            #   补上点，并在模块结束后按与等待循环一致的规则输出到控制台。
+            if [ "${QUIET:-0}" -eq 1 ]; then
+                grep -E "\[WARN\]|SKIP" "${OUTPUT_BASE}/.${id}_log" 2>/dev/null
+            else
+                cat "${OUTPUT_BASE}/.${id}_log" 2>/dev/null
+            fi
             MODULE_INFO+=("${num}|${id}|${desc}")
         done
         # 汇总按注册序号：把合并后的 MODULE_INFO 排序（尾部模块仍显示在 17 的位置）
@@ -1071,6 +1091,9 @@ else
             if [ "$mod_rc" -eq 124 ] 2>/dev/null || [ "$mod_rc" -gt 128 ] 2>/dev/null; then
                 warn_count=$((warn_count + 1))
                 echo -e "${YELLOW}[WARN] 模块超时/中断（exit=${mod_rc}，时限 $([ "$id" = "gpufw" ] && echo "${GPUFW_TIMEOUT}s" || echo "${MODULE_TIMEOUT:-${MODULE_TIMEOUT_DEFAULT}}s")）——采集可能不完整${NC}"
+            elif [ "${mod_rc:-0}" -ne 0 ] 2>/dev/null; then
+                warn_count=$((warn_count + 1))
+                echo -e "${YELLOW}[WARN] 模块异常退出（exit=${mod_rc}），采集可能不完整${NC}"
             fi
             rm -f "${OUTPUT_BASE}/${id}/.warn_count"
             end_ts=$(date +%s); elapsed=$((end_ts - start_ts))
@@ -1109,6 +1132,9 @@ else
             if [ "$mod_rc" -eq 124 ] 2>/dev/null || [ "$mod_rc" -gt 128 ] 2>/dev/null; then
                 warn_count=$((warn_count + 1))
                 echo -e "${YELLOW}[WARN] 模块超时/中断（exit=${mod_rc}，时限 ${GPUFW_TIMEOUT}s）${NC}"
+            elif [ "${mod_rc:-0}" -ne 0 ] 2>/dev/null; then
+                warn_count=$((warn_count + 1))
+                echo -e "${YELLOW}[WARN] 模块异常退出（exit=${mod_rc}），采集可能不完整${NC}"
             fi
             rm -f "${OUTPUT_BASE}/${id}/.warn_count"
             end_ts=$(date +%s); elapsed=$((end_ts - start_ts))
@@ -1245,6 +1271,17 @@ echo -e "${GREEN}[ARCHIVE] 归档完成${NC}"
 echo ""
 
 # ─── 清理 ANSI（放最后：sed -i 替换 inode 会令 tee 后续写入丢失，故须在所有输出之后） ───
+# v1.68.9（审查 P-12）：tee 是异步子进程，直接 sed -i 会与它的写入竞态（日志末尾几行可能丢）。
+#   先关掉本进程 stdout/stderr → tee 读到 EOF 退出 → 等它结束后再 sed。
+if [ -f "${LOG_FILE:-}" ]; then
+    exec 1>&- 2>&- 2>/dev/null || true
+    if command -v pgrep >/dev/null 2>&1; then
+        _wt=0
+        while [ "$_wt" -lt 25 ] && pgrep -P "$$" tee >/dev/null 2>&1; do sleep 0.2; _wt=$((_wt + 1)); done
+    else
+        sleep 0.5
+    fi
+fi
 if [ -f "$LOG_FILE" ] && check_cmd sed; then
     sed -i 's/\x1b\[[0-9;]*m//g' "$LOG_FILE" 2>/dev/null || true
 fi

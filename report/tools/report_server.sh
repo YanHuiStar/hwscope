@@ -88,8 +88,13 @@ build_web() {
         base=$(basename "$f" .tar.gz)
         if [ ! -d "${WEB_DIR}/${base}" ]; then
             mkdir -p "${WEB_DIR}/${base}"
-            tar xzf "$f" -C "${WEB_DIR}/${base}" 2>/dev/null
-            n=$((n+1))
+            # v1.68.9（审查 P-14）：解包失败不能静默——删掉空目录，否则以后每次都被"目录已存在"跳过
+            if tar xzf "$f" -C "${WEB_DIR}/${base}" 2>/dev/null; then
+                n=$((n+1))
+            else
+                rmdir "${WEB_DIR}/${base}" 2>/dev/null || rm -rf "${WEB_DIR}/${base}" 2>/dev/null
+                echo -e "[0;33m[WARN] 归档解包失败，已跳过: $(basename "$f")[0m" >&2
+            fi
         fi
     done
     # 索引页
@@ -108,14 +113,17 @@ build_web() {
             name=$(basename "$d")
             # 机器名 = SN（归档名格式 <SN>-<TS>-report）
             sn=$(echo "$name" | sed 's/-[0-9]\{14\}-report$//')
+            # v1.68.9（审查 P-06）：html_esc 此前定义了从未调用 —— 名字进 HTML/属性前统一转义
+            name_h=$(html_esc "$name")
+            sn_h=$(html_esc "$sn")
             html="<span class=na>—</span>"; acc="<span class=na>—</span>"
-            [ -f "${d}/hwscope_report.html" ] && html="<a href='${name}/hwscope_report.html'>HTML</a>"
-            [ -f "${d}/hwscope_report.md" ] && html="${html} <a href='${name}/hwscope_report.md'>MD</a>"
-            [ -f "${d}/hwscope_acceptance.html" ] && acc="<a href='${name}/hwscope_acceptance.html'>HTML</a>"
-            [ -f "${d}/hwscope_acceptance.md" ] && acc="${acc} <a href='${name}/hwscope_acceptance.md'>MD</a>"
+            [ -f "${d}/hwscope_report.html" ] && html="<a href='${name_h}/hwscope_report.html'>HTML</a>"
+            [ -f "${d}/hwscope_report.md" ] && html="${html} <a href='${name_h}/hwscope_report.md'>MD</a>"
+            [ -f "${d}/hwscope_acceptance.html" ] && acc="<a href='${name_h}/hwscope_acceptance.html'>HTML</a>"
+            [ -f "${d}/hwscope_acceptance.md" ] && acc="${acc} <a href='${name_h}/hwscope_acceptance.md'>MD</a>"
             # v1.63.0：硬件信息清单入口
-            [ -f "${d}/hwscope_hwinfo.html" ] && acc="${acc} <a href='${name}/hwscope_hwinfo.html'>HW</a>"
-            echo "<tr><td>${sn}</td><td>${html}</td><td>${acc}</td></tr>"
+            [ -f "${d}/hwscope_hwinfo.html" ] && acc="${acc} <a href='${name_h}/hwscope_hwinfo.html'>HW</a>"
+            echo "<tr><td>${sn_h}</td><td>${html}</td><td>${acc}</td></tr>"
         done
         echo "</table></body></html>"
     } > "${WEB_DIR}/index.html"

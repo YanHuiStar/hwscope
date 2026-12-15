@@ -10,7 +10,9 @@
 #EN:   bash modules/14_dcgm.sh -h [zh]           # this help
 #EN:
 #EN: Notes:
-#EN:   - Read-only: no hardware state is changed.
+#EN:   - Read-only with two exceptions: it may switch GPU persistence mode on
+#EN:     (restored card by card afterwards) and it may start the DCGM hostengine
+#EN:     when it was not running (stopped again at the end).
 #EN:   - Missing tools are reported as [SKIP], the module still finishes.
 #EN:   - Declares its output files through write_manifest so the report generator
 #EN:     stays decoupled from file names.
@@ -57,14 +59,17 @@ run_dcgm() {
     # 验收/交付场景 root 跑，默认自动启动（DCGM_AUTO_START=1 可关）。
     DCGM_AUTO_START=${DCGM_AUTO_START:-1}
     DCGM_NOT_STARTED=0
+    # v1.68.9（审查 P-03）：记录 hostengine 是否由本次采集拉起 —— 采集结束要按需停掉，
+    #   否则巡检会给机器留下一个原本没在跑的服务。
+    DCGM_STARTED_BY_US=0; DCGM_START_METHOD=""
     if [ "$DCGM_AUTO_START" -eq 1 ]; then
         if ! dcgmi discovery -l >/dev/null 2>&1; then
             # 尝试 systemd 服务，失败再试 nv-hostengine 直接启动
             if check_cmd systemctl && systemctl start nvidia-dcgm 2>/dev/null; then
-                sleep 1
+                sleep 1; DCGM_STARTED_BY_US=1; DCGM_START_METHOD="systemd"
             elif check_cmd nv-hostengine; then
                 nv-hostengine -s >/dev/null 2>&1 || true
-                sleep 1
+                sleep 1; DCGM_STARTED_BY_US=1; DCGM_START_METHOD="nv-hostengine"
             fi
             # 启动后仍未通 → 记录提示（root 下一般能起，失败多为未安装 hostengine 包）
             dcgmi discovery -l >/dev/null 2>&1 || DCGM_NOT_STARTED=1
@@ -75,23 +80,28 @@ run_dcgm() {
     # 原状态已开启则不动；原状态关闭则临时开启（nvidia-smi -pm 1），DCGM 采集后恢复原状（只读无害，不留状态变更）
     # v1.44.3 加固：逐卡记录原状态（混插平台可能部分卡已开启，全局 -pm 0 会误关）+ trap 兜底（采集被 kill 时防 -pm 1 残留）
     PERSIST_TOUCHED=0
-    PERSIST_ORIG=()
+    PERSIST_ORIG=()        # 每项形如 "索引|状态"（v1.68.9 审查 P-07：原来只存状态，过滤 N/A 后下标/索引就错位）
     __dcgm_restore_persist() {
         [ "${PERSIST_TOUCHED:-0}" -eq 1 ] || return 0
-        local _i=0 _s
-        for _s in "${PERSIST_ORIG[@]}"; do
-            [ "$_s" = "Disabled" ] && nvidia-smi -i "$_i" -pm 0 >/dev/null 2>&1
-            _i=$((_i+1))
+        local _pair _idx _st
+        for _pair in "${PERSIST_ORIG[@]}"; do
+            _idx="${_pair%%|*}"; _st="${_pair#*|}"
+            case "$_idx" in ''|*[!0-9]*) continue ;; esac
+            [ "$_st" = "Disabled" ] && nvidia-smi -i "$_idx" -pm 0 >/dev/null 2>&1
         done
         PERSIST_TOUCHED=0
         echo "[INFO] 已还原 GPU persistence mode 原状态（逐卡）"
     }
     if check_cmd nvidia-smi; then
-        while IFS= read -r _pmline; do
-            [ -n "$_pmline" ] && PERSIST_ORIG+=("$_pmline")
-        done < <(nvidia-smi --query-gpu=persistence_mode --format=csv,noheader 2>/dev/null | grep -viE "N/A|unknown")
+        while IFS=, read -r _pgidx _pmst; do
+            _pgidx=$(printf '%s' "$_pgidx" | tr -d ' ')
+            _pmst=$(printf '%s' "$_pmst" | sed 's/^ *//; s/ *$//')
+            case "$_pgidx" in ''|*[!0-9]*) continue ;; esac
+            case "$_pmst" in *N/A*|*unknown*|*Unknown*|'') continue ;; esac
+            PERSIST_ORIG+=("${_pgidx}|${_pmst}")
+        done < <(nvidia-smi --query-gpu=index,persistence_mode --format=csv,noheader 2>/dev/null)
         _pm_off=0
-        for _s in "${PERSIST_ORIG[@]}"; do [ "$_s" = "Disabled" ] && _pm_off=1; done
+        for _pair in "${PERSIST_ORIG[@]}"; do [ "${_pair#*|}" = "Disabled" ] && _pm_off=1; done
         if [ "$_pm_off" -eq 1 ]; then
             if nvidia-smi -pm 1 >/dev/null 2>&1; then
                 PERSIST_TOUCHED=1
@@ -113,12 +123,31 @@ run_dcgm() {
     #   ② 原 `dcgmi config --list` → 无 --list 参数；正确用法为 `config -g 0 --get`（group 0 =
     #      DCGM 内建 DCGM_ALL_SUPPORTED_GPUS），输出 Compute Mode / ECC Mode / 应用时钟 / Power Limit，只读
     #   ③ 新增 `dcgmi group -l`：列出内建 group（含 DCGM_ALL_SUPPORTED_NVSWITCHES），NVSwitch 平台可核对域内交换机
-    run_and_log_parallel 5 \
-        "dcgmi discovery -l 2>&1" "${dir}/dcgmi_discovery.log" \
-        "dcgmi group -l 2>&1" "${dir}/dcgmi_group.log" \
-        "dcgmi config -g 0 --get 2>&1" "${dir}/dcgmi_config.log" \
-        "dcgmi diag -r 1 2>&1" "${dir}/dcgmi_diag_level1.log" \
-        "dcgmi --version 2>&1" "${dir}/dcgmi_version.log"
+    # v1.68.9（审查 P-03）：诊断（dcgmi diag -r 1）会压 GPU —— 先查有没有计算进程占用，
+    #   有占用就不跑诊断（与 17_gpufw.sh 的 busy 检查同一口径），避免干扰业务或拿到失真结果。
+    _dcgm_busy=0
+    if check_cmd nvidia-smi; then
+        _dcgm_busy=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null | grep -c . || true)
+        case "${_dcgm_busy:-0}" in ''|*[!0-9]*) _dcgm_busy=0 ;; esac
+    fi
+    if [ "${_dcgm_busy:-0}" -gt 0 ] 2>/dev/null; then
+        { echo "# --- SKIP: 有 ${_dcgm_busy} 个计算进程占用 GPU，未运行 DCGM 诊断（避免干扰业务）"
+          nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader 2>/dev/null
+        } > "${dir}/00_skip_diag_busy.log"
+        echo "[WARN] 有 ${_dcgm_busy} 个计算进程占用 GPU —— 跳过 dcgmi diag -r 1（其余 DCGM 只读项照采）"
+        run_and_log_parallel 4 \
+            "dcgmi discovery -l 2>&1" "${dir}/dcgmi_discovery.log" \
+            "dcgmi group -l 2>&1" "${dir}/dcgmi_group.log" \
+            "dcgmi config -g 0 --get 2>&1" "${dir}/dcgmi_config.log" \
+            "dcgmi --version 2>&1" "${dir}/dcgmi_version.log"
+    else
+        run_and_log_parallel 5 \
+            "dcgmi discovery -l 2>&1" "${dir}/dcgmi_discovery.log" \
+            "dcgmi group -l 2>&1" "${dir}/dcgmi_group.log" \
+            "dcgmi config -g 0 --get 2>&1" "${dir}/dcgmi_config.log" \
+            "dcgmi diag -r 1 2>&1" "${dir}/dcgmi_diag_level1.log" \
+            "dcgmi --version 2>&1" "${dir}/dcgmi_version.log"
+    fi
 
     # 恢复 nvidia-persistenced 原状态（逐卡还原；恢复后 trap 为空操作）
     __dcgm_restore_persist
@@ -135,6 +164,15 @@ write_manifest "${dir}/manifest.txt" \
     if [ "$DCGM_NOT_STARTED" -eq 1 ]; then
         echo "⚠️ DCGM hostengine 未启动（sudo systemctl start nvidia-dcgm 可启用）：discovery/stats 未采集，diag 结果正常" > "${dir}/dcgm_notice.log"
         write_manifest --append "${dir}/manifest.txt" "dcgm_notice" "dcgm_notice.log"
+    fi
+
+    # v1.68.9（审查 P-03）：本次采集拉起的 hostengine 在结束后停掉（还原采集前状态）
+    if [ "${DCGM_STARTED_BY_US:-0}" = "1" ]; then
+        case "${DCGM_START_METHOD:-}" in
+            systemd) systemctl stop nvidia-dcgm >/dev/null 2>&1 || true ;;
+            nv-hostengine) pkill -x nv-hostengine >/dev/null 2>&1 || true ;;
+        esac
+        echo "[INFO] 已停止本次采集自动启动的 DCGM hostengine（采集前未运行）"
     fi
 
     module_end "$MODULE_NAME"
