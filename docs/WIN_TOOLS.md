@@ -219,6 +219,7 @@ tools\win\scan_ip.bat                              # 扫本机网段（含端口
 tools\win\scan_ip.bat 192.168.1                     # 指定网段
 tools\win\scan_ip.bat 192.168.22 --Range 1-64 --Csv scan.csv
 tools\win\scan_ip.bat 192.168.1 --NoPortScan         # 只找在线主机（快）
+tools\win\scan_ip.bat 192.168.22 -Cred root/123456  # 顺带 SSH 查各主机的 BMC 地址
 ```
 
 | 参数 | 说明 |
@@ -229,6 +230,7 @@ tools\win\scan_ip.bat 192.168.1 --NoPortScan         # 只找在线主机（快�
 | `--NoPortScan` | 关闭端口探测，退回纯 ping 扫描 |
 | `--PortTimeout <毫秒>` | 单端口超时（默认 `600`；内网直连可设 `300`） |
 | `--Csv <路径>` | 导出 `IP,MAC,TTL,端口,类型` 便于盘点留档 |
+| `--Cred <账号/密码>` | **v1.68.6**：多个用逗号分隔（如 `root/123456,ubuntu/abc`）。对 22 端口开着的 SSH 主机登录并远端读 `ipmitool lan print 1..11`，结果表新增 `BMC` 列 + 末尾「主机 → BMC」对应清单（解决"哪个带内 IP 配哪个带外 BMC"）。密码只走环境变量传给 `scan_ip_bmc.py`，不进命令行、不写 CSV；依赖本机 python+paramiko |
 
 **两阶段**：① 并发 ping（`SendPingAsync`）+ ARP 关联 MAC；② 对所有在线主机**并发**探测端口，再按端口判定设备类型：
 

@@ -6,6 +6,7 @@ rem  Usage: double-click (scan local subnet, with port probe)
 rem         scan_ip.bat 192.168.1            specify subnet
 rem         scan_ip.bat 192.168.1 -NoPortScan   ping only (fast)
 rem         scan_ip.bat 192.168.22 -Csv scan.csv
+rem         scan_ip.bat 192.168.22 -Cred root/123456   query each SSH host's BMC IP
 rem  All arguments are passed through to scan_ip.ps1 (%*).
 rem ============================================
 title IP Scan

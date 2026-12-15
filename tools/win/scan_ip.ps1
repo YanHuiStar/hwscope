@@ -21,12 +21,19 @@
   单端口连接超时毫秒（默认 600）。内网直连可降到 300 提速。
 .PARAMETER Csv
   额外导出 CSV（IP,MAC,TTL,端口,类型），便于盘点留档
+.PARAMETER Cred
+  可选：SSH 账号/密码，格式 账号/密码（多个用逗号分隔、按顺序尝试），如 root/123456。
+  给定时：对「22 端口开着」的主机尝试 SSH 登录，在远端执行 ipmitool lan print 1..11 读出该机的
+  BMC 地址，并在结果表新增「BMC」列 + 末尾打印「主机 ↔ BMC」对应清单（方便知道哪个带内 IP
+  对应哪个带外 BMC）。密码只经环境变量传给助手脚本 scan_ip_bmc.py，不进命令行、不写 CSV。
+  依赖：本机 python + paramiko（python -c "import paramiko" 需成功）。
 .EXAMPLE
   .\scan_ip.ps1                     # 扫本机有线网卡网段（含端口识别）
   .\scan_ip.ps1 -Subnet 192.168.1   # 扫指定网段
   .\scan_ip.ps1 -Subnet 192.168.0 -Range 100-200
   .\scan_ip.ps1 -NoPortScan         # 只找在线主机（快）
   .\scan_ip.ps1 -Subnet 192.168.22 -Csv .\scan.csv
+  .\scan_ip.ps1 -Subnet 192.168.22 -Cred root/123456   # 顺带查各 SSH 主机的 BMC 地址
 #>
 param(
     [string]$Subnet = "",
@@ -34,7 +41,8 @@ param(
     [string]$Ports = "22,80,443,623,5900",
     [switch]$NoPortScan,
     [int]$PortTimeout = 600,
-    [string]$Csv = ""
+    [string]$Csv = "",
+    [string]$Cred = ""
 )
 
 # 输出 UTF-8（配合 .bat 的 chcp 65001，也便于管道/重定向）
@@ -150,6 +158,44 @@ function Get-DeviceKind {
     return '仅 ICMP（端口被过滤）'
 }
 
+# ── v1.68.6：-Cred 给定时，对可 SSH 的主机查询 BMC 地址（主机 IP ↔ BMC IP 对应） ──
+$bmcMap = @{}
+if ($Cred -and $openPorts.Count -gt 0) {
+    $sshHosts = @()
+    foreach ($k in $openPorts.Keys) { if (@($openPorts[$k]) -contains 22) { $sshHosts += $k } }
+    $sshHosts = @($sshHosts | Sort-Object { [int]($_ -split '\.')[-1] })
+    if ($sshHosts.Count -gt 0) {
+        Write-Host "查询 BMC 地址（SSH 登录 $($sshHosts.Count) 台；账号/密码来自 -Cred）..." -ForegroundColor Cyan
+        $py = $null
+        foreach ($cand in @("python", "python3", "py")) {
+            $c = Get-Command $cand -ErrorAction SilentlyContinue
+            if ($c) {
+                & $c.Source -c "import paramiko" *> $null
+                if ($LASTEXITCODE -eq 0) { $py = $c.Source; break }
+            }
+        }
+        if (-not $py) {
+            Write-Host "[WARN] 未找到 python+paramiko —— 跳过 BMC 查询（可用 python -c ""import paramiko"" 自检）" -ForegroundColor Yellow
+        } else {
+            $helper = Join-Path $PSScriptRoot "scan_ip_bmc.py"
+            if (-not (Test-Path $helper)) {
+                Write-Host "[WARN] 缺少助手脚本: $helper" -ForegroundColor Yellow
+            } else {
+                $env:SCAN_BMC_HOSTS = ($sshHosts -join ",")
+                $env:SCAN_BMC_CREDS = $Cred
+                try { $out = & $py $helper } catch { $out = @() }
+                Remove-Item Env:SCAN_BMC_HOSTS -ErrorAction SilentlyContinue
+                Remove-Item Env:SCAN_BMC_CREDS -ErrorAction SilentlyContinue
+                foreach ($line in @($out)) {
+                    if ("$line" -match "^\s*(\d+\.\d+\.\d+\.\d+)\t(.*)$") {
+                        $bmcMap[$matches[1]] = $matches[2].Trim()
+                    }
+                }
+            }
+        }
+    }
+}
+
 # ── 输出结果 ──
 Write-Host ""
 Write-Host ("=" * 60)
@@ -165,7 +211,12 @@ foreach ($ip in ($alive.Keys | Sort-Object { [int]($_ -split '\.')[-1] })) {
     if ($openPorts.ContainsKey($ip)) { $op = @($openPorts[$ip] | Sort-Object) }
     $portStr = if ($op.Count -gt 0) { ($op -join ' ') } elseif ($portList.Count -gt 0) { '（无）' } else { '—' }
     $kind = if ($portList.Count -gt 0) { Get-DeviceKind -OpenPorts $op -Ttl $ttl } else { $os }
-    $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind }
+    if ($Cred) {
+        $bmc = if ($bmcMap.ContainsKey($ip)) { $bmcMap[$ip] } else { '—' }
+        $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind; BMC = $bmc }
+    } else {
+        $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind }
+    }
 }
 $results | Format-Table -AutoSize
 
@@ -176,6 +227,15 @@ if ($portList.Count -gt 0 -and $results.Count -gt 0) {
     $webCount = @($results | Where-Object { $_.端口 -match '(^| )443( |$)' }).Count
     Write-Host ""
     Write-Host ("小结: 带 IPMI/623 $bmcCount 台 ｜ 可 SSH/22 $sshCount 台 ｜ 有 Web/443 $webCount 台") -ForegroundColor Cyan
+    if ($Cred -and $bmcMap.Count -gt 0) {
+        $pairs = @()
+        foreach ($k in ($bmcMap.Keys | Sort-Object { [int]($_ -split '\.')[-1] })) {
+            $pairs += "$k → $($bmcMap[$k])"
+        }
+        if ($pairs.Count -gt 0) {
+            Write-Host ("BMC 查询结果（主机 → BMC）: " + ($pairs -join ' ｜ ')) -ForegroundColor Cyan
+        }
+    }
 }
 
 if ($Csv) {
@@ -192,5 +252,6 @@ Write-Host "  1. 在线设备里 TTL 64 + MAC 带常见 BMC 厂商前缀的，�
 Write-Host "  2. 用 .\detect_bmc.ps1 -Hosts 进一步确认哪个是 BMC" -ForegroundColor Gray
 Write-Host "  3. 直连时若本机网卡没 IP，先跑 .\nic_switch.ps1 -Action Set 设个同网段 IP" -ForegroundColor Gray
 Write-Host "  4. 端口判据: 623 是 IPMI 的标志性端口（BMC 带外）；22 是 SSH；443/80 是 Web 管理" -ForegroundColor Gray
+Write-Host "  5. 想直接看「主机 ↔ 它自己的 BMC」：加 -Cred root/123456（走 SSH 远端读 ipmitool lan print）" -ForegroundColor Gray
 Write-Host "     623 标准走 UDP，本工具用 TCP 连接探测——能连上/被拒绝说明该端口有响应，连不上不代表没有 BMC" -ForegroundColor DarkGray
 Write-Host "     要确认 BMC 身份请用 .\detect_bmc.ps1（读 Redfish/IPMI 指纹），端口只是初筛" -ForegroundColor DarkGray
