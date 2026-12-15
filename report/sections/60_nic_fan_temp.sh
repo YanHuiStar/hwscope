@@ -318,7 +318,10 @@ fi
             #   配合本节缺 load_manifest（同批修），该兜底等于双重死亡：既读不到文件、也匹配不上行。
             dvl_psid=$(awk -v bdf="${nnbdf%% (USB)*}" '
                 /^pci\/0000:/ { dev=$0; sub(/^pci\/0000:/, "", dev); sub(/:$/, "", dev) }
-                dev==bdf && /fw\.psid/ { sub(/.*fw\.psid:?[[:space:]]*/, ""); print; exit }
+                # v1.68.14：只认 `fw.psid` 字段本身——i40e 的 devlink 里有 `fw.psid.api 9.00`
+                #   （是 API 版本号不是 PSID），旧正则 /fw\.psid/ 把它抓来当 PSID →
+                #   报告里 Intel X710 的 PSID 显示 `.api 9.00`（错）。
+                dev==bdf && /^[[:space:]]*fw\.psid([[:space:]:]|$)/ { sub(/.*fw\.psid:?[[:space:]]*/, ""); print; exit }
             ' "${devlink_dev_info}" 2>/dev/null)
             [ -n "$dvl_psid" ] && npsid="$dvl_psid"
         fi

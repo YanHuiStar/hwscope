@@ -1117,7 +1117,11 @@ $(if [ -n "${FRU_TABLE:-}" ]; then
         printf '| %s | %s | %s | %s | %s |\n' "${fid:-—}" "${fname}" "${fprod:-—}" "${fpn:-—}" "${fsn:-—}"
     done
     echo ""
-    echo "> 本表为 IPMI FRU 能读到的部件；模组侧 HMC / GPU / NVSwitch 见「模组」段的 GPU 平台部件清单"
+    if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-}" ]; then
+        echo "> 本表为 IPMI FRU 能读到的部件；模组侧 HMC / GPU / NVSwitch 见「模组」段的 GPU 平台部件清单"
+    else
+        echo "> 本表为 IPMI FRU 能读到的部件（本平台 BMC Redfish 未暴露模组/HMC 信息，故无「模组」段）"
+    fi
 fi)
 $(if [ "${SEL_DATA_VALID:-0}" -eq 0 ] 2>/dev/null; then
     echo "> ⚠️ SEL 数据不可用（ipmitool 采集失败或无权限），事件列表不完整"
@@ -1579,11 +1583,11 @@ else
     echo "| 数据 | N/A（旧采集无 pcie_full 全量日志） |"
 fi)
 
----
----
-## 深度固件（nvflash，附录）
-
 $(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
+echo ""
+echo "---"
+echo "## 深度固件（nvflash，附录）"
+echo ""
     echo ""
     echo "> 以下为 nvflash 深度采集明细（VBIOS / InfoROM / 构建日期 / NVSwitch / PEX）"
     echo ""

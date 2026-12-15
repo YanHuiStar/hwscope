@@ -253,7 +253,9 @@ if [ -n "${PCIE_DIR:-}" ] && [ -f "${PCIE_DIR}/lspci_all.log" ]; then
         _lb="${_lb,,}"   # 统一小写：lspci 输出小写、nvidia-smi 的 BDF 可能是大写（3E:00.0）
         GPU_DEVID_MAP["$_lb"]="$_lid"
         GPU_DEVID_MAP["0000:$_lb"]="$_lid"
-    done < <(awk 'match($0, /^[0-9a-fA-F]+:[0-9a-fA-F]+\.[0-9]/) {
+    done < <(awk 'match($0, /^([0-9a-fA-F]{4}:)?[0-9a-fA-F]+:[0-9a-fA-F]+\.[0-9]/) {
+                      # v1.68.14：BDF 允许带 4 位 domain 前缀（0000:46:00.0）——部分机 lspci 输出带
+                      #   域前缀（同机其余卡不带），旧正则只认 bus:dev.fn，导致这些机器 GPU 设备 ID 全 N/A
                       b = substr($0, 1, RLENGTH)
                       if (match($0, /\[[0-9a-fA-F]{4}:[0-9a-fA-F]{4}\]/)) {
                           id = substr($0, RSTART+1, RLENGTH-2)
