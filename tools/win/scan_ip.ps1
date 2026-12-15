@@ -348,12 +348,24 @@ if ($portList.Count -gt 0 -and $results.Count -gt 0) {
     Write-Host ""
     Write-Host ("小结: 带 IPMI/623 $bmcCount 台 ｜ 可 SSH/22 $sshCount 台 ｜ 有 Web/443 $webCount 台") -ForegroundColor Cyan
     if ($Cred -and $bmcMap.Count -gt 0) {
-        $pairs = @()
+        # v1.68.13：成功的结果单独一张表（原先是一行「A → X ｜ B → Y」，多了难看）
+        $okRows = @()
         foreach ($k in ($bmcMap.Keys | Sort-Object { [int]($_ -split '\.')[-1] })) {
-            $pairs += "$k → $($bmcMap[$k])"
+            $v = "$($bmcMap[$k])"
+            if ($v -match '^\d+\.\d+\.\d+\.\d+') {
+                $okRows += [PSCustomObject]@{ 主机 = $k; BMC = $v }
+            }
         }
-        if ($pairs.Count -gt 0) {
-            Write-Host ("BMC 查询结果（主机 → BMC）: " + ($pairs -join ' ｜ ')) -ForegroundColor Cyan
+        Write-Host ""
+        if ($okRows.Count -gt 0) {
+            Write-Host "BMC 查询成功（主机 → BMC）:" -ForegroundColor Cyan
+            $okRows | Format-Table -AutoSize
+        } else {
+            Write-Host "BMC 查询：无成功结果（原因见上表 BMC 列）" -ForegroundColor Yellow
+        }
+        $failN = $bmcMap.Count - $okRows.Count
+        if ($failN -gt 0) {
+            Write-Host ("  另有 $failN 台未查到（认证失败/连接失败等，见上表 BMC 列）") -ForegroundColor Gray
         }
     }
 }
