@@ -167,7 +167,14 @@ function Get-DeviceKind {
 $bmcMap = @{}
 if ($Cred -and $openPorts.Count -gt 0) {
     $sshHosts = @()
-    foreach ($k in $openPorts.Keys) { if (@($openPorts[$k]) -contains 22) { $sshHosts += $k } }
+    # v1.68.10：只对「Linux/Unix 主机（SSH）」这类做 SSH 查询（有 22、且没有 Web/IPMI 端口）。
+    #   带 443/623 的多为 BMC 或服务器带外地址 —— 对它们试 SSH 只会得到成片「认证失败」。
+    foreach ($k in $openPorts.Keys) {
+        $op = @($openPorts[$k])
+        if (($op -contains 22) -and (-not ($op -contains 443)) -and (-not ($op -contains 80)) -and (-not ($op -contains 623))) {
+            $sshHosts += $k
+        }
+    }
     $sshHosts = @($sshHosts | Sort-Object { [int]($_ -split '\.')[-1] })
     if ($sshHosts.Count -gt 0) {
         Write-Host "查询 BMC 地址（SSH 登录 $($sshHosts.Count) 台；账号/密码来自 -Cred）..." -ForegroundColor Cyan
@@ -237,7 +244,14 @@ fi
                 # TOFU：ssh-keyscan 取主机公钥 → ssh-keygen -lf 算 SHA256 指纹 → plink -hostkey
                 $fp = $null
                 foreach ($kt in @("ed25519", "ecdsa", "rsa")) {
-                    $k = & ssh-keyscan -T 3 -t $kt $ip 2>$null | Where-Object { "$_" -notmatch '^#' } | Select-Object -First 1
+                    # v1.68.10：端口探测刚对 22 做过并发连接，sshd 的 MaxStartups 可能短暂限流
+                    #   → ssh-keyscan 偶尔空手（实测）。给 3 次机会、每次隔 1.2s。
+                    $k = $null
+                    for ($try = 1; $try -le 3; $try++) {
+                        $k = & ssh-keyscan -T 4 -t $kt $ip 2>$null | Where-Object { "$_" -notmatch '^#' } | Select-Object -First 1
+                        if ($k) { break }
+                        Start-Sleep -Milliseconds 1200
+                    }
                     if ($k) {
                         $line = ($k | & ssh-keygen -lf - 2>$null | Select-Object -First 1)
                         if ("$line" -match '(SHA256:\S+)') { $fp = $Matches[1]; break }
