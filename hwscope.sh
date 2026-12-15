@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.68.3 (2026-10)
+# Version : 1.68.4 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.68.3"
+HWSCOPE_VERSION="v1.68.4"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -559,6 +559,23 @@ _bmc_prompt_pass() {
     fi
     unset _p
 }
+# v1.68.4：判断候选 BMC 地址是否与某个本机网卡同网段（纯 awk，mawk 兼容——不用 and()）
+#   用法: _ip_same_subnet <候选IP> <本机CIDR(ip/prefix)>；同网段返回 0
+_ip_same_subnet() {
+    awk -v a="$1" -v c="$2" 'BEGIN{
+        split(c, t, "/"); if (t[2] == "") exit 1
+        p = t[2] + 0
+        split(a, x, "."); split(t[1], y, ".")
+        full = int(p / 8); rem = p % 8
+        for (i = 1; i <= full; i++) if ((x[i] + 0) != (y[i] + 0)) exit 1
+        if (rem > 0) {
+            d = 2 ^ (8 - rem)
+            if (int((x[full + 1] + 0) / d) != int((y[full + 1] + 0) / d)) exit 1
+        }
+        exit 0
+    }'
+}
+
 # ─── v1.54.5：带外 BMC 地址自动探测（仅当没给 --bmc-ip 时）───
 #   依据：带内（KCS）读 BMC 的 LAN 配置**不需要密码**，所以本机采集能自己问出来。
 #   **默认通道 1**（IPMI 规范第一个 LAN 通道，多数厂商把共享/专用口配在这里）；
@@ -592,15 +609,35 @@ if [ -z "${BMC_IP:-}" ] && [ "${BMC_AUTO:-1}" -eq 1 ] 2>/dev/null && check_cmd i
         [ -n "$_ip" ] && _cands="${_cands}${_ch}|${_ip}\n"
     done
     if [ -n "$_cands" ]; then
-        BMC_AUTO_CHANNEL=$(printf '%b' "$_cands" | head -1 | cut -d'|' -f1)
-        BMC_IP=$(printf '%b' "$_cands" | head -1 | cut -d'|' -f2)
+        # v1.68.4：优先「与本机任一网卡同网段」的通道地址；都不匹配才退回通道 1（旧行为）。
+        #   实测某机带内探测到两个通道地址：ch1 与主机不同网段（不可达）、ch8 与主机同网段：
+        #   旧逻辑固定取 ch1 → 5 条带外命令各 20s 超时 + 重试 → 白等 ~200s、带外数据全空。
+        _host_cidrs=$(ip -o -4 addr show scope global 2>/dev/null | awk '{print $4}' | tr '\n' ' ')
+        _first_cand=$(printf '%b' "$_cands" | head -1)
+        _sel=""
+        while IFS='|' read -r _c _a; do
+            [ -n "$_a" ] || continue
+            for _cidr in $_host_cidrs; do
+                if _ip_same_subnet "$_a" "$_cidr"; then _sel="${_c}|${_a}"; break 2; fi
+            done
+        done < <(printf '%b' "$_cands")
+        if [ -n "$_sel" ]; then _picked="$_sel"; else _picked="$_first_cand"; fi
+        BMC_AUTO_CHANNEL=$(printf '%s' "$_picked" | cut -d'|' -f1)
+        BMC_IP=$(printf '%s' "$_picked" | cut -d'|' -f2)
         export BMC_IP
-        # 通道 1 是默认通道（IPMI 规范里第一个 LAN 通道、多数厂商的共享/专用口都配在这里）：
-        #   1 有地址就直接用它；1 为空（0.0.0.0 / 169.254）才继续往后找，并把"为什么不是 1"写出来。
-        if [ "$BMC_AUTO_CHANNEL" = "1" ]; then
-            echo -e "${CYAN}[INFO] 带内探测到 BMC 地址: ${BMC_IP}（通道 1，默认通道）${NC}"
+        _first_ch=$(printf '%s' "$_first_cand" | cut -d'|' -f1)
+        _first_ip=$(printf '%s' "$_first_cand" | cut -d'|' -f2)
+        if [ -z "$_sel" ]; then
+            if [ "$BMC_AUTO_CHANNEL" = "1" ]; then
+                echo -e "${CYAN}[INFO] 带内探测到 BMC 地址: ${BMC_IP}（通道 1，默认通道；与本机网段不匹配，若带外超时请用 --bmc-ip 指定）${NC}"
+            else
+                echo -e "${CYAN}[INFO] 通道 1 未配置有效地址（0.0.0.0 或 169.254.0.0/16）；继续探测，已选用通道 ${BMC_AUTO_CHANNEL}：${BMC_IP}${NC}"
+            fi
+        elif [ "$BMC_AUTO_CHANNEL" = "$_first_ch" ]; then
+            echo -e "${CYAN}[INFO] 带内探测到 BMC 地址: ${BMC_IP}（通道 ${BMC_AUTO_CHANNEL}，默认通道，与本机同网段）${NC}"
         else
-            echo -e "${CYAN}[INFO] 通道 1 未配置有效地址（0.0.0.0 或 169.254.0.0/16）；继续探测，已选用通道 ${BMC_AUTO_CHANNEL}：${BMC_IP}${NC}"
+            echo -e "${CYAN}[INFO] 带内探测到 BMC 地址: ${BMC_IP}（通道 ${BMC_AUTO_CHANNEL}，与本机网段匹配）${NC}"
+            echo -e "${CYAN}[INFO] 通道 ${_first_ch} 的 ${_first_ip} 与本机不同网段（本机网段: ${_host_cidrs% }），已改用同网段的通道 ${BMC_AUTO_CHANNEL}${NC}"
         fi
         _n=$(printf '%b' "$_cands" | grep -c .)
         if [ "$_n" -gt 1 ]; then

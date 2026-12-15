@@ -123,11 +123,31 @@ run_bmc() {
                 [ "${QUIET:-0}" -eq 1 ] 2>/dev/null || echo -e "${CYAN}[INFO] $(basename "$_log") 串行重试成功（原为并发抢占 BMC 会话）${NC}" >&2
             fi
         }
-        _bmc_retry_serial "${dir}/remote_bmc_mc.log"      "${ipmi_cmd} mc info"
-        _bmc_retry_serial "${dir}/remote_bmc_chassis.log" "${ipmi_cmd} chassis status"
-        _bmc_retry_serial "${dir}/remote_bmc_sel.log"     "${ipmi_cmd} sel list"
-        _bmc_retry_serial "${dir}/remote_bmc_sensors.log" "${ipmi_cmd} sensor list"
-        _bmc_retry_serial "${dir}/remote_bmc_fru.log"     "${ipmi_cmd} fru print"
+        # v1.68.4：首轮 5 项全失败时只串行探一条（mc info）：
+        #   探不通 → 跳过其余 4 项重试（每条 20s 超时，省 ~80s）；探通 → 其余 4 项照常串行重试。
+        _all_fail=1
+        for _l in mc chassis sel sensors fru; do
+            grep -q "Unable to establish IPMI" "${dir}/remote_bmc_${_l}.log" 2>/dev/null || { _all_fail=0; break; }
+        done
+        if [ "${_all_fail}" -eq 1 ] && [ -f "${dir}/remote_bmc_mc.log" ]; then
+            sleep 3
+            run_and_log "${ipmi_cmd} mc info" "${dir}/remote_bmc_mc.log"
+            if grep -q "Unable to establish IPMI" "${dir}/remote_bmc_mc.log" 2>/dev/null; then
+                echo -e "${YELLOW}[WARN] 带外通路不通（探针 mc info 仍失败）——跳过其余 4 项串行重试（省约 80s）${NC}" >&2
+            else
+                echo -e "${CYAN}[INFO] 串行探针成功（原为并发抢占 BMC 会话）——其余 4 项照常重试${NC}"
+                _bmc_retry_serial "${dir}/remote_bmc_chassis.log" "${ipmi_cmd} chassis status"
+                _bmc_retry_serial "${dir}/remote_bmc_sel.log"     "${ipmi_cmd} sel list"
+                _bmc_retry_serial "${dir}/remote_bmc_sensors.log" "${ipmi_cmd} sensor list"
+                _bmc_retry_serial "${dir}/remote_bmc_fru.log"     "${ipmi_cmd} fru print"
+            fi
+        else
+            _bmc_retry_serial "${dir}/remote_bmc_mc.log"      "${ipmi_cmd} mc info"
+            _bmc_retry_serial "${dir}/remote_bmc_chassis.log" "${ipmi_cmd} chassis status"
+            _bmc_retry_serial "${dir}/remote_bmc_sel.log"     "${ipmi_cmd} sel list"
+            _bmc_retry_serial "${dir}/remote_bmc_sensors.log" "${ipmi_cmd} sensor list"
+            _bmc_retry_serial "${dir}/remote_bmc_fru.log"     "${ipmi_cmd} fru print"
+        fi
 
         # v1.54.19：带外**全部**失败时给出一份排查清单。
         #   实测 DGX A100：BMC 网页/Redfish 能登、带内 KCS 正常，但本机走 lanplus 一律
