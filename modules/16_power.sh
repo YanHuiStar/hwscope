@@ -94,7 +94,11 @@ run_power() {
         elif [ -n "${BMC_IP_DETECTED:-}" ]; then
             echo -e "${YELLOW}[SKIP] 已探测到 BMC 地址 ${BMC_IP_DETECTED}，本次未提供密码——Redfish 功耗未采${NC}"
         else
-            echo -e "${YELLOW}[SKIP] Redfish Power 未采集（BMC_IP 未配置或缺少 curl）${NC}"
+            if [ "${BMC_UNREACHABLE:-0}" = "1" ]; then
+                echo -e "${YELLOW}[SKIP] BMC 地址不可达（启动时已做连通性测试）——跳过 Redfish 功耗采集${NC}"
+            else
+                echo -e "${YELLOW}[SKIP] Redfish Power 未采集（BMC_IP 未配置或缺少 curl）${NC}"
+            fi
         fi
     fi
 

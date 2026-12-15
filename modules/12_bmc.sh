@@ -167,7 +167,11 @@ run_bmc() {
         if [ -n "${BMC_IP_DETECTED:-}" ]; then
             echo -e "${YELLOW}[SKIP] 已探测到 BMC 地址 ${BMC_IP_DETECTED}，本次未提供密码——带外未采（仅带内 KCS）${NC}"
         else
-            echo -e "${YELLOW}[SKIP] 未配置带外 BMC 地址（BMC_IP 为空）${NC}"
+            if [ "${BMC_UNREACHABLE:-0}" = "1" ]; then
+                echo -e "${YELLOW}[SKIP] 带外 BMC 地址不可达（启动时已做连通性测试）——跳过带外 IPMI 与 Redfish 采集${NC}"
+            else
+                echo -e "${YELLOW}[SKIP] 未配置带外 BMC 地址（BMC_IP 为空）${NC}"
+            fi
         fi
     fi
 

@@ -3,7 +3,7 @@
 # HwScope — Hardware Scope: Server Hardware Inspection & Data Collection System
 #
 # Author  : YanHui / Hermes Agent
-# Version : 1.68.4 (2026-10)
+# Version : 1.68.5 (2026-10)
 # License : Apache 2.0
 #
 # 要求：LANG=en_US.UTF-8 或 C.UTF-8（避免中文乱码）
@@ -87,7 +87,7 @@ MODULE_SWITCH[firmware]="${MODULE_FIRMWARE:-1}"; MODULE_SWITCH[power]="${MODULE_
 MODULE_SWITCH[gpufw]="${MODULE_GPUFW:-0}"    # ★默认 0：需要停 GPU 服务卸驱动，验收时才开
 MODULE_SWITCH[os]="${MODULE_OS:-1}"
 # ─── 版本声明 ───
-HWSCOPE_VERSION="v1.68.4"
+HWSCOPE_VERSION="v1.68.5"
 
 # ─── 命令行参数 ───
 SELECTED_MODULES=""; SKIP_MODULES=""; OUTPUT_BASE="${OUTPUT_BASE_DIR:-}"
@@ -561,6 +561,30 @@ _bmc_prompt_pass() {
 }
 # v1.68.4：判断候选 BMC 地址是否与某个本机网卡同网段（纯 awk，mawk 兼容——不用 and()）
 #   用法: _ip_same_subnet <候选IP> <本机CIDR(ip/prefix)>；同网段返回 0
+# v1.68.5：BMC 地址连通性测试——先试 TCP 443（Redfish HTTPS，通了就说明能采），再退回 ping
+#   （有些平台禁 ICMP 但 443 通，反之亦然）。超时各 2s，绝不会拖慢采集。
+_bmc_ip_reachable() {
+    local _ip="$1"
+    [ -n "$_ip" ] || return 1
+    if command -v timeout >/dev/null 2>&1 && command -v bash >/dev/null 2>&1; then
+        timeout 2 bash -c "exec 3<>/dev/tcp/${_ip}/443" 2>/dev/null && return 0
+    fi
+    if command -v ping >/dev/null 2>&1; then
+        # Linux ping：-c1 -W1（1 秒超时）；外面再套 timeout 2 兜底
+        if command -v timeout >/dev/null 2>&1; then
+            timeout 2 ping -c1 -W1 "$_ip" >/dev/null 2>&1 && return 0
+        else
+            ping -c1 -W1 "$_ip" >/dev/null 2>&1 && return 0
+        fi
+        # Windows/git-bash 的 ping 语法不同（-n 1 -w 毫秒）——只在 Windows 内核下才试，
+        #   在 Linux 上写 `-w 1000` 会被当成 1000 秒 deadline，直接卡死
+        case "$(uname -s 2>/dev/null)" in
+            MINGW*|MSYS*|CYGWIN*) ping -n 1 -w 1000 "$_ip" >/dev/null 2>&1 && return 0 ;;
+        esac
+    fi
+    return 1
+}
+
 _ip_same_subnet() {
     awk -v a="$1" -v c="$2" 'BEGIN{
         split(c, t, "/"); if (t[2] == "") exit 1
@@ -609,41 +633,58 @@ if [ -z "${BMC_IP:-}" ] && [ "${BMC_AUTO:-1}" -eq 1 ] 2>/dev/null && check_cmd i
         [ -n "$_ip" ] && _cands="${_cands}${_ch}|${_ip}\n"
     done
     if [ -n "$_cands" ]; then
-        # v1.68.4：优先「与本机任一网卡同网段」的通道地址；都不匹配才退回通道 1（旧行为）。
-        #   实测某机带内探测到两个通道地址：ch1 与主机不同网段（不可达）、ch8 与主机同网段：
-        #   旧逻辑固定取 ch1 → 5 条带外命令各 20s 超时 + 重试 → 白等 ~200s、带外数据全空。
+        # v1.68.5：多个通道都有地址时**逐条做连通性测试**，用可达的那条（同网段优先排序）：
+        #   · 通道 1 常是手工设的固定 IP（可能在旧网段/不可达），其它通道是 DHCP 到的本机网段；
+        #   · 先按「与本机网段匹配」排序，再逐条测（TCP 443 或 ping），第一个可达的即选用；
+        #   · **全部不可达** → 明确提示「IP 不可达」并清空 BMC_IP，12_bmc/16_power 因 BMC_IP 为空
+        #     自动跳过带外 IPMI 与 Redfish（不再每条命令等 20s 超时、不再刷 exit=28 报错）。
         _host_cidrs=$(ip -o -4 addr show scope global 2>/dev/null | awk '{print $4}' | tr '\n' ' ')
         _first_cand=$(printf '%b' "$_cands" | head -1)
-        _sel=""
+        _ordered=""
         while IFS='|' read -r _c _a; do
             [ -n "$_a" ] || continue
             for _cidr in $_host_cidrs; do
-                if _ip_same_subnet "$_a" "$_cidr"; then _sel="${_c}|${_a}"; break 2; fi
+                if _ip_same_subnet "$_a" "$_cidr"; then _ordered="${_ordered}${_c}|${_a}\n"; break; fi
             done
         done < <(printf '%b' "$_cands")
-        if [ -n "$_sel" ]; then _picked="$_sel"; else _picked="$_first_cand"; fi
-        BMC_AUTO_CHANNEL=$(printf '%s' "$_picked" | cut -d'|' -f1)
-        BMC_IP=$(printf '%s' "$_picked" | cut -d'|' -f2)
-        export BMC_IP
-        _first_ch=$(printf '%s' "$_first_cand" | cut -d'|' -f1)
-        _first_ip=$(printf '%s' "$_first_cand" | cut -d'|' -f2)
-        if [ -z "$_sel" ]; then
-            if [ "$BMC_AUTO_CHANNEL" = "1" ]; then
-                echo -e "${CYAN}[INFO] 带内探测到 BMC 地址: ${BMC_IP}（通道 1，默认通道；与本机网段不匹配，若带外超时请用 --bmc-ip 指定）${NC}"
-            else
-                echo -e "${CYAN}[INFO] 通道 1 未配置有效地址（0.0.0.0 或 169.254.0.0/16）；继续探测，已选用通道 ${BMC_AUTO_CHANNEL}：${BMC_IP}${NC}"
+        while IFS='|' read -r _c _a; do
+            [ -n "$_a" ] || continue
+            case "$_ordered" in *"${_c}|${_a}"*) continue ;; esac
+            _ordered="${_ordered}${_c}|${_a}\n"
+        done < <(printf '%b' "$_cands")
+
+        _picked=""; _probe_log=""
+        while IFS='|' read -r _c _a; do
+            [ -n "$_a" ] || continue
+            if [ "${HWSCOPE_SKIP_BMC_PROBE:-0}" = "1" ]; then _picked="${_c}|${_a}"; break; fi
+            if _bmc_ip_reachable "$_a"; then _picked="${_c}|${_a}"; break; fi
+            _probe_log="${_probe_log}通道${_c}=${_a} 不可达；"
+        done < <(printf '%b' "$_ordered")
+
+        if [ -n "$_picked" ]; then
+            BMC_AUTO_CHANNEL=$(printf '%s' "$_picked" | cut -d'|' -f1)
+            BMC_IP=$(printf '%s' "$_picked" | cut -d'|' -f2)
+            export BMC_IP
+            _first_ch=$(printf '%s' "$_first_cand" | cut -d'|' -f1)
+            _first_ip=$(printf '%s' "$_first_cand" | cut -d'|' -f2)
+            echo -e "${CYAN}[INFO] 带内探测到 BMC 地址: ${BMC_IP}（通道 ${BMC_AUTO_CHANNEL}，连通性测试可达）${NC}"
+            if [ "$BMC_AUTO_CHANNEL" != "$_first_ch" ]; then
+                echo -e "${CYAN}[INFO] 通道 ${_first_ch} 的 ${_first_ip} 未选用（${_probe_log%\；}）——已改用可达的通道 ${BMC_AUTO_CHANNEL}${NC}"
             fi
-        elif [ "$BMC_AUTO_CHANNEL" = "$_first_ch" ]; then
-            echo -e "${CYAN}[INFO] 带内探测到 BMC 地址: ${BMC_IP}（通道 ${BMC_AUTO_CHANNEL}，默认通道，与本机同网段）${NC}"
+            _n=$(printf '%b' "$_cands" | grep -c .)
+            if [ "$_n" -gt 1 ]; then
+                echo -e "${CYAN}[INFO] 共 ${_n} 个通道配了地址: $(printf '%b' "$_cands" | tr '\n' ' ')（已取通道 ${BMC_AUTO_CHANNEL}；要指定请用 --bmc-ip）${NC}"
+            fi
+            BMC_PASS_FROM_AUTO=1
+            BMC_PROBE_DONE=1     # 已按连通性选路，别再探一次
         else
-            echo -e "${CYAN}[INFO] 带内探测到 BMC 地址: ${BMC_IP}（通道 ${BMC_AUTO_CHANNEL}，与本机网段匹配）${NC}"
-            echo -e "${CYAN}[INFO] 通道 ${_first_ch} 的 ${_first_ip} 与本机不同网段（本机网段: ${_host_cidrs% }），已改用同网段的通道 ${BMC_AUTO_CHANNEL}${NC}"
+            # 全部不可达：跳过带外（IPMI-LAN + Redfish），只采带内
+            BMC_UNREACHABLE=1; export BMC_UNREACHABLE
+            BMC_IP=""; unset BMC_IP
+            BMC_AUTO_CHANNEL=""
+            echo -e "${YELLOW}[WARN] BMC 地址不可达（已测试：${_probe_log%\；}）——跳过带外 IPMI 与 Redfish 采集（不产生超时报错），只采带内${NC}"
+            echo -e "${YELLOW}       如需带外采集：确认管理网接线后加 --bmc-ip <可达地址>，或先在本机 ping 一下 BMC 地址${NC}"
         fi
-        _n=$(printf '%b' "$_cands" | grep -c .)
-        if [ "$_n" -gt 1 ]; then
-            echo -e "${CYAN}[INFO] 共 ${_n} 个通道配了地址: $(printf '%b' "$_cands" | tr '\n' ' ')（已取通道 ${BMC_AUTO_CHANNEL}；要指定请用 --bmc-ip）${NC}"
-        fi
-        BMC_PASS_FROM_AUTO=1
         # ─── v1.62.9：**BMC 账户也自动探测**（用户口径：一般取 ID 2）────────────────
         # 从同一通道的 `ipmitool user list <ch>` 挑真正能用的管理账户：
         #   要求 IPMI Msg = true 且 Channel Priv Limit = ADMINISTRATOR；优先账户名 admin
@@ -651,7 +692,7 @@ if [ -z "${BMC_IP:-}" ] && [ "${BMC_AUTO:-1}" -eq 1 ] 2>/dev/null && check_cmd i
         #   其次 ID 升序第一个可用账户；通道 8 上 ID3 的 IPMI Msg=false 不会被选中。
         # 仅在用户**没有显式给 --bmc-user** 时生效（BMC_USER_EXPLICIT=1 不覆盖）。
         # 只覆盖「默认 admin」：conf 里自定义过用户名（如 root/ADMIN）时尊重配置，不擅自替换
-        if [ "${BMC_USER_EXPLICIT:-0}" -eq 0 ] 2>/dev/null && [ "${BMC_USER:-admin}" = "admin" ]; then
+        if [ -n "${BMC_IP:-}" ] && [ "${BMC_USER_EXPLICIT:-0}" -eq 0 ] 2>/dev/null && [ "${BMC_USER:-admin}" = "admin" ]; then
             _bu=$(timeout "${IPMI_TIMEOUT_FAST:-30}" ipmitool user list "${BMC_AUTO_CHANNEL}" 2>/dev/null \
                   | awk 'NR > 1 && NF >= 6 && $5 == "true" && $6 == "ADMINISTRATOR" && $2 != "" {
                              r = ($2 == "admin") ? 0 : (tolower($2) == "administrator" ? 1 : 2)
@@ -705,6 +746,15 @@ fi
 # v1.56.5：没有 BMC 硬件时明确说一句（否则静默跳过会让人以为漏采了带外）
 if [ -z "${BMC_IP:-}" ] && [ "${BMC_HW_PRESENT:-0}" -eq 0 ] && [ "${BMC_AUTO:-1}" -eq 1 ] 2>/dev/null; then
     [ "${QUIET:-0}" -eq 1 ] 2>/dev/null || echo -e "${CYAN}[INFO] 未检测到本机 BMC 硬件（无 /dev/ipmi*、/sys/class/ipmi 为空）——跳过带外，只采带内${NC}"
+fi
+
+# v1.68.5：显式 --bmc-ip 也做一次连通性测试（不可达就跳过带外/Redfish，并明确提示）
+if [ -n "${BMC_IP:-}" ] && [ "${HWSCOPE_SKIP_BMC_PROBE:-0}" != "1" ] && [ "${BMC_PROBE_DONE:-0}" != "1" ]; then
+    if ! _bmc_ip_reachable "$BMC_IP"; then
+        echo -e "${YELLOW}[WARN] 指定的 BMC 地址不可达: ${BMC_IP}（TCP 443 与 ping 均不通）——跳过带外 IPMI 与 Redfish 采集；请检查管理网接线/网段或换 --bmc-ip${NC}"
+        BMC_UNREACHABLE=1; export BMC_UNREACHABLE
+        BMC_IP=""; unset BMC_IP
+    fi
 fi
 
 [ -n "${BMC_IP:-}" ]     && _bmc_prompt_pass BMC_PASS     "BMC 密码"         "${BMC_PASS_FROM_AUTO:-0}"
