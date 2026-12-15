@@ -166,16 +166,25 @@ if ($Cred -and $openPorts.Count -gt 0) {
     $sshHosts = @($sshHosts | Sort-Object { [int]($_ -split '\.')[-1] })
     if ($sshHosts.Count -gt 0) {
         Write-Host "查询 BMC 地址（SSH 登录 $($sshHosts.Count) 台；账号/密码来自 -Cred）..." -ForegroundColor Cyan
+        # v1.68.7：本机常有多个 python（有的没装 paramiko / WindowsApps 占位 / py 启动器），
+        #   逐个试 `import paramiko` 挑出能用的那个。注意脚本顶部 $ErrorActionPreference="Stop"
+        #   —— 原生程序往 stderr 写 traceback 会被当成终止性错误（实测在 step 上直接抛
+        #   NativeCommandError 中断扫描），所以探测期间临时改回 Continue 并把 stderr 一并吞掉。
         $py = $null
-        foreach ($cand in @("python", "python3", "py")) {
-            $c = Get-Command $cand -ErrorAction SilentlyContinue
-            if ($c) {
-                & $c.Source -c "import paramiko" *> $null
-                if ($LASTEXITCODE -eq 0) { $py = $c.Source; break }
-            }
+        $eap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        $cands = @()
+        foreach ($n in @("python", "python3", "py")) {
+            foreach ($c in @(Get-Command $n -All -ErrorAction SilentlyContinue)) { $cands += $c.Source }
         }
+        $cands = @($cands | Select-Object -Unique)
+        foreach ($exe in $cands) {
+            $null = & $exe -c "import paramiko" 2>&1
+            if ($LASTEXITCODE -eq 0) { $py = $exe; break }
+        }
+        $ErrorActionPreference = $eap
         if (-not $py) {
-            Write-Host "[WARN] 未找到 python+paramiko —— 跳过 BMC 查询（可用 python -c ""import paramiko"" 自检）" -ForegroundColor Yellow
+            Write-Host "[WARN] 未找到装有 paramiko 的 python —— 跳过 BMC 查询（可用 `python -c ""import paramiko""` 自检；装：pip install paramiko）" -ForegroundColor Yellow
         } else {
             $helper = Join-Path $PSScriptRoot "scan_ip_bmc.py"
             if (-not (Test-Path $helper)) {
