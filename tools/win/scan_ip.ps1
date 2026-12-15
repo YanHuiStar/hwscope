@@ -233,31 +233,29 @@ fi
             # 另外 PowerShell 往原生命令管道会补末尾 CRLF，会让最后一行 fi 粘上 CR，
             # dash 报 end of file unexpected (expecting fi) —— 所以先 TrimEnd 再补一个换行
             $rscript = ($rscript -replace "`r", "").TrimEnd() + "`n"
-            $hasKeyscan = [bool](Get-Command ssh-keyscan -ErrorAction SilentlyContinue)
-            $hasKeygen = [bool](Get-Command ssh-keygen -ErrorAction SilentlyContinue)
+            # v1.68.11：不用 ssh-keyscan/ssh-keygen 取指纹（Windows 自带 ssh-keyscan 版本旧，
+            #   不支持服务端偏好的 kex —— "choose_kex: unsupported KEX method sntrup761x25519…"，
+            #   于是所有主机都拿不到 key）。改为向 plink 自己要：-batch 且不带 -hostkey 时，
+            #   plink 会把 "The server's … key fingerprint is:  SHA256:…" 打在报错里 → 解析出来
+            #   再带 -hostkey 连（TOFU：首次见到的这台主机密钥即被信任）。
             foreach ($ip in $sshHosts) {
                 $res = ""
-                if (-not ($hasKeyscan -and $hasKeygen)) {
-                    $bmcMap[$ip] = "缺 ssh-keyscan/ssh-keygen，无法校验主机密钥"
-                    continue
-                }
-                # TOFU：ssh-keyscan 取主机公钥 → ssh-keygen -lf 算 SHA256 指纹 → plink -hostkey
+                # ① 先"问"主机指纹（hostkey 校验发生在认证之前，随便用第一个凭据的密码文件即可）
                 $fp = $null
-                foreach ($kt in @("ed25519", "ecdsa", "rsa")) {
-                    # v1.68.10：端口探测刚对 22 做过并发连接，sshd 的 MaxStartups 可能短暂限流
-                    #   → ssh-keyscan 偶尔空手（实测）。给 3 次机会、每次隔 1.2s。
-                    $k = $null
-                    for ($try = 1; $try -le 3; $try++) {
-                        $k = & ssh-keyscan -T 4 -t $kt $ip 2>$null | Where-Object { "$_" -notmatch '^#' } | Select-Object -First 1
-                        if ($k) { break }
-                        Start-Sleep -Milliseconds 1200
-                    }
-                    if ($k) {
-                        $line = ($k | & ssh-keygen -lf - 2>$null | Select-Object -First 1)
-                        if ("$line" -match '(SHA256:\S+)') { $fp = $Matches[1]; break }
+                $fc = "$Cred".Split(",")[0].Trim()
+                if ($fc -match '/') {
+                    $fu, $fpw = $fc -split '/', 2
+                    $tmpProbe = [System.IO.Path]::GetTempFileName()
+                    try {
+                        [System.IO.File]::WriteAllText($tmpProbe, $fpw)
+                        $probeOut = @($rscript | & $plink -batch -ssh -pwfile $tmpProbe -l $fu $ip "sh -s" 2>&1)
+                        $ptxt = ($probeOut -join "`n")
+                        if ($ptxt -match '(SHA256:[A-Za-z0-9+/=]+)') { $fp = $Matches[1] }
+                    } finally {
+                        Remove-Item $tmpProbe -Force -ErrorAction SilentlyContinue
                     }
                 }
-                if (-not $fp) { $bmcMap[$ip] = "拿不到主机密钥指纹（ssh-keyscan 失败）"; continue }
+                if (-not $fp) { $bmcMap[$ip] = "拿不到主机密钥指纹（plink 未返回指纹）"; continue }
                 foreach ($item in ($Cred -split ',')) {
                     $item = "$item".Trim(); if ($item -notmatch '/') { continue }
                     $u, $p = $item -split '/', 2
@@ -267,7 +265,7 @@ fi
                         $out = @($rscript | & $plink -batch -ssh -hostkey $fp -pwfile $tmp -l $u $ip "sh -s" 2>&1)
                         $txt = ($out -join "`n")
                         if ($txt -match 'Access denied|Authentication failed|Authentication rejected') { $res = "认证失败"; continue }
-                        if ($txt -match 'Network error|timed out|Connection (refused|reset)|Unable to open connection') { $res = "SSH 连接失败/超时"; break }
+                        if ($txt -match 'Network error|timed out|Connection (refused|reset)|Unable to open connection|host key|Connection abandoned') { $res = "SSH 连接失败/超时"; break }
                         $chans = @()
                         foreach ($ln in $out) {
                             if ("$ln" -match '^CH(\d+)=(\S+)') { $chans += "$($Matches[2]) (ch$($Matches[1]))" }
