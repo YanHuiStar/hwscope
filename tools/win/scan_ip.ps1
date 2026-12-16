@@ -161,7 +161,7 @@ function Get-DeviceKind {
 
 # ── v1.68.8：-Cred 给定时，对可 SSH 的主机查询 BMC 地址（主机 IP ↔ BMC IP 对应） ──
 #    SSH 后端优先级（都不影响扫描本身，缺了只 WARN）：
-#      ① tools\win\bin\plink.exe —— 仓库自带 PuTTY plink（MIT，见 THIRD_PARTY_NOTICES.md），不依赖 Python
+#      ① tools\win\bin\plink.exe —— 仓库自带 PuTTY plink（MIT，见 docs/NOTICE.md），不依赖 Python
 #      ② python + paramiko —— 没有 plink 时用；有 python 缺 paramiko 会自动 pip install paramiko，
 #         装不上就明说原因并跳过 BMC 查询
 $bmcMap = @{}

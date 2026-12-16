@@ -230,7 +230,7 @@ tools\win\scan_ip.bat 192.168.22 -Cred root/123456  # 顺带 SSH 查各主机的
 | `--NoPortScan` | 关闭端口探测，退回纯 ping 扫描 |
 | `--PortTimeout <毫秒>` | 单端口超时（默认 `600`；内网直连可设 `300`） |
 | `--Csv <路径>` | 导出 `IP,MAC,TTL,端口,类型` 便于盘点留档 |
-| `--Cred <账号/密码>` | 多个用逗号分隔（如 `root/123456,ubuntu/abc`）。对**类型为「Linux/Unix 主机（SSH）」**的主机（有 22、且无 80/443/623 —— BMC/带外地址不试）登录并远端读 `ipmitool lan print 1..11`，结果表新增 `BMC` 列（显示 `地址 (通道, Static/DHCP)`，如 `10.0.0.93 (ch1, DHCP)`）+ 末尾「主机 → BMC」对应清单。SSH 后端：优先仓库自带 `tools\winin\plink.exe`（PuTTY 0.85，MIT，见 THIRD_PARTY_NOTICES.md）；无 plink 时用本机 python+paramiko（缺 paramiko 会自动 `pip install paramiko`，装不上则提示原因并跳过）。密码写入临时文件(用完即删)或环境变量，不进命令行、不写 CSV |
+| `--Cred <账号/密码>` | 多个用逗号分隔（如 `root/123456,ubuntu/abc`）。对**类型为「Linux/Unix 主机（SSH）」**的主机（有 22、且无 80/443/623 —— BMC/带外地址不试）登录并远端读 `ipmitool lan print 1..11`，结果表新增 `BMC` 列（显示 `地址 (通道, Static/DHCP)`，如 `10.0.0.93 (ch1, DHCP)`）+ 末尾「主机 → BMC」对应清单。SSH 后端：优先仓库自带 `tools\winin\plink.exe`（PuTTY 0.85，MIT，见 [NOTICE.md](NOTICE.md)）；无 plink 时用本机 python+paramiko（缺 paramiko 会自动 `pip install paramiko`，装不上则提示原因并跳过）。密码写入临时文件(用完即删)或环境变量，不进命令行、不写 CSV |
 
 **两阶段**：① 并发 ping（`SendPingAsync`）+ ARP 关联 MAC；② 对所有在线主机**并发**探测端口，再按端口判定设备类型：
 
