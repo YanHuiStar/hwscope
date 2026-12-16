@@ -7,6 +7,11 @@
 # mixed 模式：额外从 JSON 提取生成 gpu_inventory_amd.csv（供合并统一 CSV，AMD 卡数据不丢）
 # =============================================================================
 
+# v1.68.15：新版 amd-smi 转换函数抽到 lib/amd_schema.sh（报告端也要用同一份实现）
+if ! command -v amd_new_schema_flat >/dev/null 2>&1; then
+    source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/lib/amd_schema.sh" 2>/dev/null || true
+fi
+
 run_gpu_amd() {
     local dir="$1" prefix="${2:-}"
     local amd_smi_cmd="" amd_tool_kind="" JOPT="--json" new_smi_bin=""
@@ -49,9 +54,9 @@ run_gpu_amd() {
               echo "# --- amd-smi metric ---"; "$new_smi_bin" metric --json 2>&1; } \
                 > "${dir}/gpu_amd_new_schema.log"
             { echo "# AMD GPU 采集工具"; echo "tool: amd-smi（新版子命令 schema）"; echo "path: ${new_smi_bin}"; \
-              echo "version:"; "$new_smi_bin" --version 2>&1 | head -3; } > "${dir}/gpu_amd_tool.log"
+              echo "version:"; { "$new_smi_bin" version 2>&1 || "$new_smi_bin" --version 2>&1; } | head -3; } > "${dir}/gpu_amd_tool.log"
             # v1.68.0：new schema → 平铺 JSON + full + RAS（报告端 20_gpu.sh 按 rocm-smi 字段名解析）
-            if _amd_new_schema_flat "${dir}/gpu_amd_new_schema.log" \
+            if amd_new_schema_flat "${dir}/gpu_amd_new_schema.log" \
                     "${dir}/gpu_amd_inventory.json" "${dir}/gpu_amd_full.log" "${dir}/gpu_amd_ras.log"; then
                 gpu_adapter_manifest "$dir" \
                     "gpu_amd_tool" "gpu_amd_tool.log" \
@@ -188,118 +193,4 @@ _amd_csv_from_json() {
             printf "%s|%s|%s|%s|%s|%s|%s\n", cn, an, uid, mem, tmp, pwr, utl
         }
     ' "$json")
-}
-
-# ─── v1.68.0：新版 amd-smi（ROCm 7+ static/metric）schema → rocm-smi 风格平铺 ───
-#   为什么：ROCm 7.1.9 起不再提供 rocm-smi（或 amd-smi 扁平参数），只剩子命令式
-#   `amd-smi static --json` / `metric --json`，其 JSON 是「gpu_data 数组 + 嵌套对象」，
-#   与报告端 20_gpu.sh 认的「{"card0": {"Card Series": …}} 平铺结构」完全不同。
-#   此前这条路径只把原始 JSON 留档 → 报告里 GPU 型号 AMD/ATI、SN/显存/功耗/温度/VBIOS 全 N/A。
-#   本函数用 awk 按「嵌套路径 + 键名」取字段，输出三份报告端可直接解析的文件：
-#     gpu_amd_inventory.json / gpu_amd_full.log / gpu_amd_ras.log
-#   字段映射（amd-smi → rocm-smi）：
-#     asic.market_name → Card Series        asic.asic_serial → Unique ID
-#     vram.size.value (MB) → VRAM Total Memory (B)（×1048576）
-#     power.socket_power.value → Current Socket Graphics Package Power (W)
-#     temperature.mem.value → Temperature (Sensor junction) (C)
-#     usage.gfx_activity.value → GPU use (%)
-#     bus.bdf → PCI Bus          ifwi.part_number → VBIOS version
-#     board.product_serial → Serial Number   driver.version → Driver version
-#     limit.ppt0.max_power_limit.value → Max Graphics Package Power (W)
-#     ecc.total_correctable_count / total_uncorrectable_count → SINGLE_ECC / DOUBLE_ECC
-#   注意：awk 单引号包裹体内不得出现单引号（会提前闭合整个写法）。
-_amd_new_schema_flat() {
-    local src="$1" out_inv="$2" out_full="$3" out_ras="$4"
-    [ -f "$src" ] || return 1
-    local _o
-    _o=$(awk '
-        BEGIN { phase = 0; gpu = -1; depth = 0; maxg = -1 }
-        /^# --- amd-smi static ---/ { phase = 1; next }
-        /^# --- amd-smi metric ---/ { phase = 2; next }
-        /^[ \t]*$/ { next }
-        /^#/ { next }
-        /^[ \t]*"[a-z_0-9]+"[ \t]*:[ \t]*\{[ \t]*$/ {
-            ind = match($0, /[^ ]/) - 1
-            k = $0; sub(/^[ \t]*"/, "", k); sub(/".*/, "", k)
-            depth++; pkey[depth] = k; pind[depth] = ind
-            next
-        }
-        /^[ \t]*\},?[ \t]*$/ {
-            ind = match($0, /[^ ]/) - 1
-            while (depth > 0 && pind[depth] >= ind) depth--
-            next
-        }
-        /^[ \t]*"gpu"[ \t]*:[ \t]*[0-9]+/ {
-            v = $0; sub(/.*"gpu"[ \t]*:[ \t]*/, "", v); sub(/[^0-9].*/, "", v)
-            gpu = v + 0
-            if (gpu > maxg) maxg = gpu
-            next
-        }
-        {
-            p = ""
-            for (i = 1; i <= depth; i++) p = p (i > 1 ? "." : "") pkey[i]
-            if ($0 ~ /^[ \t]*"[a-z_0-9]+"[ \t]*:[ \t]*"/) {
-                k = $0; sub(/^[ \t]*"/, "", k); sub(/".*/, "", k)
-                v = $0; sub(/^[ \t]*"[a-z_0-9]+"[ \t]*:[ \t]*"/, "", v); sub(/".*/, "", v)
-                if (phase == 1) {
-                    if (p == "asic" && k == "market_name")     s_name[gpu] = v
-                    if (p == "asic" && k == "asic_serial")     s_uid[gpu] = v
-                    if (p == "bus"  && k == "bdf")             s_bdf[gpu] = v
-                    if (p == "ifwi" && k == "part_number")     s_vbios[gpu] = v
-                    if (p == "board" && k == "product_serial") s_sn[gpu] = v
-                    if (p == "driver" && k == "version")       s_drv[gpu] = v
-                }
-                next
-            }
-            if ($0 ~ /^[ \t]*"[a-z_0-9]+"[ \t]*:[ \t]*[0-9]+/) {
-                k = $0; sub(/^[ \t]*"/, "", k); sub(/".*/, "", k)
-                v = $0; sub(/^[ \t]*"[a-z_0-9]+"[ \t]*:[ \t]*/, "", v); sub(/[^0-9.].*/, "", v)
-                if (phase == 1) {
-                    if (p == "vram.size" && k == "value")                   s_vram[gpu] = v
-                    if (p == "limit.ppt0.max_power_limit" && k == "value")  s_maxpwr[gpu] = v
-                }
-                if (phase == 2) {
-                    if (p == "power.socket_power" && k == "value")   m_pwr[gpu] = v
-                    if (p == "temperature.mem" && k == "value")      m_tmem[gpu] = v
-                    if (p == "usage.gfx_activity" && k == "value")   m_use[gpu] = v
-                    if (p == "ecc" && k == "total_correctable_count")     m_ce[gpu] = v
-                    if (p == "ecc" && k == "total_uncorrectable_count")   m_ue[gpu] = v
-                }
-                next
-            }
-        }
-        END {
-            if (maxg < 0) exit 1
-            inv = "{"
-            for (g = 0; g <= maxg; g++) {
-                if (g > 0) inv = inv ","
-                bytes = sprintf("%.0f", (s_vram[g] + 0) * 1048576)
-                tmem = (m_tmem[g] == "" ? "N/A" : m_tmem[g])
-                pwr  = (m_pwr[g] == "" ? "N/A" : m_pwr[g])
-                use  = (m_use[g] == "" ? "N/A" : m_use[g])
-                inv = inv sprintf("\"card%d\": {\"Card Series\": \"%s\", \"Unique ID\": \"%s\", \"VRAM Total Memory (B)\": \"%s\", \"Temperature (Sensor junction) (C)\": \"%s\", \"Current Socket Graphics Package Power (W)\": \"%s\", \"GPU use (%%)\": \"%s\"}", g, s_name[g], s_uid[g], bytes, tmem, pwr, use)
-            }
-            print inv "}"
-            full = "{"
-            for (g = 0; g <= maxg; g++) {
-                if (g > 0) full = full ","
-                full = full sprintf("\"card%d\": {\"PCI Bus\": \"%s\", \"VBIOS version\": \"%s\", \"Serial Number\": \"%s\", \"Driver version\": \"%s\", \"Max Graphics Package Power (W)\": \"%s\"}", g, s_bdf[g], s_vbios[g], s_sn[g], s_drv[g], s_maxpwr[g])
-            }
-            print full "}"
-            ras = ""
-            for (g = 0; g <= maxg; g++)
-                ras = ras (g > 0 ? " " : "") sprintf("card%d: SINGLE_ECC %d DOUBLE_ECC %d", g, m_ce[g] + 0, m_ue[g] + 0)
-            print ras
-        }
-    ' "$src") || true
-    [ -z "$_o" ] && return 1
-    local _l1 _l2 _l3
-    _l1=$(printf '%s\n' "$_o" | sed -n '1p')
-    _l2=$(printf '%s\n' "$_o" | sed -n '2p')
-    _l3=$(printf '%s\n' "$_o" | sed -n '3p')
-    [ -z "$_l1" ] && return 1
-    { echo "# rocm-smi 风格平铺 JSON（v1.68.0 由 amd-smi static/metric 转换）"; echo "$_l1"; } > "$out_inv"
-    { echo "# showallinfo 等效字段（v1.68.0 由 amd-smi static 转换）"; echo "$_l2"; } > "$out_full"
-    { echo "# AMD RAS（v1.68.0 由 amd-smi metric ecc 转换）"; echo "$_l3"; } > "$out_ras"
-    return 0
 }

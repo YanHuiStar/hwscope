@@ -73,6 +73,7 @@ source "${SCRIPT_DIR}/lib/common.sh" 2>/dev/null || true
 parse_help "$@"
 source "${SCRIPT_DIR}/lib/platform.sh" 2>/dev/null || true   # v1.46.2：detect_gpu_vendors / classify_machine
 source "${SCRIPT_DIR}/lib/nvlink.sh" 2>/dev/null || true
+source "${SCRIPT_DIR}/lib/amd_schema.sh" 2>/dev/null || true   # v1.68.15：新版 amd-smi 平铺转换（报告端兜底用）
 
 # ─── 参数解析（兼容: report.sh [dir] [--acceptance|--json|--md|--txt|--both] [--test-dir <path>] [--baseline <dir>] [--bmc-verify] [--fld-dir <dir>]） ───
 OUT=""; FORMAT=""; TEST_DIR=""; BASELINE_DIR=""; FLD_DIR=""

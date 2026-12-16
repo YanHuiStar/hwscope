@@ -8,6 +8,18 @@
 load_manifest "${GPU_DIR}" gpu_inventory "gpu_inventory.csv"
 load_manifest "${GPU_DIR}" gpu_ecc_inventory "gpu_ecc_inventory.csv"
 load_manifest "${GPU_DIR}" gpu_amd_ras "gpu_amd_ras.log"
+# ─── v1.68.15：ROCm 10+（新版 amd-smi）报告端兜底 ───────────────────────────
+#   旧采集（采集端 < v1.68.0 时）在只剩新版 amd-smi 的机器上只留了 gpu_amd_new_schema.log
+#   （static/metric 原始 JSON），没有平铺 JSON → 报告 GPU 段全 N/A（实测 8 台 MI355X 里
+#   ROCm 10.1.0 两台）。这里现场转成平铺到临时目录（**不改采集目录**），后续解析照常走。
+if [ ! -s "${gpu_amd_ras:-}" ] && [ -f "${GPU_DIR}/gpu_amd_new_schema.log" ]         && command -v amd_new_schema_flat >/dev/null 2>&1; then
+    _amd_ns_tmp=$(mktemp -d "${TMPDIR:-/tmp}/hwscope_amdns.XXXXXX" 2>/dev/null) || _amd_ns_tmp=""
+    if [ -n "$_amd_ns_tmp" ] && amd_new_schema_flat "${GPU_DIR}/gpu_amd_new_schema.log"             "${_amd_ns_tmp}/gpu_amd_inventory.json" "${_amd_ns_tmp}/gpu_amd_full.log" "${_amd_ns_tmp}/gpu_amd_ras.log"; then
+        gpu_amd_inventory="${_amd_ns_tmp}/gpu_amd_inventory.json"
+        gpu_amd_full="${_amd_ns_tmp}/gpu_amd_full.log"
+        gpu_amd_ras="${_amd_ns_tmp}/gpu_amd_ras.log"
+    fi
+fi
 GPU_CSV="${gpu_inventory}"
 # v1.56.12：CSV **数据行**统一过滤——只认以「序号,」开头的行。
 #   背景：run_and_log 是 `bash -c "$cmd" >> log 2>&1`（stderr 一并落盘，便于排障），
@@ -464,7 +476,7 @@ _gpu_pcie_from_full() {
 }
 
 # ─── AMD GPU 解析（v1.46.1，ROCm）：nvidia GPU_CSV 无数据但 gpu_amd_inventory.json 存在时 ───
-load_manifest "${GPU_DIR}" gpu_amd_inventory "gpu_amd_inventory.json"
+[ -n "${gpu_amd_inventory:-}" ] && [ -f "${gpu_amd_inventory:-}" ] || load_manifest "${GPU_DIR}" gpu_amd_inventory "gpu_amd_inventory.json"
 # v1.68.0：条件放宽——采集端走了 PCI 兜底时会先建一份 lspci 明细（GPU_DETAILS 非空），
 #   原条件要求 GPU_DETAILS 为空 → AMD 数据（含新版 amd-smi 转换后的）永远进不来。
 #   判据改为「AMD 记录存在，且要么没有明细、要么该明细来自 PCI 兜底（gpu_pci_only.log）」。
@@ -501,7 +513,7 @@ if [ -f "${gpu_amd_inventory}" ] 2>/dev/null \
         GPU_MEM=$(grep -oE '"VRAM Total Memory \(B\)": "[0-9]+"' "${AMD_JSON}" | grep -oE '[0-9]+' | awk '{s+=$1} END{printf "%.0f GiB", s/1024/1024/1024}')
         GPU_DETAILS=""
         # v1.48.24：数据源 gpu_amd_full.log（--showallinfo）——每卡 BDF/VBIOS/Max Power + system 驱动版本
-        load_manifest "${GPU_DIR}" gpu_amd_full "gpu_amd_full.log"
+        [ -n "${gpu_amd_full:-}" ] && [ -f "${gpu_amd_full:-}" ] || load_manifest "${GPU_DIR}" gpu_amd_full "gpu_amd_full.log"
         _amd_bdfs=""; _amd_vbios=""
         if [ -f "${gpu_amd_full}" ] 2>/dev/null; then
             _amd_bdfs=$(grep -oE '"PCI Bus": "[0-9a-fA-F:.]+"' "${gpu_amd_full}" | grep -oE '[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]')

@@ -143,6 +143,7 @@ hwscope/
 | `lib/common.sh` | 公共执行层：`run_and_log(_parallel)` 命令执行与日志落盘、WARN 计数（`.warn_count` 跨进程传递）、`check_cmd` 工具探测、IPMI 共享快照（mkdir 锁 + `.tmp` 原子发布）、manifest 写入 | `run_and_log` · `ipmi_snapshot` · `module_start` / `module_end` |；快照种类：`sensors` / `sdr` / `fru`（`fru print` 一次采集只跑一次）
 | `lib/platform.sh` | 平台检测：`detect_machine_id`（四层兜底）、`detect_platform`（SXM / OAM / PCIe / head / none）、`detect_gpu_vendors`（lspci 厂商识别，设 `GPU_PLATFORM`）、`classify_machine`（设备形态）、`ipmi_preheat` 预热；采集端执行命令，报告端可传日志只读复用 | `detect_platform` · `detect_gpu_vendors` · `classify_machine` |
 | `lib/nvlink.sh` | NVLink 拓扑**纯解析**库（不执行命令）：解析 topo 矩阵与 nvlink status 文本，输出降级链路 / CRC 非零 / down 链路，设 `NVLINK_*` 全局变量；由 `tools/nvlink_verify.sh` 与 `report/report.sh` 调用 | `nvlink_parse_topo` · `nvlink_parse_crc` · `nvlink_load_from_logs` |
+| `lib/amd_schema.sh` | AMD 新版 amd-smi（ROCm 10+ `static --json` / `metric --json`）原始 JSON → rocm-smi 风格平铺（inventory / full / ras 三份）：采集端 `modules/gpu/adapter_amd.sh` 与报告端 `report/sections/20_gpu.sh`（旧采集兜底）共用一份实现，避免两端各改一套 | `amd_new_schema_flat <src> <out_inv> <out_full> <out_ras>` |
 | `modules/*.sh` | 18 个采集模块（17_gpufw 默认关），每模块对应一个物理组件、每命令一个日志；`module_start` / `module_end` 成对调用，工具缺失时 `check_cmd` 后 `[SKIP]`；单模块可独立执行调试 | `bash modules/<NN>_<id>.sh <out_dir>` |
 | `modules/gpu/` | GPU 适配器框架：`lib.sh` 统一接口（CSV 列定义 / 合并 / manifest）+ 10 个 `adapter_<vendor>.sh`；由 `04_gpu.sh` 按 `GPU_PLATFORM` 分发，非独立模块 | `run_gpu_<vendor>` · `gpu_merge_inventory` |
 | `report/report.sh` | 报告装配入口：参数解析 → source lib + sections + gen → 按格式分发；只读日志不重新采集 | `report.sh` → sections → gen |
