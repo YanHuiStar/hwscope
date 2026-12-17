@@ -131,6 +131,29 @@ if [ -f "${block_devices_all}" ]; then
     fi
 fi
 
+# ─── v1.68.17：盘清单里有、lsblk 没有的盘（RAID 透传盘 megaraid_N）───
+#   为什么：盘挂在 RAID 卡后未以 /dev/sdX 暴露时（iMR 未建 VD），lsblk 看不到 → 上面按
+#   block_devices_all 算的盘数/容量缺它（明细表却有这行，口径打架）。从 disk_inventory 补计。
+if [ -f "${disk_inventory}" ] && [ -f "${block_devices_all}" ]; then
+    _x_n=0; _x_g=0
+    while IFS='|' read -r _en _et _esz _erest; do
+        case "${_en:-}" in ''|'#'*) continue ;; esac
+        [ "$_en" = "$SYS_DISK" ] && continue
+        [ "${USB_DEV[$_en]:-0}" = "1" ] && continue
+        grep -q "^${_en}[[:space:]]" "${block_devices_all}" 2>/dev/null && continue
+        _x_n=$((_x_n + 1))
+        _x_g=$(awk -v cur="$_x_g" -v v="$_esz" 'BEGIN{n=substr(v,1,length(v)-1)+0; u=substr(v,length(v));
+            if(u=="T") s=n*1024; else if(u=="G") s=n; else if(u=="M") s=n/1024; else s=0;
+            printf "%.2f", cur+s}')
+    done < <(grep -v "^#" "${disk_inventory}" 2>/dev/null)
+    if [ "${_x_n:-0}" -gt 0 ] 2>/dev/null; then
+        STORAGE_COUNT=$(( ${STORAGE_COUNT:-0} + _x_n ))
+        _cur_g=$(printf '%s' "${STORAGE_TOTAL:-0}" | grep -oE '^[0-9]+')
+        [ -z "$_cur_g" ] && _cur_g=0
+        STORAGE_TOTAL=$(awk -v a="$_cur_g" -v b="$_x_g" 'BEGIN{printf "%.0f GiB", a+b}')
+    fi
+fi
+
 # 盘明细（disk_inventory.csv: name|type|size|model|serial|fw|bdf|power_on）
 # RAID 虚拟盘（逻辑盘）与物理盘分表：虚拟盘型号是 RAID 卡型号，SN 是 LUN，无 SMART，混在物理盘表会误导
 DISK_DETAILS=""

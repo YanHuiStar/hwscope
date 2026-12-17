@@ -65,6 +65,24 @@ run_storage() {
         else
         run_and_log "smartctl --scan 2>&1" "${dir}/smart_scan.log"
 
+        # ─── v1.68.17：RAID 控制器透传盘（smartctl --scan 的 "/dev/bus/0 -d megaraid,N"）───
+        #   盘挂在 RAID 卡后但未以 /dev/sdX 暴露时（iMR 未建 VD / 未开 JBOD），lsblk 与 /dev 都看不到，
+        #   只有 `smartctl -d megaraid,N /dev/bus/0` 能读到 型号/SN/容量/健康——实测 Supermicro
+        #   B200（板载 MegaRAID SAS38xx）960G SSD 如此，旧实现整块盘在报告里消失。
+        #   /dev/bus/N 是 smartctl 的伪路径（文件不存在），不能套 -b/-c 判据，直接按 scan 给的 $1 用。
+        local mr_jobs=()
+        while IFS= read -r _mline; do
+            [ -z "$_mline" ] && continue
+            local _mdev _mtyp _mid
+            _mdev=$(printf '%s' "$_mline" | awk '{print $1}')
+            _mtyp=$(printf '%s' "$_mline" | awk '{for(i=1;i<=NF;i++) if($i=="-d"){print $(i+1); exit}}')
+            case "$_mtyp" in megaraid,*) ;; *) continue ;; esac
+            _mid="${_mtyp#megaraid,}"
+            mr_jobs+=("smartctl -a -d $_mtyp $_mdev 2>&1" "${dir}/smart_megaraid_${_mid}.log")
+            mr_jobs+=("smartctl -a -d $_mtyp $_mdev 2>/dev/null | grep --line-buffered -iE 'SMART Health Status|Temperature|Percentage used endurance|Accumulated power on' " "${dir}/smart_megaraid_${_mid}_health.log")
+        done < <(smartctl --scan 2>/dev/null | grep -E -- ' -d megaraid,')
+        [ "${#mr_jobs[@]}" -gt 0 ] && run_and_log_parallel 4 "${mr_jobs[@]}"
+
         # 找出所有物理盘（非分区、非 dm、非 loop）
         local smart_devs
         smart_devs=$(smartctl --scan 2>/dev/null | grep -vE 'dm-|loop|/dev/disk' | awk '{print $1}' | sort -u)
@@ -273,6 +291,42 @@ run_storage() {
             echo "${sname}|${stype}|${ssize:-N/A}|${smodel:-N/A}|${ssn:-N/A}|${sfw:-N/A}|N/A|${spo}|${spc}|N/A"
         done
     } > "${dir}/disk_inventory.csv" 2>/dev/null || true
+
+    # ─── v1.68.17：RAID 透传盘补进盘清单（megaraid_N，OS 无块设备所以 lsblk 看不到）───
+    #   按 SN 去重：有的机器同一块盘同时以 /dev/sda 和 megaraid,0 出现（实测 5611785 同类机），
+    #   已有同 SN 的 sd 行就不再重复计；容量取 smartctl User Capacity 的字节值折算 GiB。
+    {
+        for _mlog in "${dir}"/smart_megaraid_*.log; do
+            [ -f "$_mlog" ] || continue
+            case "$_mlog" in *_health.log) continue ;; esac
+            _mname=$(basename "$_mlog" .log)          # smart_megaraid_3 → megaraid_3
+            _mname="${_mname#smart_}"
+            _msn=$(grep -m1 -iE '^Serial number:' "$_mlog" 2>/dev/null | cut -d: -f2- | xargs)
+            [ -z "$_msn" ] && _msn=$(grep -m1 -iE '^Serial Number:' "$_mlog" 2>/dev/null | cut -d: -f2- | xargs)
+            if [ -n "$_msn" ] && grep -q "|${_msn}|" "${dir}/disk_inventory.csv" 2>/dev/null; then
+                continue
+            fi
+            _mmdl=$(grep -m1 -iE '^Product:' "$_mlog" 2>/dev/null | cut -d: -f2- | xargs)
+            [ -z "$_mmdl" ] && _mmdl=$(grep -m1 -iE '^Device Model:' "$_mlog" 2>/dev/null | cut -d: -f2- | xargs)
+            _mfw=$(grep -m1 -iE '^Revision:' "$_mlog" 2>/dev/null | cut -d: -f2- | xargs)
+            [ -z "$_mfw" ] && _mfw=$(grep -m1 -iE '^Firmware Version:' "$_mlog" 2>/dev/null | cut -d: -f2- | xargs)
+            # 容量：User Capacity: 960,197,124,096 bytes [960 GB] → 894.3G（GiB 口径，与 lsblk 一致）
+            _mcap=$(grep -m1 -iE '^User Capacity:' "$_mlog" 2>/dev/null | grep -oE '[0-9,]+ bytes' | grep -oE '[0-9]+' | tr -d '\n')
+            _msize="N/A"
+            if [ -n "$_mcap" ]; then
+                _msize=$(awk -v b="$_mcap" 'BEGIN{printf "%.1fG", b/1024/1024/1024}')
+            fi
+            _mtype=SAS
+            grep -qiE '^Transport protocol:.*NVMe' "$_mlog" 2>/dev/null && _mtype=NVMe
+            _mpo=$(grep -m1 -iE 'Accumulated power on time' "$_mlog" 2>/dev/null | grep -oE '[0-9]+:[0-9]+' | head -1 | cut -d: -f1)
+            _mspare="N/A"
+            _mused=$(grep -m1 -iE '^Percentage used endurance indicator:' "$_mlog" 2>/dev/null | grep -oE '[0-9]+' | head -1)
+            if [ -n "$_mused" ] && [ "$_mused" -le 100 ] 2>/dev/null; then
+                _mspare="$((100 - _mused))%"
+            fi
+            echo "${_mname}|${_mtype}|${_msize}|${_mmdl:-N/A}|${_msn:-N/A}|${_mfw:-N/A}|N/A|${_mpo:-0}|0|${_mspare}"
+        done
+    } >> "${dir}/disk_inventory.csv" 2>/dev/null || true
 
 # NOTE: smart_N.log, smart_N_health.log, smart_N_scsi.log are generated per disk
     # NOTE: sysfs_*/info.log, sysfs_*/all_fields.log are generated per PSU (conditional)

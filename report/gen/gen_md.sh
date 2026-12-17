@@ -973,7 +973,7 @@ $(if [ -n "$NIC_CARD_MD" ]; then
     _mstf="${NET_DIR}/mstflint_failed.log"
     if [ -f "$_mstf" ]; then
         _mst_fail_n=$(grep -oE '[0-9]+ 张 Mellanox 卡的 mstflint 查询失败' "$_mstf" 2>/dev/null | grep -oE '^[0-9]+' | head -1)
-        [ -z "$_mst_fail_n" ] && _mst_fail_n=$(grep -c '^--- BDF' "$_mstf" 2>/dev/null || echo 0)
+        [ -z "$_mst_fail_n" ] && _mst_fail_n=$(grep -c '^--- BDF' "$_mstf" 2>/dev/null)
     fi
     if [ "${_nic_sn_ok:-0}" = "1" ]; then
         echo "| # | 型号 | 口数 | SN | BDF | 芯片 | 固件 | PSID | 部件号(VPD) | EC | 物理位置 |"

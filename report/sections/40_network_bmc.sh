@@ -1020,13 +1020,27 @@ if [ "${SEL_CRIT_RECOVERED:-0}" -gt 0 ] 2>/dev/null; then
         | sort -u | head -1)
 fi
 
+# 自愈告警的事件描述（v1.68.17：验收文案直接点出是什么告警，如 Temperature HGX RTMER Temp）
+SEL_RECOVERED_DESC=""
+if [ "${SEL_CRIT_RECOVERED:-0}" -gt 0 ] 2>/dev/null; then
+    SEL_RECOVERED_DESC=$(grep -v "^#" "${ipmi_sel_elist}" 2>/dev/null \
+        | grep -vE "Could not open|Unable|No such file|command failed|device at /dev|^$" \
+        | awk -F'|' '{st=$6; gsub(/^ +| +$/,"",st);
+              if (st=="Deasserted") { s=$4; e=$5; gsub(/^ +| +$/,"",s); gsub(/^ +| +$/,"",e); print s " " e }}' \
+        | sort -u | head -3 | paste -sd'、' -)
+fi
+
 # SEL 告警级事件明细（只列 Critical/Error/PCIe/告警类，过滤 Boot/Timestamp 等常规噪声事件）
 SEL_DETAILS=""
 if [ -f "${ipmi_sel_elist}" ]; then
     SEL_DETAILS=$(grep -v "^#" "${ipmi_sel_elist}" 2>/dev/null | grep -vE "Could not open|Unable|No such file|command failed|device at /dev|^$" | grep -iE "critical|fatal|warning|error|fail|pcie|aer|uncorrectable|uncorrected|thermal|voltage|power fault" | tail -20 | awk -F'|' '{
         gsub(/^ +| +$/,"",$2); gsub(/^ +| +$/,"",$3)
         gsub(/^ +| +$/,"",$4); gsub(/^ +| +$/,"",$5); gsub(/^ +| +$/,"",$6)
-        if($2!="") printf "%d|%s|%s|%s|%s\n", NR, $2, $3, $4, $5
+        # v1.68.17：描述后附状态（Asserted/Deasserted）——旧输出把成对的两行显示得一模一样，
+        #   看不出哪条已自愈（实测 B200 机 Temperature 告警 Asserted+Deasserted 两条并列）。
+        desc=$5
+        if($6!="") desc=desc "（" $6 "）"
+        if($2!="") printf "%d|%s|%s|%s|%s\n", NR, $2, $3, $4, desc
     }')
 fi
 

@@ -487,7 +487,9 @@ gen_acceptance() {
             add_item "SEL 事件" "WARN" "${_pcie_detail}（可纠正类，时间跨度 ${SEL_PCIE_ERR_SPAN:-未知}）——链路在持续纠错，建议结合「PCIe AER 错误」项一起看；如持续增长则交付前处理"
         fi
     elif [ "${SEL_CRIT_RECOVERED:-0}" -gt 0 ] 2>/dev/null; then
-        add_item "SEL 事件" "WARN" "共 ${SEL_TOTAL:-0} 条 SEL，无未解除告警；其中 ${SEL_CRIT_RECOVERED} 条 Critical 已于 ${SEL_RECOVERED_WHEN:-N/A} 自愈（Asserted→Deasserted 成对，建议留意）"
+        _sel_rec_desc=""
+        [ -n "${SEL_RECOVERED_DESC:-}" ] && _sel_rec_desc="（${SEL_RECOVERED_DESC}）"
+        add_item "SEL 事件" "WARN" "共 ${SEL_TOTAL:-0} 条 SEL，无未解除告警；其中 ${SEL_CRIT_RECOVERED} 条 Critical${_sel_rec_desc} 已于 ${SEL_RECOVERED_WHEN:-N/A} 自愈（Asserted→Deasserted 成对，建议留意）"
     elif [ "${SEL_FRU_FAIL:-0}" -gt 0 ] 2>/dev/null; then
         # v1.58.0：`Management Subsys Health / FRU failure` 是 BMC 自判的部件读取异常，
         #   级别为 warning（不含 critical 字样，旧的 Critical 计数看不到它），但会点亮

@@ -604,17 +604,21 @@ fi
 #   合并成一个数字会让"30 把风扇"变成"38"看不出构成；报告按「总数（系统 X + 电源 Y）」展示。
 # v1.54.11：按部件分类计数——B200 的 50 个风扇其实是 系统 12 + GPU 托盘 30 + 后部背板 8，
 #   合并成一个数字看不出构成；分类关键字取自各厂命名（GPU_80_FAN_* / REAR_BP_80_FAN_* / SPD_FAN_PSU*）。
+# v1.68.17：BMC 成组上报的风扇（如 Supermicro "FAN 1~5" / "PS FAN1~2" / "MB FAN1~4"）按组内颗数展开计数——
+#   旧实现按传感器行数计（6），实测该平台实际 25 颗（5+5+5+2+4+4），报告因此写「数量 6」。
+#   fmult(name)：名字含 "a~b" 时返回 b-a+1，否则 1。
 _fan_class() {
     local pat="$1" neg="${2:-}" 
     grep -v "^#" "${ipmi_fan_sensors}" 2>/dev/null | awk -F'|' -v pat="$pat" -v neg="$neg" '
-        tolower($1) ~ /fan/ && tolower($1) ~ pat && tolower($3) ~ /rpm/ && tolower($1) !~ /present/ && tolower($1) !~ /total/ {c++}
+        function fmult(n,   p,a,b){ if (match(n, /[0-9]+~[0-9]+/)) { p=substr(n,RSTART,RLENGTH); split(p,a,"~"); b=a[2]-a[1]+1; if (b>0) return b } return 1 }
+        tolower($1) ~ /fan/ && tolower($1) ~ pat && tolower($3) ~ /rpm/ && tolower($1) !~ /present/ && tolower($1) !~ /total/ {c+=fmult($1)}
         END{print c+0}'
 }
 FAN_GPU_COUNT=$(_fan_class "gpu")
 FAN_BP_COUNT=$(_fan_class "rear_bp|bp_")
 FAN_PSU_COUNT=$(_fan_class "psu")
-FAN_SYS_COUNT=$(grep -v "^#" "${ipmi_fan_sensors}" 2>/dev/null | awk -F'|' 'tolower($1) ~ /fan/ && tolower($1) !~ /psu/ && tolower($1) !~ /gpu/ && tolower($1) !~ /rear_bp/ && tolower($1) !~ /bp_/ && tolower($3) ~ /rpm/ && tolower($1) !~ /present/ && tolower($1) !~ /total/{c++} END{print c+0}')
-FAN_COUNT=$(grep -v "^#" "${ipmi_fan_sensors}" 2>/dev/null | awk -F'|' 'tolower($1) ~ /fan/ && tolower($3) ~ /rpm/ && tolower($1) !~ /present/ && tolower($1) !~ /total/{c++} END{print c+0}')
+FAN_SYS_COUNT=$(grep -v "^#" "${ipmi_fan_sensors}" 2>/dev/null | awk -F'|' 'function fmult(n,   p,a,b){ if (match(n, /[0-9]+~[0-9]+/)) { p=substr(n,RSTART,RLENGTH); split(p,a,"~"); b=a[2]-a[1]+1; if (b>0) return b } return 1 } tolower($1) ~ /fan/ && tolower($1) !~ /psu/ && tolower($1) !~ /gpu/ && tolower($1) !~ /rear_bp/ && tolower($1) !~ /bp_/ && tolower($3) ~ /rpm/ && tolower($1) !~ /present/ && tolower($1) !~ /total/{c+=fmult($1)} END{print c+0}')
+FAN_COUNT=$(grep -v "^#" "${ipmi_fan_sensors}" 2>/dev/null | awk -F'|' 'function fmult(n,   p,a,b){ if (match(n, /[0-9]+~[0-9]+/)) { p=substr(n,RSTART,RLENGTH); split(p,a,"~"); b=a[2]-a[1]+1; if (b>0) return b } return 1 } tolower($1) ~ /fan/ && tolower($3) ~ /rpm/ && tolower($1) !~ /present/ && tolower($1) !~ /total/{c+=fmult($1)} END{print c+0}')
 # v1.48.88：区分「采集失败」与「平台真无风扇传感器」——此前两者都渲染成「数量 0」，会让客户以为机器没风扇。
 #   判据：日志有实际数据行 = 采集成功（此时 0 才是真无传感器）；日志空/仅注释 = 命令超时或不可读（BMC 慢）。
 #   实测 Giga B200（B200-sample-c）：ipmitool sensor list 10s 超时 → 日志空 → 报告写「数量 0」，

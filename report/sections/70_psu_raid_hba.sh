@@ -392,7 +392,7 @@ if [ -f "$_fru_src" ]; then
         for _pn in $_dmi_ph_nums; do
             _psu_ipmi_ok "$_pn" && _dmi_add_list="$_dmi_add_list $_pn"
         done
-        PSU_PH_SKIPPED=$(printf '%s\n' "$_dmi_ph_nums" | grep -c . 2>/dev/null || echo 0)
+        PSU_PH_SKIPPED=$(printf '%s\n' "$_dmi_ph_nums" | grep -c . 2>/dev/null)
         for _dn in $_dmi_add_list; do
             printf '%s\n' "$_have_nums" | grep -qx "$_dn" && continue
             _dmi_added=$(( _dmi_added + 1 ))
@@ -921,7 +921,15 @@ if [ -n "${RAID_PCI_PRESENT:-}" ]; then
             _encl=$(grep -a "Enclosure" "$_dm" 2>/dev/null | head -1 | grep -oE "BROADCOM [A-Za-z0-9_-]+|LSI [A-Za-z0-9_-]+" | head -1)
             # v1.67.47：只统计**真硬盘**——排除 USB 系统盘/读卡器等（实测本机唯一 Direct-Access 是
             #   Acer SSD RE100 的 USB 桥，误算成 RAID 卡下挂了 1 块盘）
-            _disks=$(grep -aE "scsi [0-9]+:[0-9]+:[0-9]+:[0-9]+: Direct-Access" "$_dm" 2>/dev/null                      | grep -viE "USB|RE100|Flash|Card ?Reader|Disk 8\.07" | grep -c . 2>/dev/null || echo 0)
+            # v1.68.17：修 grep -c 后跟 || echo 0 的双零 bug——grep -c 无匹配时既打印 0
+            #   又退出 1，于是 || echo 0 再补一个 0 → _disks 变成两行（0 换行 0）→ RAID_OS_ROWS
+            #   被拆成两行 → 报告 RAID 表多出一行「BDF 0 / 型号空」的幽灵卡（实测 Supermicro B200）。
+            _disks=$(grep -aE "scsi [0-9]+:[0-9]+:[0-9]+:[0-9]+: Direct-Access" "$_dm" 2>/dev/null                      | grep -viE "USB|RE100|Flash|Card ?Reader|Disk 8\.07" | grep -c . 2>/dev/null)
+            # v1.68.17：RAID 透传盘（smartctl --scan 的 "-d megaraid,N"）OS 无块设备、dmesg 无
+            #   Direct-Access，上面会判 0；从 storage/smart_scan.log 补计（取较大值，避免同一盘
+            #   既在 dmesg 又在 scan 里时被算成 2 块）
+            _mg_n=$(grep -cE -- "-d megaraid," "${OUT}/storage/smart_scan.log" 2>/dev/null)
+            [ "${_mg_n:-0}" -gt "${_disks:-0}" ] 2>/dev/null && _disks="${_mg_n}"
         fi
         [ -z "$_drv" ] && [ -f "${OUT}/os/lsmod_all.log" ] && \
             _drv=$(grep -oE "^(megaraid_sas|mpt3sas|smartpqi|hpsa)" "${OUT}/os/lsmod_all.log" 2>/dev/null | head -1)

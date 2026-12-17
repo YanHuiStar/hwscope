@@ -382,8 +382,8 @@ _rc_content_known_benign() {
     #   → exit=3，豁免失效、网络模块记 6 条 WARN。改为：**所有** `-E-` 行都是该 NV access 报文才豁免
     #   （任何一条其他 -E- 仍照记 WARN，不放真故障）。
     if grep -qF 'Error when trying to check if NV access registers are supported' "$_lf" 2>/dev/null; then
-        _nv_e=$(grep -c '^-E-' "$_lf" 2>/dev/null || echo 0)
-        _nv_n=$(grep -c '^-E-.*NV access registers are supported' "$_lf" 2>/dev/null || echo 0)
+        _nv_e=$(grep -c '^-E-' "$_lf" 2>/dev/null)
+        _nv_n=$(grep -c '^-E-.*NV access registers are supported' "$_lf" 2>/dev/null)
         [ "${_nv_e:-0}" -gt 0 ] && [ "$_nv_e" = "$_nv_n" ] && return 0
     fi
     return 1

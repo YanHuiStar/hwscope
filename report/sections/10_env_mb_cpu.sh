@@ -64,7 +64,7 @@ fi
 #   判据：声明的槽位少于 2 条 → 视为不可靠，清空集合 → awk 侧回退为「按插槽卡从严判定」。
 PCIE_SLOT_TRUST=0
 if [ -n "${PCIE_SLOT_BUSES:-}" ]; then
-    _slot_n=$(grep -ciE 'Bus Address:' "${_mb_dir}/dmidecode_slot.log" 2>/dev/null || echo 0)
+    _slot_n=$(grep -ciE 'Bus Address:' "${_mb_dir}/dmidecode_slot.log" 2>/dev/null)
     if [ "${_slot_n:-0}" -ge 2 ] 2>/dev/null; then
         PCIE_SLOT_TRUST=1
     else
