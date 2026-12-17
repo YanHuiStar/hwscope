@@ -75,9 +75,12 @@ if [ -f "${dmidecode_psu}" ]; then
     PSU_COUNT_DMI_ALL=$(grep -ci "System Power Supply" "${dmidecode_psu}" 2>/dev/null)
     PSU_COUNT_DMI=$(grep -v "^#" "${dmidecode_psu}" 2>/dev/null | awk '
         function ph(v) { return (v ~ /^[[:space:]]*$/ || v ~ /To [Bb]e [Ff]illed/ || v ~ /Not Specified/ || v ~ /Default string/ || v ~ /^UNKNOWN$/ || v ~ /^Unknown$/ || v ~ /^N\/A$/) }
-        function flush() { if (n != "" && real) c++ ; n=""; real=0 }
+        function flush() { if (n != "" && real && !np) c++ ; n=""; real=0; np=0 }
         /System Power Supply/ { flush(); idx++; next }
         /Location:/ { loc=$NF; gsub(/^[A-Za-z][A-Za-z]*_/, "", loc); split(loc, a, "PSU"); n=(a[2]!=""?a[2]:idx) }
+        # v1.68.18：SMBIOS 明写 Status: Not Present = 空槽，不算实装（即使 Name 不是占位词，
+        #   如 75W "OEM Define 1" 这类虚记录也不能当成电源）。
+        /^[[:space:]]*Status:/        { v=$0; sub(/.*: /,"",v); if (tolower(v) ~ /not present/) np=1 }
         /^[[:space:]]*Name:/          { v=$0; sub(/.*: /,"",v); if (!ph(v)) real=1 }
         /^[[:space:]]*Manufacturer:/  { v=$0; sub(/.*: /,"",v); if (!ph(v)) real=1 }
         /^[[:space:]]*Serial Number:/ { v=$0; sub(/.*: /,"",v); if (!ph(v)) real=1 }
@@ -85,6 +88,9 @@ if [ -f "${dmidecode_psu}" ]; then
     [ -n "$PSU_COUNT_DMI" ] || PSU_COUNT_DMI=0
     [ -n "$PSU_COUNT_DMI_ALL" ] || PSU_COUNT_DMI_ALL=0
     PSU_COUNT_DMI_PH=$(( PSU_COUNT_DMI_ALL - PSU_COUNT_DMI ))
+    # v1.68.18：其中 SMBIOS 明写 Status: Not Present 的条数（空电源位，不是 FRU 读不到）
+    PSU_COUNT_DMI_NP=$(grep -v "^#" "${dmidecode_psu}" 2>/dev/null | grep -ciE '^[[:space:]]*Status:[[:space:]]*Not Present')
+    [ -n "$PSU_COUNT_DMI_NP" ] || PSU_COUNT_DMI_NP=0
 fi
 # ─── 每颗电源状态传感器（PS*_Status / PS* Status，v1.49.18）───
 # 为什么必须有：gen_acceptance.sh 的「电源状态」项（v1.49.17 取代「电源冗余（N+N）」）
@@ -361,17 +367,28 @@ if [ -f "$_fru_src" ]; then
             function ph(v) { return (v ~ /^[[:space:]]*$/ || v ~ /To [Bb]e [Ff]illed/ || v ~ /Not Specified/ || v ~ /Default string/ || v ~ /^UNKNOWN$/ || v ~ /^Unknown$/ || v ~ /^N\/A$/) }
             function emit() {
                 if (n == "") return
-                if (real) printf "R:%s\n", n; else printf "P:%s\n", n
+                # v1.68.18：SMBIOS 明写 Status: Not Present = 空电源槽（占位字段别处也用 To Be Filled），
+                #   不能当「FRU 读不到但可能在位」——实测 Supermicro 8 电源位只装 6 颗（PSU1/4..8），
+                #   PSU2/PSU3 就是空槽（Status: Not Present + 占位字段），旧逻辑把它俩当在位 → 报告
+                #   明细多 2 行「FRU 未读到」、hwinfo 预览「未知 ×2 + 电源 ×6 共 8 个」。
+                if (np) printf "N:%s\n", n
+                else if (real) printf "R:%s\n", n
+                else printf "P:%s\n", n
             }
-            /System Power Supply/ { emit(); idx++; n=""; real=0; loc=""; next }
+            /System Power Supply/ { emit(); idx++; n=""; real=0; np=0; loc=""; next }
             /Location:/ { loc=$NF; gsub(/^[A-Za-z][A-Za-z]*_/, "", loc); split(loc, a, "PSU"); n = (a[2] != "" ? a[2] : idx) }
+            /^[[:space:]]*Status:/          { v=$0; sub(/.*: /,"",v); if (tolower(v) ~ /not present/) np=1 }
             /^[[:space:]]*Name:/            { v=$0; sub(/.*: /,"",v); if (!ph(v)) real=1 }
             /^[[:space:]]*Manufacturer:/    { v=$0; sub(/.*: /,"",v); if (!ph(v)) real=1 }
             /^[[:space:]]*Serial Number:/   { v=$0; sub(/.*: /,"",v); if (!ph(v)) real=1 }
             END { emit() }')
         _dmi_nums=$(printf '%s\n' "$_dmi_scan" | sed -n 's/^R://p')
         _dmi_ph_nums=$(printf '%s\n' "$_dmi_scan" | sed -n 's/^P://p')
+        _dmi_np_nums=$(printf '%s\n' "$_dmi_scan" | sed -n 's/^N://p')
         # 占位记录里，只有 IPMI 明确报 ok 的才认为是"FRU 读不到但电源在位"
+        #   v1.68.18 注意：IPMI 的 PS<n>_Status 编号是**按在位顺序 1..N**，不等于 SMBIOS 槽位号
+        #   （实测 6 个传感器 PS1..PS6 对 8 个槽位 PSU1/4/5/6/7/8）→ 只对「非 Not Present」的占位
+        #   记录用它对（空槽已在上面 N: 分走，不会再被 IPMI 传感器"误救"）。
         _psu_ipmi_ok() {   # $1 = 编号
             local f="${BMC_DIR}/ipmi_sensors.log" v=""
             [ -f "$f" ] || return 1
@@ -624,7 +641,11 @@ if [ -f "$_fru_src" ]; then
         esac
     # v1.67.43：SMBIOS 里未填充的电源记录（多半是空电源位）单独说明，避免与明细颗数"对不上"
     if [ "${PSU_COUNT_DMI_PH:-0}" -gt 0 ] 2>/dev/null; then
-        PSU_PH_NOTE="SMBIOS 另有 ${PSU_COUNT_DMI_PH} 条电源记录未填充（多为空电源位/未装），未计入颗数"
+        if [ "${PSU_COUNT_DMI_NP:-0}" -gt 0 ] 2>/dev/null; then
+            PSU_PH_NOTE="SMBIOS 另有 ${PSU_COUNT_DMI_PH} 条电源记录为 Status=Not Present（空电源位/未装），未计入颗数"
+        else
+            PSU_PH_NOTE="SMBIOS 另有 ${PSU_COUNT_DMI_PH} 条电源记录未填充（多为空电源位/未装），未计入颗数"
+        fi
         PSU_PLATFORM_NOTE="${PSU_PLATFORM_NOTE:+${PSU_PLATFORM_NOTE%；}；}${PSU_PH_NOTE}"
         PSU_PLATFORM_NOTE_LEVEL="${PSU_PLATFORM_NOTE_LEVEL:-info}"
     fi
