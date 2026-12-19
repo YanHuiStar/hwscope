@@ -616,21 +616,43 @@ try {
     # 归档包移到 logs\remote_logs\（与本地采集日志区分；远端 logs/ 解包到了 remote_output\logs）
     # 合并逻辑：report 子目录目标已存在时逐个移入（Move-Item 目录到非空目录会报错——重复跑场景）
     $outLogs = Join-Path $remoteOutDir "logs"
+    $movedArchives = @()
     if (Test-Path $outLogs) {
         $remoteLogsDir = Join-Path $ProjectDir "logs\remote_logs"
         New-Item -ItemType Directory -Force -Path $remoteLogsDir | Out-Null
+        # v1.68.19：归档落 logs\remote_logs 时若同名已存在（远端机器时钟漂移 → 新采集的归档时间戳
+        #   与某次历史采集相同，实测远端 2026-12-14 vs 本机 2026-12-19），改名用本机时间戳 $TS，
+        #   不覆盖历史归档；并记下本轮实际移动的归档路径，完成横幅据此显示（不再按 LastWriteTime
+        #   取最新——旧归档 mtime 可能比新归档新，实测横幅印成了旧包）。
+        $uniqueArc = {
+            param($dir, $fname)
+            $t = Join-Path $dir $fname
+            if (-not (Test-Path $t)) { return $t }
+            if ($fname -match '^(.*)-[0-9]{14}(-report)?\.tar\.gz$') {
+                $base = $Matches[1]; $suf = $Matches[2]
+                $t = Join-Path $dir ("{0}-{1}{2}.tar.gz" -f $base, $TS, $suf)
+                $n = 1
+                while (Test-Path $t) { $n++; $t = Join-Path $dir ("{0}-{1}-{2}{3}.tar.gz" -f $base, $TS, $n, $suf) }
+            }
+            return $t
+        }
         foreach ($item in Get-ChildItem $outLogs -Force) {
             $dest = Join-Path $remoteLogsDir $item.Name
             if ($item.PSIsContainer) {
                 New-Item -ItemType Directory -Force -Path $dest | Out-Null
-                Get-ChildItem $item.FullName -Force | Move-Item -Destination $dest -Force -ErrorAction SilentlyContinue
+                foreach ($f in Get-ChildItem $item.FullName -Force) {
+                    $ft = if ($f.Name -match '\.tar\.gz$') { & $uniqueArc $dest $f.Name } else { Join-Path $dest $f.Name }
+                    Move-Item $f.FullName -Destination $ft -Force -ErrorAction SilentlyContinue
+                    if ($f.Name -match '\.tar\.gz$') { $movedArchives += $ft }
+                }
             } else {
-                Move-Item $item.FullName -Destination $remoteLogsDir -Force -ErrorAction SilentlyContinue
+                $ft = if ($item.Name -match '\.tar\.gz$') { & $uniqueArc $remoteLogsDir $item.Name } else { Join-Path $remoteLogsDir $item.Name }
+                Move-Item $item.FullName -Destination $ft -Force -ErrorAction SilentlyContinue
+                if ($item.Name -match '\.tar\.gz$') { $movedArchives += $ft }
             }
         }
         Remove-Item $outLogs -Recurse -Force -ErrorAction SilentlyContinue
     }
-    Write-Host "[INFO] 已清理远端临时目录: $RemoteDir" -ForegroundColor Yellow
 
     # ─── 5. 完成信息（v1.53.19：以**本轮实际写入的机器目录** $replacedSNs 定位。原实现用"回拉前后目录差集"——
     #   多台并发采集时，每边都会看到对方新建的目录，$newDirs[0] 取任意一个 →
@@ -658,10 +680,15 @@ try {
         #   logs/remote_logs\<SN>-<timestamp>.tar.gz, which the completion banner never mentioned.
         #   Match by this machine's folder name (SN) prefix + newest, so other machines' archives are not picked.
         $remoteLogsDir = Join-Path $ProjectDir "logs/remote_logs"
-        $arc = Get-ChildItem $remoteLogsDir -Filter "$($pulled.Name)-*.tar.gz" -ErrorAction SilentlyContinue |
-               Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if ($arc) { Write-Host "  归档包: $($arc.FullName)" }
-        else      { Write-Host "  归档包: (not found: $($pulled.Name)-*.tar.gz)" }
+        $archivesThisRun = @($movedArchives | Where-Object { $_ -match '\.tar\.gz$' -and $_ -notmatch '-report\.tar\.gz$' })
+        if ($archivesThisRun.Count -gt 0) {
+            foreach ($a in $archivesThisRun) { Write-Host "  归档包: $a" }
+        } else {
+            $arc = Get-ChildItem $remoteLogsDir -Filter "$($pulled.Name)-*.tar.gz" -ErrorAction SilentlyContinue |
+                   Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($arc) { Write-Host "  归档包: $($arc.FullName)" }
+            else      { Write-Host "  归档包: (not found: $($pulled.Name)-*.tar.gz)" }
+        }
     } else {
         Write-Host "  采集目录: (未定位到本次采集目录，请检查 $remoteOutDir)" -ForegroundColor Yellow
     }

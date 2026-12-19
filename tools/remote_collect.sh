@@ -327,6 +327,19 @@ rm -rf "$_STAGE"
 
 # 归档包移到 logs/remote_logs/（与本地采集日志区分；远端 logs/ 解包到了 LOCAL_OUT/remote_output/logs）
 # 合并逻辑：report 子目录目标已存在时逐个文件移入（mv 目录到非空目录会 Directory not empty 失败——重复跑场景）
+MOVED_ARCS=()
+_unique_arc() {   # $1=目标目录 $2=文件名 → 输出不冲突的完整路径
+    local dir="$1" fn="$2" base suf n=1 t
+    t="${dir}/${fn}"
+    if [ ! -e "$t" ]; then printf '%s' "$t"; return 0; fi
+    # 同名已存在（远端机器时钟漂移 → 归档时间戳与某次历史相同）→ 用本机时间戳 TS 改名，不覆盖历史
+    if [[ "$fn" =~ ^(.*)-[0-9]{14}(-report)?\.tar\.gz$ ]]; then
+        base="${BASH_REMATCH[1]}"; suf="${BASH_REMATCH[2]:-}"
+        t="${dir}/${base}-${TS}${suf}.tar.gz"
+        while [ -e "$t" ]; do n=$((n+1)); t="${dir}/${base}-${TS}-${n}${suf}.tar.gz"; done
+    fi
+    printf '%s' "$t"
+}
 if [ -d "${LOCAL_OUT}/remote_output/logs" ] && [ -n "$(ls -A "${LOCAL_OUT}/remote_output/logs" 2>/dev/null)" ]; then
     mkdir -p "${SCRIPT_DIR}/logs/remote_logs"
     for _item in "${LOCAL_OUT}/remote_output/logs"/*; do
@@ -334,10 +347,24 @@ if [ -d "${LOCAL_OUT}/remote_output/logs" ] && [ -n "$(ls -A "${LOCAL_OUT}/remot
         _b=$(basename "$_item")
         if [ -d "$_item" ]; then
             mkdir -p "${SCRIPT_DIR}/logs/remote_logs/${_b}"
-            mv "$_item"/* "${SCRIPT_DIR}/logs/remote_logs/${_b}/" 2>/dev/null
+            for _f in "$_item"/*; do
+                [ -e "$_f" ] || continue
+                _fb=$(basename "$_f")
+                if [[ "$_fb" == *.tar.gz ]]; then
+                    _ft=$(_unique_arc "${SCRIPT_DIR}/logs/remote_logs/${_b}" "$_fb")
+                    mv "$_f" "$_ft" 2>/dev/null && MOVED_ARCS+=("$_ft")
+                else
+                    mv "$_f" "${SCRIPT_DIR}/logs/remote_logs/${_b}/" 2>/dev/null
+                fi
+            done
             rmdir "$_item" 2>/dev/null   # 删源空目录（缺此行会残留空壳，外层 rmdir logs 因 report 存在而失败——v1.43.6 实测）
         else
-            mv "$_item" "${SCRIPT_DIR}/logs/remote_logs/" 2>/dev/null
+            if [[ "$_b" == *.tar.gz ]]; then
+                _ft=$(_unique_arc "${SCRIPT_DIR}/logs/remote_logs" "$_b")
+                mv "$_item" "$_ft" 2>/dev/null && MOVED_ARCS+=("$_ft")
+            else
+                mv "$_item" "${SCRIPT_DIR}/logs/remote_logs/" 2>/dev/null
+            fi
         fi
     done
     rmdir "${LOCAL_OUT}/remote_output/logs" 2>/dev/null
@@ -369,8 +396,19 @@ echo "  报告: $(ls "${PULLED_DIR}"/hwscope_report.* 2>/dev/null | xargs -r -n1
 # v1.53.6：补归档包路径 —— 回拉时同时把远端 logs/ 归档到 logs/remote_logs/<SN>-<时间戳>.tar.gz，
 #   但完成信息此前只报"采集目录 + 报告"，用户拿不到归档包位置（历史留存/复算报告要用它）。
 #   用本次机器目录名（SN）前缀匹配 + 取最新，避免多台机器历史归档混选。
-_sn=$(basename "${PULLED_DIR:-unknown}")
-_arc=$(ls -t "${SCRIPT_DIR}/logs/remote_logs/${_sn}"-*.tar.gz 2>/dev/null | head -1)
-[ -n "$_arc" ] && echo "  归档包: ${_arc}"
-[ -z "$_arc" ] && [ -n "$PULLED_DIR" ] && echo "  归档包: (未找到 ${_sn}-*.tar.gz，可能归档被人工移走)"
+# v1.68.19：优先用本轮实际移动的归档（按 mtime 取最新会选错——旧归档 mtime 可能比新归档新，实测印成旧包）
+_arc=""
+if [ "${#MOVED_ARCS[@]}" -gt 0 ]; then
+    for _a in "${MOVED_ARCS[@]}"; do
+        case "$_a" in *-report.tar.gz) ;; *) _arc="$_a"; break ;; esac
+    done
+fi
+if [ -n "$_arc" ]; then
+    echo "  归档包: ${_arc}"
+else
+    _sn=$(basename "${PULLED_DIR:-unknown}")
+    _arc=$(ls -t "${SCRIPT_DIR}/logs/remote_logs/${_sn}"-*.tar.gz 2>/dev/null | head -1)
+    [ -n "$_arc" ] && echo "  归档包: ${_arc}"
+    [ -z "$_arc" ] && [ -n "$PULLED_DIR" ] && echo "  归档包: (未找到 ${_sn}-*.tar.gz，可能归档被人工移走)"
+fi
 echo -e "\033[0;32m========================================\033[0m"
