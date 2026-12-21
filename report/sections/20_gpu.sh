@@ -817,7 +817,8 @@ fi
 #   board.product_serial = 该 OAM 卡序列号（= GPU 明细的 SN）；
 #   board.model_number / fru_id / product_name 是板号与 FRU 标识（如板号 102-G3623xx-0C）。
 #   说明：AMD OAM 平台**没有 HMC**（HMC 是 NVIDIA HGX 的管理控制器）；GPU 底板（UBB）FRU
-#   在 ASRockRack 8U8M-TURIN2 等平台带内未暴露（IPMI FRU 只有 Builtin ID 0，amd-smi 无此项）。
+#   在 ASRockRack 8U8M-TURIN2 等平台带内未暴露（IPMI FRU 只有 Builtin ID 0，amd-smi 无此项）；
+#   v1.68.33 起由 BMC Redfish `Chassis/UBB` 读取（报告端 AMD 模组段给出 UBB 型号/SN/PN）。
 AMD_BOARD_ROWS=""
 _amd_ns_log="${GPU_DIR}/gpu_amd_new_schema.log"
 if [ "${GPU_PLATFORM:-}" = "amd" ] && [ -f "${_amd_ns_log}" ]; then

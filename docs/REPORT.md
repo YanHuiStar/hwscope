@@ -672,7 +672,7 @@ SMBIOS 中存在地址未填充的槽位记录时，BIOS 写 `0000:00:00.0`，�
 已知良性 `RAS early init service failure! ret:-95`（EOPNOTSUPP，ROCm 10 启动每卡一条）不计错误，其它 amdgpu 错误 → WARN）；
 GPU PCIe 链路项并入 `DevSta` 的 `FatalErr+` 检查（命中 → 该卡记降级/FAIL）。
 
-**AMD 模组段（v1.68.32）**：AMD OAM 平台**没有 HMC**（HMC 是 NVIDIA HGX 模组的带外管理控制器）；报告「## 模组」段列出每张 GPU 模组（OAM 卡）的板级 FRU——取自 `amd-smi static --json` 的 `board` 段（`product_name` / `model_number` / `fru_id` / `product_serial`；后者即 GPU 明细 SN）。模组**底板（UBB）**FRU 序列号在 ASRockRack 8U8M-TURIN2 等平台带内未暴露（IPMI FRU 仅 Builtin ID 0、SDR 只有 `TEMP_UBB_*` 温度/功耗传感器、amd-smi 无 UBB 字段）——需 BMC 带外/厂商工具或实物标签。
+**AMD 模组段（v1.68.32）**：AMD OAM 平台**没有 HMC**（HMC 是 NVIDIA HGX 模组的带外管理控制器）；报告「## 模组」段列出每张 GPU 模组（OAM 卡）的板级 FRU——取自 `amd-smi static --json` 的 `board` 段（`product_name` / `model_number` / `fru_id` / `product_serial`；后者即 GPU 明细 SN）。模组**底板（UBB）**FRU 序列号在 ASRockRack 8U8M-TURIN2 等平台带内未暴露（IPMI FRU 仅 Builtin ID 0、SDR 只有 `TEMP_UBB_*` 温度/功耗传感器、amd-smi 无 UBB 字段），**v1.68.33 起由 BMC Redfish 读取**：`/redfish/v1/Chassis/UBB`（ChassisType=Enclosure，实测型号 `AMD Instinct MI355 AC UBB`，含 SN/P/N/来源）→ 报告「模组底板（UBB）」表；同时把 `Chassis/OAM_0..7`（Card）的 SN 与 amd-smi `board.product_serial` 逐卡核对（一致时注明「核对一致」）。未配 `--bmc-ip` 时只显示 OAM 卡 FRU 并提示该项需 BMC 带外。
 
 **AMD 口径**：AMD 不生成 `gpu_ecc_inventory.csv`，采集端把 RAS 计数写入 `gpu/gpu_amd_ras.log`（`rocm-smi --showrasinfo` / `amd-smi metric -e` / `rocm-smi --query-ecc` 三级兜底）。报告端有数据即真判（单比特→可纠正、双比特→不可纠正；AMD 无 volatile/aggregate 之分，统一映射到 volatile），取不到数据判「平台固有 N/A」不计数。
 

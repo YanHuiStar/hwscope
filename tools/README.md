@@ -336,6 +336,10 @@ bash tools/redfish_chassis_list.sh <BMC_IP> <NETRC_FILE>
 模块 `12_bmc.sh` 采集该清单到 `bmc/redfish_chassis.log`，报告端渲染「HMC 底板与模组清单」表并给出
 「模组底板 SN」行。密码同样经 netrc 文件传入，命令行与 `ps` 中不出现。
 
+**AMD OAM 平台（ASRockRack 等 AMI Redfish，v1.68.33）**：`/Chassis` 集合里同样有 `UBB`（`ChassisType=Enclosure`，
+模组底板，带 SN/P/N/Model）与 `OAM_0..7`（`Card`，GPU 模组，SN=GPU SN）——本脚本逐成员照常输出，
+报告端 AMD「模组」段据此给出「模组底板（UBB）」表并与 amd-smi `board.product_serial` 逐卡核对。
+
 ### `redfish_fw_list.sh` — Redfish 固件版本收集（v1.54.22）
 
 ```bash

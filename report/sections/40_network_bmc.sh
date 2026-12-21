@@ -596,6 +596,32 @@ if [ -f "${redfish_chassis}" ]; then
         | awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/chassis_table.awk")
 fi
 
+# ── v1.68.33：AMD OAM 平台的 BMC Redfish Chassis（ASRockRack AMI 实测）──
+#   /Chassis 集合里有 UBB（ChassisType=Enclosure，模组底板）+ OAM_0..7（Card，GPU 模组）：
+#     UBB   |Enclosure|AMD Instinct MI355 AC UBB|<PN>|<SN>
+#     OAM_0 |Card     |MI355 AC|<PN>|<SN>
+#   带内 IPMI FRU 只有 Builtin ID 0、amd-smi 无 UBB 字段 → 模组底板 SN/PN 只有 BMC Redfish 有。
+#   chassis_table.awk 只保留 Zone/HGX_* 行（AMD 行会被滤掉）→ 这里直接解析原始 redfish_chassis.log。
+AMD_UBB_MODEL=""; AMD_UBB_PN=""; AMD_UBB_SN=""; AMD_UBB_SRC=""; AMD_RF_OAMS=""
+if [ "${GPU_PLATFORM:-}" = "amd" ] && [ -f "${redfish_chassis:-}" ]; then
+    while IFS='|' read -r _cid _cty _cmn _cpn _csn; do
+        case "${_cid:-}" in
+            ""|\#*) continue ;;
+            UBB|UBB_*|*_UBB)
+                if [ -z "${AMD_UBB_SN:-}" ] || [ "${AMD_UBB_SN}" = "-" ]; then
+                    AMD_UBB_MODEL="${_cmn:-}"; AMD_UBB_PN="${_cpn:-}"; AMD_UBB_SN="${_csn:-}"
+                    AMD_UBB_SRC="Redfish Chassis (${_cid})"
+                fi ;;
+            OAM_*|*_OAM*)
+                AMD_RF_OAMS="${AMD_RF_OAMS}${_cid}|${_cmn:-}|${_cpn:-}|${_csn:-}"$'\n' ;;
+        esac
+    done < <(grep -v '^#' "${redfish_chassis}" 2>/dev/null)
+    # 占位值/空值清理（"-" 是 redfish 脚本的空值占位）
+    case "${AMD_UBB_MODEL:-}" in ""|"-"|" ") AMD_UBB_MODEL="" ;; esac
+    case "${AMD_UBB_PN:-}" in ""|"-"|" ") AMD_UBB_PN="" ;; esac
+    case "${AMD_UBB_SN:-}" in ""|"-"|" ") AMD_UBB_SN="" ;; esac
+fi
+
 # ── v1.68.25：AMI BMC Web API 的模组底板信息（Redfish / IPMI FRU 都不暴露时的来源）──
 #   实测 ASUS ESC N8-E11（H100×8）：Redfish Chassis 只有 Self、IPMI FRU 只有 Builtin，
 #   但 BMC 私有 API /api/host_inventory/gpubaseboard_info 给出

@@ -180,6 +180,17 @@ gen_hwinfo() {
                 echo "| HMC SN | $(hw_v "${HMC_CARD_SN}") |"
                 # v1.67.29：清单不列「HMC SN 来源」（同理）
             fi
+        elif [ "${GPU_PLATFORM:-}" = "amd" ] && [ -n "${AMD_UBB_MODEL:-}${AMD_UBB_SN:-}" ]; then
+            # v1.68.33：AMD OAM 平台——底板=UBB（BMC Redfish Chassis/UBB）；平台无 HMC
+            echo
+            echo "## 模组"
+            echo
+            echo "| 项 | 值 |"
+            echo "|----|----|"
+            [ -n "${AMD_UBB_MODEL:-}" ] && echo "| 底板型号 | $(hw_v "${AMD_UBB_MODEL}") |"
+            [ -n "${AMD_UBB_SN:-}" ] && echo "| 底板 SN | $(hw_v "${AMD_UBB_SN}") |"
+            [ -n "${AMD_UBB_PN:-}" ] && echo "| 底板 P/N | $(hw_v "${AMD_UBB_PN}") |"
+            echo "| HMC | 不适用（AMD OAM 平台无 HMC） |"
         fi
 
         # ── CPU ──
@@ -323,6 +334,8 @@ gen_hwinfo_csv() {
         _csv_row "主机基板" "主机基板" "$(hw_v "${MB_BOARD_MODEL}")" "$(hw_v "$(hw_board_sn_disp)")" "主板P/N $(hw_v "${BMC_BOARD_PN}")"
         if [ -n "${HGX_BOARD_SN:-}" ]; then
             _csv_row "模组底板" "HGX 底板" "$(hw_v "${HGX_BOARD_MODEL}")" "$(hw_v "${HGX_BOARD_SN}")" "部件号 $(hw_v "${HGX_BOARD_PN}")；来源 $(hw_v "${HGX_BOARD_SRC}")"
+        elif [ "${GPU_PLATFORM:-}" = "amd" ] && [ -n "${AMD_UBB_SN:-}" ]; then
+            _csv_row "模组底板" "UBB 底板" "$(hw_v "${AMD_UBB_MODEL}")" "$(hw_v "${AMD_UBB_SN}")" "部件号 $(hw_v "${AMD_UBB_PN}")；来源 $(hw_v "${AMD_UBB_SRC}")"
         fi
         if [ -n "${HMC_CARD_SN:-}" ]; then
             _csv_row "HMC" "HMC 小卡" "$(hw_v "${HMC_CARD_MODEL}")" "$(hw_v "${HMC_CARD_SN}")" "来源 $(hw_v "${HMC_CARD_SRC}")"
