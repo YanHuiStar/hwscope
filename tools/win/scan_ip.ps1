@@ -31,6 +31,11 @@
   命令行、不写 CSV。
   SSH 后端：优先仓库自带 tools\win\bin\plink.exe（PuTTY，MIT）；没有时用本机 python+paramiko，
   有 python 缺 paramiko 会自动 pip install paramiko，装不上/都没有则提示原因并跳过 BMC 查询。
+.PARAMETER BmcCred
+  可选：BMC（带外）账号/密码，格式 账号/密码（多个用逗号分隔）。对扫到且开着 443/80 的 IP
+  走 Redfish 读机器序列号 / 系统 UUID（同一台机不管走哪个 BMC 通道访问都返回同一值），据此
+  把多个 BMC 通道 IP 归到同一「同机」分组——用于**没装系统、只有 BMC 在线**的机器（无需 SSH）。
+  只读查询；密码不进日志、不写 CSV。
 .EXAMPLE
   .\scan_ip.ps1                     # 扫本机有线网卡网段（含端口识别）
   .\scan_ip.ps1 -Subnet 192.168.1   # 扫指定网段
@@ -38,6 +43,7 @@
   .\scan_ip.ps1 -NoPortScan         # 只找在线主机（快）
   .\scan_ip.ps1 -Subnet 192.168.22 -Csv .\scan.csv
   .\scan_ip.ps1 -Subnet 192.168.22 -Cred root/123456   # 顺带查各 SSH 主机的 BMC 地址
+  .\scan_ip.ps1 -Subnet 192.168.22 -BmcCred admin/YourPass   # 没装系统的机器：按 BMC 序列号同机分组
 #>
 param(
     [string]$Subnet = "",
@@ -46,7 +52,8 @@ param(
     [switch]$NoPortScan,
     [int]$PortTimeout = 600,
     [string]$Csv = "",
-    [string]$Cred = ""
+    [string]$Cred = "",
+    [string]$BmcCred = ""
 )
 
 # 输出 UTF-8（配合 .bat 的 chcp 65001，也便于管道/重定向）
@@ -319,13 +326,135 @@ fi
     }
 }
 
-# ── v1.68.21：同机分组（哪些 IP 属于同一台机器） ──
-#   问题：一台机启用多个 BMC 通道（带外 + 共享网口/OCP）会扫出多个 IP，主表各占一行，
-#   看不出哪几个属于同一台机。依据 = -Cred 走 SSH 读到的 ipmitool lan print 1..11：
-#   一台主机的所有 BMC 通道 IP 属同一台机器；若两台 SSH 主机读到同一 BMC IP（双网口同机），
-#   同样并成一组。用并查集把「主机 IP ↔ BMC 通道 IP」连起来，每个连通分量 = 一台机器，
-#   依次编号 G1/G2…；主表「同机」列所有成员填同一编号，末尾 G 说明列出主机与各通道地址。
-#   没加 -Cred / 读不到 BMC 的机器无法判定归属（同机列 = —）。
+# ── v1.68.22：BMC 身份（Redfish） —— 没装系统、只有 BMC 在线的机器也能归组 ──
+#   -BmcCred 给账号/密码：对扫到且开着 443/80 的 IP 查 Redfish（/redfish/v1/ → Systems 成员 →
+#   SerialNumber / UUID）。同一台机从哪个 BMC 通道访问返回的都是同一序列号/系统 UUID（实测同一台机
+#   的两个通道地址完全一致），据此分组。只认 SN/UUID（同型号会有多台，模型/厂商不能当身份）。
+#   PS 5.1 的 ConvertFrom-Json 遇重复键（Oem 里 "AMI"/"Ami"）会直接抛错 → 这里用正则抓所需字段。
+function Get-BmcIdentity {
+    param([string]$Ip, [string[]]$AuthPairs)
+    # v1.68.22：优先建 Redfish 会话（POST SessionService/Sessions 取 X-Auth-Token）——
+    #   实测 AMI/ASUS BMC 对 Basic auth 的 /Systems 请求返回 401，只有会话 token 放行；
+    #   老固件/个别 BMC 没有 SessionService 时退回 Basic（两个都试）。
+    #   Expect: 100-continue 会让部分 BMC 回出畸形响应（"服务器提交了协议冲突"），关掉。
+    [System.Net.ServicePointManager]::Expect100Continue = $false
+    [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
+    $send = {
+        param([string]$method, [string]$url, [string]$hn, [string]$hv, [string]$jsonBody)
+        try {
+            $r = [System.Net.HttpWebRequest]::Create($url)
+            $r.Method = $method
+            $r.Timeout = 4000
+            $r.ReadWriteTimeout = 4000
+            $r.KeepAlive = $false
+            $r.Accept = 'application/json'
+            if ($hn -and $hv) { $r.Headers.Add($hn, $hv) }
+            if ($jsonBody) {
+                $r.ContentType = 'application/json'
+                $b = [Text.Encoding]::UTF8.GetBytes($jsonBody)
+                $r.ContentLength = $b.Length
+                $st = $r.GetRequestStream(); $st.Write($b, 0, $b.Length); $st.Close()
+            }
+            $resp = $r.GetResponse()
+            $code = [int]$resp.StatusCode
+            $tok = $resp.Headers['X-Auth-Token']
+            $loc = $resp.Headers['Location']
+            $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8)
+            $t = $sr.ReadToEnd()
+            $sr.Close(); $resp.Close()
+            return [PSCustomObject]@{ Body = $t; Token = $tok; Location = $loc; Code = $code }
+        } catch { return $null }
+    }
+    $bad = @('', 'None', 'N/A', 'Not Specified', 'To Be Filled By O.E.M.', '0', '00000000', '1234567890', 'Default string')
+    foreach ($pair in $AuthPairs) {
+        $ix = $pair.IndexOf('/')
+        if ($ix -lt 1) { continue }
+        $user = $pair.Substring(0, $ix); $pw = $pair.Substring($ix + 1)
+        $basic = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($pair))
+        foreach ($base in @("https://$Ip", "http://$Ip")) {
+            $sess = $null
+            $hn = ''; $hv = ''
+            $sb = (@{ UserName = $user; Password = $pw } | ConvertTo-Json -Compress)
+            $sess = & $send 'POST' "$base/redfish/v1/SessionService/Sessions" '' '' $sb
+            if ($sess -and $sess.Token) { $hn = 'X-Auth-Token'; $hv = $sess.Token }
+            else { $hn = 'Authorization'; $hv = $basic }
+            $rootR = & $send 'GET' "$base/redfish/v1/" $hn $hv ''
+            if (-not $rootR) { continue }
+            $root = $rootR.Body
+            $result = $null
+            $sysPath = '/redfish/v1/Systems'
+            if ($root -match '"Systems"\s*:\s*\{[^{}]*"@odata\.id"\s*:\s*"([^"]+)"') { $sysPath = $Matches[1] }
+            $cand = @()
+            $colR = & $send 'GET' "$base$sysPath" $hn $hv ''
+            if ($colR -and $colR.Body -match '"Members"\s*:\s*\[\s*\{[^{}]*"@odata\.id"\s*:\s*"([^"]+)"') { $cand += $Matches[1] }
+            $cand += @("$sysPath/1", "$sysPath/Self", "$sysPath/System.Embedded.1")
+            $seenPath = @{}
+            foreach ($cp in $cand) {
+                if ($seenPath.ContainsKey($cp)) { continue }
+                $seenPath[$cp] = 1
+                $sysR = & $send 'GET' "$base$cp" $hn $hv ''
+                if (-not $sysR) { continue }
+                $body = $sysR.Body
+                $sn = ''; $uuid = ''; $model = ''; $mfr = ''
+                if ($body -match '"SerialNumber"\s*:\s*"([^"]*)"') { $sn = $Matches[1].Trim() }
+                if ($body -match '"UUID"\s*:\s*"([^"]*)"') { $uuid = $Matches[1].Trim() }
+                if ($body -match '"Model"\s*:\s*"([^"]*)"') { $model = $Matches[1].Trim() }
+                if ($body -match '"Manufacturer"\s*:\s*"([^"]*)"') { $mfr = $Matches[1].Trim() }
+                $snOk = ($bad -notcontains $sn)
+                $uuidOk = (($bad -notcontains $uuid) -and ($uuid -match '^[0-9A-Fa-f-]{32,}$') -and ($uuid -notmatch '^0+(-0+)*$'))
+                if (-not $snOk -and -not $uuidOk) { continue }
+                $result = [PSCustomObject]@{ SN = $(if ($snOk) { $sn } else { '' }); UUID = $(if ($uuidOk) { $uuid } else { '' }); Model = $model; Mfr = $mfr }
+                break
+            }
+            # 收尾：删掉本次建的会话（BMC 会话槽有限，别占着）
+            if ($hn -eq 'X-Auth-Token' -and $sess -and $sess.Location) {
+                $delUrl = "$base$($sess.Location)"
+                if ($sess.Location -match '^https?://') { $delUrl = $sess.Location }
+                $null = & $send 'DELETE' $delUrl $hn $hv ''
+            }
+            if ($result) { return $result }
+            break   # 该凭据已能连上（root 拿到了），不再试 http
+        }
+    }
+    return $null
+}
+
+$bmcIdent = @{}      # BMC IP -> 身份 @{SN;UUID;Model;Mfr}
+if ($BmcCred -and $alive.Count -gt 0) {
+    [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
+    $authPairs = @()
+    foreach ($item in ($BmcCred -split ',')) {
+        $item = "$item".Trim()
+        if ($item -match '/') { $authPairs += $item }
+    }
+    $candIps = @()
+    foreach ($ip in $alive.Keys) {
+        if ($openPorts.ContainsKey($ip)) {
+            $op = @($openPorts[$ip])
+            if (($op -contains 443) -or ($op -contains 80)) { $candIps += $ip }
+        }
+    }
+    $candIps = @($candIps | Sort-Object { [int]($_ -split '\.')[-1] })
+    if ($authPairs.Count -eq 0) {
+        Write-Host "[WARN] -BmcCred 格式应为 账号/密码（多个用逗号分隔）——跳过 BMC 身份查询" -ForegroundColor Yellow
+    } elseif ($candIps.Count -gt 0) {
+        Write-Host "查询 BMC 身份（Redfish，$($candIps.Count) 个候选 IP；账号/密码来自 -BmcCred）..." -ForegroundColor Cyan
+        foreach ($ip in $candIps) {
+            $id = Get-BmcIdentity -Ip $ip -AuthPairs $authPairs
+            if ($id) { $bmcIdent[$ip] = $id }
+        }
+    }
+}
+
+# ── v1.68.21/22：同机分组（哪些 IP 属于同一台机器） ──
+#   依据两路（可单用、可叠加）：
+#     ① -Cred 走 SSH 读 ipmitool lan print 1..11：一台主机的所有 BMC 通道 IP 属同一台机；
+#        两台 SSH 主机读到同一 BMC IP（双网口同机）也并成一组；
+#     ② -BmcCred 走 Redfish 读 BMC 身份（序列号/系统 UUID）：同一台机无论从哪个 BMC 通道访问
+#        都返回同一序列号 —— 没装系统、只有 BMC 在线的机器靠这路归组。
+#   并查集把相关 IP 连起来，每个连通分量 = 一台机器，依次编号 G1/G2…；主表「同机」列填同一编号。
 $ipGroup = @{}       # IP -> G 编号
 $hostChans = @{}     # 主机 IP -> @(@{IP;Ch;Src})
 $groupRows = @()     # 逐通道行（组/主机/BMC/通道/来源）
@@ -338,25 +467,51 @@ if ($bmcMap.Count -gt 0) {
         }
         if ($chans.Count -gt 0) { $hostChans[$h] = $chans }
     }
+}
+if ($hostChans.Count -gt 0 -or $bmcIdent.Count -gt 0) {
     $par = @{}
     $rootOf = { param($x) while ($par.ContainsKey($x) -and $par[$x] -ne $x) { $x = $par[$x] }; return $x }
+    $union = {
+        param($a, $b)
+        if (-not $par.ContainsKey($a)) { $par[$a] = $a }
+        if (-not $par.ContainsKey($b)) { $par[$b] = $b }
+        $ra = & $rootOf $a; $rb = & $rootOf $b
+        if ($ra -ne $rb) { $par[$rb] = $ra }
+    }
     foreach ($h in $hostChans.Keys) {
-        if (-not $par.ContainsKey($h)) { $par[$h] = $h }
-        foreach ($c in $hostChans[$h]) {
-            if (-not $par.ContainsKey($c.IP)) { $par[$c.IP] = $c.IP }
-            $ra = & $rootOf $h; $rb = & $rootOf $c.IP
-            if ($ra -ne $rb) { $par[$rb] = $ra }
-        }
+        foreach ($c in $hostChans[$h]) { & $union $h $c.IP }
+    }
+    $byKey = @{}
+    foreach ($ip in $bmcIdent.Keys) {
+        $id = $bmcIdent[$ip]
+        $k = if ($id.SN) { 'SN|' + $id.SN } elseif ($id.UUID) { 'UUID|' + $id.UUID } else { '' }
+        if (-not $k) { continue }
+        if ($byKey.ContainsKey($k)) { & $union $byKey[$k] $ip } else { $byKey[$k] = $ip }
+    }
+    # 连通分量按「成员里最小 IP 的主机位」排序编号（稳定、可读）；**只有 >=2 个 IP 的分量才编号**，
+    #   单个 IP 本来就谈不上「同机」，不给 G 编号（避免每个能读到身份的 BMC 都标一个孤零零的 G）。
+    $nodes = @($par.Keys)
+    $compKey = @{}
+    $compCnt = @{}
+    foreach ($n in $nodes) {
+        $r = & $rootOf $n
+        $lo = [int]($n -split '\.')[-1]
+        if (-not $compKey.ContainsKey($r) -or $lo -lt $compKey[$r]) { $compKey[$r] = $lo }
+        if ($compCnt.ContainsKey($r)) { $compCnt[$r]++ } else { $compCnt[$r] = 1 }
     }
     $gi = 0
     $rootLabel = @{}
+    foreach ($r in @($compKey.Keys | Sort-Object { $compKey[$_] })) {
+        if ($compCnt[$r] -lt 2) { continue }
+        $gi++; $rootLabel[$r] = "G$gi"
+    }
+    foreach ($n in $nodes) {
+        $r = & $rootOf $n
+        if ($rootLabel.ContainsKey($r)) { $ipGroup[$n] = $rootLabel[$r] }
+    }
     foreach ($h in @($hostChans.Keys | Sort-Object { [int]($_ -split '\.')[-1] })) {
-        $r = & $rootOf $h
-        if (-not $rootLabel.ContainsKey($r)) { $gi++; $rootLabel[$r] = "G$gi" }
-        $g = $rootLabel[$r]
-        $ipGroup[$h] = $g
+        $g = $ipGroup[$h]
         foreach ($c in $hostChans[$h]) {
-            $ipGroup[$c.IP] = $g
             $groupRows += [PSCustomObject]@{ 组 = $g; 主机 = $h; BMC = $c.IP; 通道 = "ch$($c.Ch)"; 来源 = $c.Src }
         }
     }
@@ -377,13 +532,15 @@ foreach ($ip in ($alive.Keys | Sort-Object { [int]($_ -split '\.')[-1] })) {
     if ($openPorts.ContainsKey($ip)) { $op = @($openPorts[$ip] | Sort-Object) }
     $portStr = if ($op.Count -gt 0) { ($op -join ' ') } elseif ($portList.Count -gt 0) { '（无）' } else { '—' }
     $kind = if ($portList.Count -gt 0) { Get-DeviceKind -OpenPorts $op -Ttl $ttl } else { $os }
+    $grp = if ($ipGroup.ContainsKey($ip)) { $ipGroup[$ip] } else { '—' }
     if ($Cred -and $ipGroup.Count -gt 0) {
         $bmc = if ($bmcMap.ContainsKey($ip)) { $bmcMap[$ip] } else { '—' }
-        $grp = if ($ipGroup.ContainsKey($ip)) { $ipGroup[$ip] } else { '—' }
         $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind; 同机 = $grp; BMC = $bmc }
     } elseif ($Cred) {
         $bmc = if ($bmcMap.ContainsKey($ip)) { $bmcMap[$ip] } else { '—' }
         $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind; BMC = $bmc }
+    } elseif ($ipGroup.Count -gt 0) {
+        $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind; 同机 = $grp }
     } else {
         $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind }
     }
@@ -419,6 +576,20 @@ if ($portList.Count -gt 0 -and $results.Count -gt 0) {
             Write-Host ("  另有 $failN 台未查到（认证失败/连接失败等，见上表 BMC 列）") -ForegroundColor Gray
         }
     }
+    if ($bmcIdent.Count -gt 0) {
+        Write-Host ""
+        Write-Host "BMC 身份（Redfish：同序列号/UUID = 同一台机器）:" -ForegroundColor Cyan
+        @($bmcIdent.Keys | Sort-Object { [int]($_ -split '\.')[-1] } | ForEach-Object {
+            $id = $bmcIdent[$_]
+            [PSCustomObject]@{
+                组 = $(if ($ipGroup.ContainsKey($_)) { $ipGroup[$_] } else { '—' })
+                IP = $_
+                序列号 = $(if ($id.SN) { $id.SN } else { '—' })
+                系统UUID = $(if ($id.UUID) { $id.UUID } else { '—' })
+                型号 = $(if ($id.Model) { $id.Model } else { '—' })
+            }
+        }) | Format-Table -AutoSize
+    }
 }
 
 if ($Csv) {
@@ -436,7 +607,7 @@ Write-Host "  2. 用 .\detect_bmc.ps1 -Hosts 进一步确认哪个是 BMC" -Fore
 Write-Host "  3. 直连时若本机网卡没 IP，先跑 .\nic_switch.ps1 -Action Set 设个同网段 IP" -ForegroundColor Gray
 Write-Host "  4. 端口判据: 623 是 IPMI 的标志性端口（BMC 带外）；22 是 SSH；443/80 是 Web 管理" -ForegroundColor Gray
 Write-Host "  5. 想直接看「主机 ↔ 它自己的 BMC」：加 -Cred root/123456（走 SSH 远端读 ipmitool lan print）" -ForegroundColor Gray
-Write-Host "  6. 一台机开了多个 BMC 通道（带外 + 共享/OCP）会出多个 IP：加 -Cred 后看结果表「同机」列，" -ForegroundColor Gray
-Write-Host "     同一 G 编号即同一台机器（G 说明 = 主机 + 该机各通道，见「BMC 查询成功」表下方）" -ForegroundColor Gray
+Write-Host "  6. 一台机开多个 BMC 通道（带外 + 共享/OCP）会出多个 IP：加 -Cred（读主机 OS 的 ipmitool）或" -ForegroundColor Gray
+Write-Host "     -BmcCred（读 BMC 的 Redfish 序列号/UUID，没装系统也行）后看结果表「同机」列：同 G 编号 = 同一台机器" -ForegroundColor Gray
 Write-Host "     623 标准走 UDP，本工具用 TCP 连接探测——能连上/被拒绝说明该端口有响应，连不上不代表没有 BMC" -ForegroundColor DarkGray
 Write-Host "     要确认 BMC 身份请用 .\detect_bmc.ps1（读 Redfish/IPMI 指纹），端口只是初筛" -ForegroundColor DarkGray

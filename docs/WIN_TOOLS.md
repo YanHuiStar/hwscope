@@ -220,6 +220,7 @@ tools\win\scan_ip.bat 192.168.1                     # 指定网段
 tools\win\scan_ip.bat 192.168.22 --Range 1-64 --Csv scan.csv
 tools\win\scan_ip.bat 192.168.1 --NoPortScan         # 只找在线主机（快）
 tools\win\scan_ip.bat 192.168.22 -Cred root/123456  # 顺带 SSH 查各主机的 BMC 地址
+tools\win\scan_ip.bat 192.168.22 -BmcCred admin/YourPass  # 没装系统的机器：按 BMC 序列号同机分组
 ```
 
 | 参数 | 说明 |
@@ -231,6 +232,7 @@ tools\win\scan_ip.bat 192.168.22 -Cred root/123456  # 顺带 SSH 查各主机的
 | `--PortTimeout <毫秒>` | 单端口超时（默认 `600`；内网直连可设 `300`） |
 | `--Csv <路径>` | 导出 `IP,MAC,TTL,端口,类型` 便于盘点留档 |
 | `--Cred <账号/密码>` | 多个用逗号分隔（如 `root/123456,ubuntu/abc`）。对**类型为「Linux/Unix 主机（SSH）」**的主机（有 22、且无 80/443/623 —— BMC/带外地址不试）登录并远端读 `ipmitool lan print 1..11`，结果表新增 `BMC` 列（显示 `地址 (通道, Static/DHCP)`，如 `10.0.0.93 (ch1, DHCP)`）+ 末尾「主机 → BMC」对应清单。SSH 后端：优先仓库自带 `tools\winin\plink.exe`（PuTTY 0.85，MIT，见 [NOTICE.md](NOTICE.md)）；无 plink 时用本机 python+paramiko（缺 paramiko 会自动 `pip install paramiko`，装不上则提示原因并跳过）。密码写入临时文件(用完即删)或环境变量，不进命令行、不写 CSV。v1.68.21 起多通道 BMC 地址按「同机」分组（同一台机器的 IP 标同一 G 编号，见下） |
+| `--BmcCred <账号/密码>` | BMC（带外）账号/密码，多个用逗号分隔。对扫到且开着 443/80 的 IP 走 Redfish 读**机器序列号 / 系统 UUID**（同一台机从哪个 BMC 通道访问返回同一值）；**无需 SSH**——没装系统、只有 BMC 在线的机器也能分组。结果表多一列「同机」，末尾多一张「BMC 身份（Redfish）」表（组 / IP / 序列号 / 系统 UUID / 型号）。只读查询，密码不进日志、不写 CSV |
 
 **两阶段**：① 并发 ping（`SendPingAsync`）+ ARP 关联 MAC；② 对所有在线主机**并发**探测端口，再按端口判定设备类型：
 
@@ -245,12 +247,17 @@ tools\win\scan_ip.bat 192.168.22 -Cred root/123456  # 顺带 SSH 查各主机的
 只有 Web → Web 管理设备、全关 → 仅 ICMP（端口被过滤）。**623 走 UDP 是标准，TCP 探测连不上不代表没有 BMC**——
 确认 BMC 身份仍用 `detect_bmc.ps1`（读 IPMI/Redfish 指纹），扫描只做初筛。输出末尾附小结（带 623/22/443 各多少台）。
 
-**同机分组（v1.68.21，`-Cred` 时）**：一台机启用多个 BMC 通道（带外 + 共享网口/OCP）会扫出多个 IP，主表
-新增「同机」列——同一台机器的所有 IP（SSH 主机 IP + 它的各 BMC 通道 IP）标同一个 `G1/G2…`；
-若两台 SSH 主机读到同一个 BMC 地址（双网口同机）也并为一组。依据 = 远端 `ipmitool lan print 1..11`
-读到的各通道地址。末尾「BMC 查询成功」表按**通道**逐行列出 `组 | 主机 | BMC | 通道 | 来源`，表下再给出
-`G1 = 主机 x.x.x.x ← BMC a (ch1, DHCP) / b (ch8, Static)` 的分组说明。未加 `-Cred`（或该机读不到 BMC）时
-无法自动归组，主表不出「同机」列——这类纯 BMC 场景请用 BMC 管理界面/序列号核对。
+**同机分组（v1.68.21/.22）**：一台机启用多个 BMC 通道（带外 + 共享网口/OCP）会扫出多个 IP，主表加「同机」列——
+同一台机器的所有 IP 标同一个 `G1/G2…`（只有一个 IP 的分量不编号，保持 `—`）。两路依据可单用、可叠加：
+
+| 依据 | 参数 | 原理 | 适用 |
+|------|------|------|------|
+| 主机 OS 侧 | `-Cred` | SSH 登录后 `ipmitool lan print 1..11` 读该机所有 BMC 通道地址；两台 SSH 主机读到同一 BMC 地址=双网口同机 | 已装系统、能 SSH 的机器 |
+| BMC 侧 | `-BmcCred` | Redfish 建会话读 `Systems/*` 的 `SerialNumber` / `UUID`（同一台机任何通道都相同）；PS 5.1 的 `ConvertFrom-Json` 遇重复键会抛错，故用正则取字段 | **没装系统、只有 BMC 在线**的机器（无需 SSH） |
+
+`-Cred` 时末尾「BMC 查询成功」表按**通道**逐行：`组 | 主机 | BMC | 通道 | 来源`，表下给出
+`G1 = 主机 x.x.x.x ← BMC a (ch1, DHCP) / b (ch8, Static)`；`-BmcCred` 时末尾「BMC 身份（Redfish）」表：
+`组 | IP | 序列号 | 系统UUID | 型号`。两路都没有（既无 `-Cred` 也无 `-BmcCred`）时不出「同机」列。
 
 并发 ping + ARP 表定位在线设备。v1.49.22 修正网段解析：原 `TrimEnd('/24')` 按字符集削尾，会把
 `192.168.2` 变成 `192.168.`、`192.168.12` 变成 `192.168.1`，自动检测时静默扫描 0 台。
