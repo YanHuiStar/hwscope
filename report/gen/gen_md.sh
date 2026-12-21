@@ -712,7 +712,7 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
         echo "| P/N | ${HGX_BOARD_PN:-N/A} |"
     else
         echo "| SN | ⚠️ 未取到（BMC 未填充或该平台不暴露） |"
-        echo "| P/N | — |"
+        echo "| P/N | ${HGX_BOARD_PN:-—} |"
     fi
     # v1.67.30：逐表不列「来源」，改段末统一说明
     echo ""
@@ -749,7 +749,7 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
         if [ "${HMC_STATE:-}" = "present_no_sn" ]; then
             echo "| 状态 | 在位（BMC 固件清单登记 HGX_FW_BMC_0） |"
             [ -n "${HMC_FW_VER:-}" ] && echo "| 固件版本 | ${HMC_FW_VER} |"
-            echo "| 型号 / SN | BMC 未暴露（Chassis 集合与直查均未给出；可用 --hmc-sn / --hmc-pn 人工录入） |"
+            echo "| 型号 / SN | BMC 未暴露（Chassis 集合 / 直查 / AMI BMC API 均未给出 SN；可用 --hmc-sn / --hmc-pn 人工录入） |"
         else
             echo "| 状态 | 未发现（已尝试：Chassis 集合成员 / HGX_BMC_0 直查 / 固件清单 / Managers / IPMI FRU） |"
         fi
@@ -793,7 +793,7 @@ $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-
     fi
     if [ "${CHASSIS_SELF_ONLY:-0}" = "1" ] 2>/dev/null; then
         echo "> 该 BMC 未提供 Chassis 明细（Redfish Chassis 集合仅返回 Self），因此无 GPU 模组逐件清单；"
-        echo "> 模组底板与 HMC的序列号取自主机侧 IPMI FRU（见「FRU 部件清单」）。"
+        echo "> 模组底板 / HMC 的信息以上表为限（来源见采集日志；可用 --gpu-baseboard-sn / --hmc-sn 人工补录）。"
         echo ""
     fi
 fi)
@@ -1090,7 +1090,11 @@ $(rf_line=""
 [ -n "${RF_FW_PSU:-}" ] && rf_line="${rf_line}PSU=${RF_FW_PSU}, "
 [ -n "${RF_FW_OTHER:-}" ] && rf_line="${rf_line}${RF_FW_OTHER}"
 if [ "${RF_FW_HGX_N:-0}" -gt 0 ] 2>/dev/null; then
-    rf_line="${rf_line}另有 ${RF_FW_HGX_N} 项 HGX 组件固件（见「HGX 底板组件固件」表）"
+    if [ "${HGX_FW_SRC_AMI:-0}" = "1" ]; then
+        rf_line="${rf_line}另有 ${RF_FW_HGX_N} 项 HGX 组件固件（经 AMI BMC API 读取，见「HGX 底板组件固件」表）"
+    else
+        rf_line="${rf_line}另有 ${RF_FW_HGX_N} 项 HGX 组件固件（见「HGX 底板组件固件」表）"
+    fi
 fi
 if [ -n "$rf_line" ]; then echo "| Redfish 固件明细 | $(echo "$rf_line" | sed 's/, $//') |"; fi)
 | IP | $(if [ "${BMC_IP:-}" = "0.0.0.0" ]; then echo "0.0.0.0（未配置）"; else printf '%s' "${BMC_IP:-N/A}$([ -n "${BMC_IP_SRC:-}" ] && printf '（%s）' "${BMC_IP_SRC}")"; fi) |
@@ -1584,10 +1588,15 @@ else
 fi)
 
 $(if [ "${GPUFW_ACTIVE:-0}" -eq 1 ] 2>/dev/null; then
+    _fw_title="HGX 固件（HMC，附录）"
+    [ "${GPUFW_NVFLASH:-0}" = "1" ] && _fw_title="深度固件（nvflash，附录）"
+    _hgx_src_txt="Redfish FirmwareInventory"
+    [ "${HGX_FW_SRC_AMI:-0}" = "1" ] && _hgx_src_txt="BMC 私有 Web API /api/host_inventory/deltanext_fw_info，数据源为 HMC"
 echo ""
 echo "---"
-echo "## 深度固件（nvflash，附录）"
+echo "## ${_fw_title}"
 echo ""
+if [ "${GPUFW_NVFLASH:-0}" = "1" ]; then
     echo ""
     echo "> 以下为 nvflash 深度采集明细（VBIOS / InfoROM / 构建日期 / NVSwitch / PEX）"
     echo ""
@@ -1596,6 +1605,7 @@ echo ""
     echo ""
     echo "> 与 BMC 固件清单的关系：VBIOS 与 NVSwitch 固件 Redfish 也能给出；nvflash 补齐 InfoROM 版本与构建日期（BMC 不提供）。"
     echo ""
+fi
     if [ -n "${GPUFW_DEV_ROWS:-}" ]; then
         echo "### GPU 固件"
         echo ""
@@ -1613,25 +1623,29 @@ echo ""
         echo ""
     elif [ -n "${NVS_REDFISH_ROWS:-}" ]; then
         # v1.66.12：集成式平台（B200/B300）主机侧无 NVSwitch PCI 设备，固件从 HMC Redfish 取
-        echo "### NVSwitch 固件（HMC / Redfish）"
+        echo "### NVSwitch 固件（HMC）"
         echo ""
         echo "| 组件 | 固件版本 |"
         echo "|------|---------|"
         printf '%s\n' "$NVS_REDFISH_ROWS"
         echo ""
-        echo "> 本机主机侧无独立 NVSwitch PCI 设备（集成式平台），版本取自 HMC 的固件清单（Redfish FirmwareInventory）。"
+        echo "> 本机主机侧无独立 NVSwitch PCI 设备（集成式平台），版本取自 HMC 的固件清单（${_hgx_src_txt}）。"
         echo ""
     fi
     if [ -n "${HGFW_ROWS:-}" ]; then
         # v1.66.13：HMC/Redfish 的 HGX 底板组件固件（HMC/SMA/FPGA/CPLD/ConnectX/ERoT 等）
-        echo "### HGX 底板组件固件（HMC / Redfish）"
+        echo "### HGX 底板组件固件（HMC）"
         echo ""
         echo "| 组件 | 固件版本 |"
         echo "|------|---------|"
         printf '%s\n' "$HGFW_ROWS"
         echo ""
-        echo "> 数据来源：HMC 固件清单（Redfish FirmwareInventory）。这些部件不在主机 PCIe 上，主机侧工具取不到；"
-        echo "> NVSwitch 见上表，GPU VBIOS 以上表 nvflash 结果为准。"
+        echo "> 数据来源：HMC 固件清单（${_hgx_src_txt}）。这些部件不在主机 PCIe 上，主机侧工具取不到；"
+        if [ "${GPUFW_NVFLASH:-0}" = "1" ]; then
+            echo "> NVSwitch 见上表，GPU VBIOS 以上表 nvflash 结果为准。"
+        else
+            echo "> GPU VBIOS 见 GPU 明细表的 VBIOS 列。"
+        fi
         echo ""
     fi
     if [ -n "${GPUFW_PEX_ROWS:-}" ]; then

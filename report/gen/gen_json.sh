@@ -215,6 +215,10 @@ _gpufw_pex_json=$(_gpufw_json_records "${_gpufw_dir}/pex_fw.csv" pex | sed '$ s/
 # HMC/Redfish 的 HGX 底板组件固件（排除 NVSwitch / GPU，见 section 80 的口径）
 _gpufw_hgx_json() {
     local f="${OUT}/bmc/redfish_fw_versions.log" first=1 id ver
+    # v1.68.25：Redfish 没有 HGX_FW_* 时用 AMI BMC API 的清单
+    if [ ! -f "$f" ] || ! grep -qa '^HGX_FW_' "$f" 2>/dev/null; then
+        f="${OUT}/bmc/ami_fw_versions.log"
+    fi
     [ -f "$f" ] || return 0
     grep -a -E '^HGX_FW_[A-Za-z0-9_]+=' "$f" 2>/dev/null \
         | grep -avE '^HGX_FW_(ERoT_)?NVSwitch_[0-9]+=' \
@@ -229,6 +233,9 @@ _gpufw_hgx_json() {
 # HMC/Redfish 的 NVSwitch 固件（无 PCI NVSwitch 的平台）：id|version → JSON，尾逗号法同上
 _gpufw_ns_redfish_json() {
     local f="${OUT}/bmc/redfish_fw_versions.log" first=1 id ver
+    if [ ! -f "$f" ] || ! grep -qa '^HGX_FW_' "$f" 2>/dev/null; then
+        f="${OUT}/bmc/ami_fw_versions.log"
+    fi
     [ -f "$f" ] || return 0
     grep -a -E '^HGX_FW_(ERoT_)?NVSwitch_[0-9]+=' "$f" 2>/dev/null | while IFS='=' read -r id ver; do
         [ "$first" -eq 1 ] || printf ',\n'

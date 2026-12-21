@@ -202,6 +202,7 @@ if [ -f "${gpufw_devices:-/nonexistent}" ]; then
 fi
 if [ "${_gpufw_data_n:-0}" -gt 0 ] 2>/dev/null; then
     GPUFW_ACTIVE=1
+    GPUFW_NVFLASH=1
 
     # v1.67.48：--gpu-fw 采完后若驱动与 fabricmanager 版本不一致，采集端会写 GPUFW_VER_MISMATCH=1
     GPUFW_VER_MISMATCH=""; [ "$(grep -ac 'GPUFW_VER_MISMATCH=1' "${OUT}/gpufw/nvflash_audit.log" 2>/dev/null)" != "0" ] && GPUFW_VER_MISMATCH=1
@@ -220,40 +221,45 @@ if [ "${_gpufw_data_n:-0}" -gt 0 ] 2>/dev/null; then
     _g_inf_n=$(grep -v '^idx,' "$gpufw_devices" | awk -F, '$2=="GPU" {print $6}' | sort -u | grep -c .)
     _g_rom_list=$(grep -v '^idx,' "$gpufw_devices" | awk -F, '$2=="GPU" {c[$5]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
     _g_inf_list=$(grep -v '^idx,' "$gpufw_devices" | awk -F, '$2=="GPU" {c[$6]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
-    # v1.65.8：把 InfoROM 的差异**并入既有「GPU VBIOS 版本一致」项**展示，
-    #   不再单独加一项（原来会与 VBIOS 项重复告警，判定里同一件事算两次）。
     GPUFW_INF_N=${_g_inf_n:-0}
-    # v1.66.12：**无 PCI NVSwitch 的平台（B200/B300 集成式）改从 HMC/Redfish 取 NVSwitch 固件**。
-    #   实测 B300：主机侧 lspci/ nvflash 都看不到 switch，但 HMC 的 FirmwareInventory 有
-    #   HGX_FW_NVSwitch_0/1 与 HGX_FW_ERoT_NVSwitch_0/1 —— 这是该平台唯一途径。
-    if [ -z "${GPUFW_NS_ROWS:-}" ] && [ -f "${BMC_DIR}/redfish_fw_versions.log" ]; then
-        NVS_REDFISH_ROWS=$(grep -a -E '^HGX_FW_(ERoT_)?NVSwitch_[0-9]+=' "${BMC_DIR}/redfish_fw_versions.log" 2>/dev/null \
-            | awk -F= '{printf "| %s | %s |\n", $1, $2}')
-        NVS_REDFISH_N=$(printf '%s\n' "${NVS_REDFISH_ROWS:-}" | grep -c . 2>/dev/null)
-        [ "${NVS_REDFISH_N:-0}" -gt 0 ] 2>/dev/null && GPUFW_ACTIVE=1
-    fi
+fi
 
-    # v1.66.13：**HMC/Redfish 的 HGX 底板组件固件**（不在主机 PCIe 上的部件）。
-    #   NVSwitch / ERoT_NVSwitch 已在上面的 NVSwitch 表、GPU 已由 nvflash 列（含 InfoROM/构建日期），
-    #   故这里排除这两类，只列 HMC(整机管理) / SMA / FPGA / CPLD / ConnectX / ERoT 等。
-    if [ -f "${BMC_DIR}/redfish_fw_versions.log" ]; then
-        HGFW_ROWS=$(grep -a -E '^HGX_FW_[A-Za-z0-9_]+=' "${BMC_DIR}/redfish_fw_versions.log" 2>/dev/null \
-            | grep -avE '^HGX_FW_(ERoT_)?NVSwitch_[0-9]+=' \
-            | grep -avE '^HGX_FW_GPU_[0-9]+=' \
-            | sed 's/^HGX_FW_//' \
-            | awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/hgx_fw_table.awk")
-        HGFW_N=$(printf '%s' "${HGFW_ROWS:-}" | grep -c . 2>/dev/null)
-        [ "${HGFW_N:-0}" -gt 0 ] 2>/dev/null && GPUFW_ACTIVE=1
-    fi
+# v1.68.25：**HMC 的 HGX 固件清单与 nvflash 解耦** —— 来源优先 Redfish FirmwareInventory，
+#   缺 HGX 行时用 AMI BMC Web API 的 ami_fw_versions.log（实测 ASUS ESC N8-E11：Redfish 只有
+#   BIOS/BMC/CPLD，AMI 私有 API 才有 HGX_FW_BMC_0 / NVSwitch / ERoT / Retimer / InfoROM）。
+#   没有 nvflash 数据也能出 NVSwitch / HGX 底板组件固件表。
+_HGX_FW_SRC=""
+HGX_FW_SRC_AMI=0
+if [ -f "${BMC_DIR}/redfish_fw_versions.log" ] && grep -qa '^HGX_FW_' "${BMC_DIR}/redfish_fw_versions.log" 2>/dev/null; then
+    _HGX_FW_SRC="${BMC_DIR}/redfish_fw_versions.log"
+elif [ -f "${BMC_DIR}/ami_fw_versions.log" ] && grep -qa '^HGX_FW_' "${BMC_DIR}/ami_fw_versions.log" 2>/dev/null; then
+    _HGX_FW_SRC="${BMC_DIR}/ami_fw_versions.log"
+    HGX_FW_SRC_AMI=1
+fi
+if [ -z "${GPUFW_NS_ROWS:-}" ] && [ -n "${_HGX_FW_SRC:-}" ]; then
+    NVS_REDFISH_ROWS=$(grep -a -E '^HGX_FW_(ERoT_)?NVSwitch_[0-9]+=' "${_HGX_FW_SRC}" 2>/dev/null \
+        | awk -F= '{printf "| %s | %s |\n", $1, $2}')
+    NVS_REDFISH_N=$(printf '%s\n' "${NVS_REDFISH_ROWS:-}" | grep -c . 2>/dev/null)
+    [ "${NVS_REDFISH_N:-0}" -gt 0 ] 2>/dev/null && GPUFW_ACTIVE=1
+fi
+if [ -n "${_HGX_FW_SRC:-}" ]; then
+    HGFW_ROWS=$(grep -a -E '^HGX_FW_[A-Za-z0-9_]+=' "${_HGX_FW_SRC}" 2>/dev/null \
+        | grep -avE '^HGX_FW_(ERoT_)?NVSwitch_[0-9]+=' \
+        | grep -avE '^HGX_FW_GPU_[0-9]+=' \
+        | sed 's/^HGX_FW_//' \
+        | awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/hgx_fw_table.awk")
+    HGFW_N=$(printf '%s' "${HGFW_ROWS:-}" | grep -c . 2>/dev/null)
+    [ "${HGFW_N:-0}" -gt 0 ] 2>/dev/null && GPUFW_ACTIVE=1
+fi
+
+if [ "${GPUFW_NVFLASH:-0}" = "1" ]; then
     GPUFW_INF_LIST="${_g_inf_list:-}"
     _ns_list=$(grep -v '^index,' "${gpufw_nvswitch:-/nonexistent}" 2>/dev/null | awk -F, 'NF>=3 {c[$3]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
-    # v1.66.12：无 PCI NVSwitch 的平台（B200/B300 集成式）——NVSwitch 固件来自 HMC/Redfish，
-    #   此时 CSV 里没有 switch 记录，判定文案改用 Redfish 版本（否则显示「NVSwitch 固件 —」）。
+    # v1.66.12：无 PCI NVSwitch 的平台（B200/B300 集成式）——NVSwitch 固件来自 HMC，判定文案改用其版本
     if [ "${_ns_n:-0}" -eq 0 ] 2>/dev/null && [ -n "${NVS_REDFISH_ROWS:-}" ]; then
         _ns_list=$(printf '%s\n' "$NVS_REDFISH_ROWS" | awk -F'|' '{v=$3; gsub(/ /,"",v); if (v!="") c[v]++} END {for (k in c) printf "%s×%d ", k, c[k]}')
         _ns_n=$(printf '%s\n' "$NVS_REDFISH_ROWS" | awk -F'|' '{v=$3; gsub(/ /,"",v); if (v!="") c[v]++} END {print length(c)}')
     fi
-
     if [ "${_g_rom_n:-0}" -eq 0 ] 2>/dev/null; then
         GPUFW_VERDICT="INFO"
         GPUFW_DETAIL="本次未读到 GPU 侧固件（只有 NVSwitch/PEX），不做「固件一致」判定"

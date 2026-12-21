@@ -596,6 +596,23 @@ if [ -f "${redfish_chassis}" ]; then
         | awk -f "$(dirname "${BASH_SOURCE[0]}")/../lib/chassis_table.awk")
 fi
 
+# ── v1.68.25：AMI BMC Web API 的模组底板信息（Redfish / IPMI FRU 都不暴露时的来源）──
+#   实测 ASUS ESC N8-E11（H100×8）：Redfish Chassis 只有 Self、IPMI FRU 只有 Builtin，
+#   但 BMC 私有 API /api/host_inventory/gpubaseboard_info 给出
+#     Product FRU Assembly = NVIDIA HGX H100 8-GPU / Board FRU Assembly = P5612-B00
+#   采集端落盘 bmc/ami_gpubaseboard.log（`Name|ModelName`）；这里只补空位（不覆盖 FRU/Redfish）。
+_ami_gbl="${BMC_DIR}/ami_gpubaseboard.log"
+if [ -f "$_ami_gbl" ]; then
+    _ami_gb_prod=$(awk -F'|' '$1 ~ /Product FRU Assembly/ {print $2; exit}' "$_ami_gbl" 2>/dev/null | sed 's/^ *//; s/ *$//')
+    _ami_gb_pn=$(awk -F'|' '$1 ~ /Board FRU Assembly/ {print $2; exit}' "$_ami_gbl" 2>/dev/null | sed 's/^ *//; s/ *$//')
+    if [ -z "${HGX_BOARD_MODEL:-}" ] && [ -n "${_ami_gb_prod:-}" ] && ! _is_placeholder "$_ami_gb_prod"; then
+        HGX_BOARD_MODEL="$_ami_gb_prod"
+    fi
+    if [ -z "${HGX_BOARD_PN:-}" ] && [ -n "${_ami_gb_pn:-}" ] && ! _is_placeholder "$_ami_gb_pn"; then
+        HGX_BOARD_PN="$_ami_gb_pn"
+    fi
+fi
+
 # v1.54.50：与主板型号同样规范化——FRU Product Name 亦可能带多余空格
 #   （实测 Supermicro 写成 "AS -4124GO-NART"），BMC 段因此与主板段显示不一致
 BMC_FW=$(extract "Firmware Revision" "${ipmi_mc}")
@@ -630,6 +647,13 @@ if [ -f "${redfish_fw_versions}" ]; then
             *)      [ -n "$_rfver" ] && RF_FW_OTHER="${RF_FW_OTHER}${_rfname}=${_rfver}, " ;;
         esac
     done < "${redfish_fw_versions}"
+fi
+# v1.68.25：AMI BMC Web API 的 HGX 固件清单（Redfish FirmwareInventory 不暴露 HGX 时兜底）
+#   采集端落盘 bmc/ami_fw_versions.log（`NAME=Version`，来自 /api/host_inventory/deltanext_fw_info）
+AMI_FW_LOG="${BMC_DIR}/ami_fw_versions.log"
+if [ -f "$AMI_FW_LOG" ] && [ "${RF_FW_HGX_N:-0}" -eq 0 ] 2>/dev/null; then
+    _ami_hgx_n=$(grep -acE '^HGX_FW_[A-Za-z0-9_]+=' "$AMI_FW_LOG" 2>/dev/null || true)
+    RF_FW_HGX_N=${_ami_hgx_n:-0}
 fi
 # Redfish 完整版优先（比 ipmitool 主次号信息量大）；空则回退 ipmitool
 [ -n "$RF_FW_BMC" ] && BMC_FW="$RF_FW_BMC"
@@ -1144,11 +1168,25 @@ if [ -f "${redfish_chassis:-}" ]; then
     HMC_FW_VER=$(grep -a 'hmc-probe: HMC 固件版本' "${redfish_chassis}" 2>/dev/null | head -1 \
                  | sed 's/.*HMC 固件版本 *//' | tr -d '\r' | sed 's/^ *//; s/ *$//')
 fi
+# v1.68.25：AMI BMC Web API 的 HGX 固件清单也有 HGX_FW_BMC_0（HMC 本体固件版本）
+_ami_hmc_fw=""
+if [ -f "${AMI_FW_LOG:-${BMC_DIR}/ami_fw_versions.log}" ]; then
+    _ami_hmc_fw=$(grep -a '^HGX_FW_BMC_0=' "${AMI_FW_LOG:-${BMC_DIR}/ami_fw_versions.log}" 2>/dev/null | head -1 \
+                  | cut -d= -f2- | tr -d '\r' | sed 's/^ *//; s/ *$//')
+    [ -z "${HMC_FW_VER:-}" ] && HMC_FW_VER="${_ami_hmc_fw:-}"
+fi
+_hmc_on_board=0
+if [ -f "${redfish_chassis:-}" ] && grep -qa 'hmc-probe:.*HGX_FW_BMC_0.*在位' "${redfish_chassis}" 2>/dev/null; then
+    _hmc_on_board=1
+fi
+if [ -n "${_ami_hmc_fw:-}" ]; then
+    _hmc_on_board=1
+fi
 if [ "${REDFISH_OK:-0}" -ne 1 ] && [ -z "$HMC_CARD_SN" ]; then
     HMC_STATE=""          # v1.67.44：没采带外就不判"未发现"——没试过 ≠ 不存在
 elif [ -n "$HMC_CARD_SN" ]; then
     HMC_STATE="sn"
-elif [ -f "${redfish_chassis:-}" ] && grep -qa 'hmc-probe:.*HGX_FW_BMC_0.*在位' "${redfish_chassis}" 2>/dev/null; then
+elif [ "${_hmc_on_board:-0}" = "1" ]; then
     HMC_STATE="present_no_sn"
 elif [ -f "${redfish_chassis:-}" ] && grep -qa 'hmc-probe:' "${redfish_chassis}" 2>/dev/null; then
     HMC_STATE="absent"

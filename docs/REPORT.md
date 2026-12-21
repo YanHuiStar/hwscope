@@ -86,7 +86,7 @@ CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、�
 
 | 目标 | 来源 A | 来源 B | 来源 C |
 |------|--------|--------|--------|
-| 模组底板 SN/P/N | `--gpu-baseboard-sn` / `conf` 人工录入 | IPMI FRU `GB_FRU`(DGX A100) / `GPU_MB_FRU`(B200/B300) / `HGX_Board*` | Redfish Chassis `ChassisType:Zone` |
+| 模组底板 SN/P/N | `--gpu-baseboard-sn` / `conf` 人工录入 | IPMI FRU `GB_FRU`(DGX A100) / `GPU_MB_FRU`(B200/B300) / `HGX_Board*` | Redfish Chassis `ChassisType:Zone`；或 AMI BMC Web API `gpubaseboard_info`（v1.68.25，仅型号/PN、无 SN；实测 ASUS ESC N8-E11） |
 | HMC（HGX 管理控制器） | Redfish Chassis Assembly `HGX_BMC_*` / Chassis 直查 `HGX_BMC_0` / IPMI FRU `HMC_FRU` / `--hmc-sn` 人工录入。三态呈现：有 SN ｜ 在位但 SN 未暴露（固件清单有 `HGX_FW_BMC_0`）｜ 未发现（列出已尝试路径） |
 | HMC 小卡 SN | IPMI FRU `HMC_FRU`（ASUS） | Redfish Chassis `HGX_BMC_*`（Gigabyte B200 只有这条） | — |
 
@@ -134,6 +134,11 @@ JSON `hgx_board_sn_placeholder=true`。
     → 「**HGX 底板组件固件（HMC / Redfish）**」表，同前缀同版本合并成 `ConnectX_0..7` 一行（`report/lib/hgx_fw_table.awk`）；
   - JSON：`deep_firmware.nvswitch_redfish[]` 与 `deep_firmware.hgx_components[]`（逐条不合并，便于程序消费）；
   - 判定文案里的 NVSwitch 版本同步改用该来源，避免显示「NVSwitch 固件 —（0 种版本）」。
+  - **AMI BMC Web API 兜底（v1.68.25）**：部分 AMI BMC（实测 ASUS ESC N8-E11）的 Redfish 不暴露 HGX 资源，
+    采集端改读 `tools/ami_bmc_api.sh` 落盘的 `bmc/ami_fw_versions.log`（`/api/host_inventory/deltanext_fw_info`，
+    HMC 数据源）—— NVSwitch / HMC(`HGX_FW_BMC_0`)/ ERoT / Retimer 版本照样出「HGX 固件（HMC，附录）」段，
+    **不依赖 `--gpu-fw`**（未开深度采集也能显示）。段落标题按来源自动区分：nvflash 数据在 → `深度固件（nvflash，附录）`，
+    仅 BMC 侧 HGX 清单 → `HGX 固件（HMC，附录）`。
 - **nvflash 可读字段已全取（v1.67.2）**：`gpufw/nvflash_devices.csv` 追加 4 列 —— `board_id`（NVIDIA 板号）、`project`（工程代号，与 InfoROM 系列对应）、`chip_sku`、`modify_date`（与 `build_date` 不同）；JSON `deep_firmware.gpu[]` 同步多出这 4 个字段（旧采集为空串）。报告表格仍只显示 BDF/VBIOS/InfoROM/构建日期，不再加宽。
 - JSON：`deep_firmware` 块（v1.66.7）—— `active`/`verdict`/`detail` + `gpu[]`/`nvswitch[]`/`pex[]`，字段与 CSV 同源
 - 报告：有数据才出「深度固件（nvflash）」段（GPU / NVSwitch / PEX 三张表）；

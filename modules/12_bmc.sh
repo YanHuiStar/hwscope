@@ -210,6 +210,10 @@ run_bmc() {
             "bash ${SCRIPT_DIR}/../tools/redfish_chassis_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_chassis.log" \
             "bash ${SCRIPT_DIR}/../tools/redfish_extra_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_extra.log" \
             "bash ${SCRIPT_DIR}/../tools/redfish_fw_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_fw_versions.log"  # v1.54.22：分层收集（各厂 Redfish 路径不同）
+        # v1.68.25：AMI MegaRAC BMC 的 Web 后端 API（不是 Redfish）——实测 ASUS ESC N8-E11 的
+        #   Redfish 不暴露 HGX 资源，但 /api/host_inventory/* 有 HGX 固件清单与模组底板型号；
+        #   非 AMI BMC 会登录失败快速退出（不产生文件、不影响其它采集）
+        run_and_log "bash ${SCRIPT_DIR}/../tools/ami_bmc_api.sh ${BMC_IP} '${NETRC_TMP}' '${dir}'" "${dir}/ami_api.log"
         rm -f "$NETRC_TMP"
 
         # v1.67.10：**这个并行块已被「行尾注释 + 漏续行符」搞坏过两次**（一次 chassis、一次 extra）——
@@ -259,6 +263,8 @@ write_manifest "${dir}/manifest.txt" \
     [ -f "${dir}/redfish_chassis.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_chassis" "redfish_chassis.log" 2>/dev/null
     [ -f "${dir}/redfish_extra.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_extra" "redfish_extra.log" 2>/dev/null
     [ -f "${dir}/redfish_fw_versions.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_fw_versions" "redfish_fw_versions.log"
+    [ -f "${dir}/ami_fw_versions.log" ] && write_manifest --append "${dir}/manifest.txt" "ami_fw_versions" "ami_fw_versions.log"
+    [ -f "${dir}/ami_gpubaseboard.log" ] && write_manifest --append "${dir}/manifest.txt" "ami_gpubaseboard" "ami_gpubaseboard.log"
     module_end "$MODULE_NAME"
 }
 

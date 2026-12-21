@@ -356,6 +356,22 @@ bash tools/redfish_fw_list.sh <BMC_IP> <NETRC_FILE>
 `FirmwareVersion`（完整号，较 `ipmitool mc info` 更全）与 `/Systems/*` 的 `BiosVersion`。脚本按
 FirmwareInventory → Managers → Systems → Chassis.Power 依次尝试，能取到哪个就取哪个。
 
+### `ami_bmc_api.sh` — AMI BMC Web API 的 HGX 固件 / 模组底板信息（v1.68.25）
+
+```bash
+bash tools/ami_bmc_api.sh <BMC_IP> <NETRC_FILE> <OUT_DIR>
+```
+
+部分 AMI MegaRAC BMC（实测 ASUS ESC N8-E11）的 **Redfish 不暴露 HGX 资源**（`/Chassis` 只有 Self，
+`FirmwareInventory` 只有 BIOS/BMCImage1/BMCImage2/CPLD），但 BMC 网页后端 API 有：
+
+- `GET /api/host_inventory/deltanext_fw_info` → `HGX_FW_BMC_0`（HMC）/ `HGX_FW_NVSwitch_*` / `HGX_FW_GPU_SXM_*` / `HGX_FW_ERoT_*` / `HGX_FW_PCIeRetimer_*` / `HGX_InfoROM_*`
+- `GET /api/host_inventory/gpubaseboard_info` → 模组底板 FRU Assembly 型号（如 `NVIDIA HGX H100 8-GPU` / `P5612-B00`）
+
+登录 `POST /api/session`（form 表单）返回 cookie + `CSRFToken`，后续 GET 必须带 `X-CSRFTOKEN` 头（缺头 → `Invalid Authentication`）。
+输出（仅在有数据时写）：`ami_fw_versions.log`（`NAME=Version`）、`ami_gpubaseboard.log`（`Name|ModelName`）与原始 JSON。
+由 `modules/12_bmc.sh` 在带外采集时调用（密码经 netrc 文件传入；非 AMI BMC 快速退出，不影响其它采集）。**只读**：只建/删会话与 GET。
+
 ---
 
 ## 🔴 写入操作类（均有二次确认）
