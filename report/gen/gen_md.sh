@@ -700,8 +700,6 @@ $( _ml=0; [ "${GPU_COUNT:-0}" -ge 4 ] 2>/dev/null && _ml=1; printf '%s' "${PLATF
    if [ "${GPU_PLATFORM:-}" = "amd" ]; then
        if [ -n "${AMD_UBB_MODEL:-}${AMD_UBB_SN:-}${AMD_BOARD_ROWS:-}" ]; then
            echo "## 模组"; echo ""
-           echo "> **AMD OAM 平台没有 HMC**（HMC 是 NVIDIA HGX 模组的带外管理控制器，本平台不适用）。"
-           echo ""
            if [ -n "${AMD_UBB_MODEL:-}${AMD_UBB_SN:-}" ]; then
                echo "### 模组底板（UBB）"; echo ""
                echo "| 项 | 值 |"; echo "|----|----|"

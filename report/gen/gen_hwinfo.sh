@@ -190,7 +190,6 @@ gen_hwinfo() {
             [ -n "${AMD_UBB_MODEL:-}" ] && echo "| 底板型号 | $(hw_v "${AMD_UBB_MODEL}") |"
             [ -n "${AMD_UBB_SN:-}" ] && echo "| 底板 SN | $(hw_v "${AMD_UBB_SN}") |"
             [ -n "${AMD_UBB_PN:-}" ] && echo "| 底板 P/N | $(hw_v "${AMD_UBB_PN}") |"
-            echo "| HMC | 不适用（AMD OAM 平台无 HMC） |"
         fi
 
         # ── CPU ──
