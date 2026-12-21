@@ -362,7 +362,7 @@ gen_md() {
 ## 环境
 | 项 | 值 |
 |----|----|
-| 设备形态 | ${MACHINE_CLASS_LABEL:-${MACHINE_CLASS:-N/A}}$(if [ -n "${MACHINE_CLASS_NOTE:-}" ]; then printf ' ｜ %s' "${MACHINE_CLASS_NOTE}"; fi) |
+| 设备形态 | ${MACHINE_CLASS_LABEL:-${MACHINE_CLASS:-N/A}} |
 | OS | ${OS_NAME:-N/A} |
 | 内核 | ${KERNEL:-N/A} |
 | 驱动 | $(if [ -f "${OUT}/os/fld_active.log" ] && [ -z "${GPU_DRIVER:-}" ]; then echo "N/A（NVIDIA 诊断态：FLD/one-diag 的诊断驱动 mods.ko 接管 GPU，nvidia 驱动未加载）"; elif [ -n "${GPU_DRIVER:-}" ]; then echo "${GPU_DRIVER}"; elif [ "${GPU_MODULE_STATE:-present}" = "unknown" ] 2>/dev/null && [ "${GPU_COUNT:-0}" -eq 0 ] 2>/dev/null; then echo "N/A（未识别到 GPU 模组，驱动信息不可用；${GPU_MODULE_REASON}）"; elif [ "${HEAD_NODE:-0}" -eq 1 ] 2>/dev/null; then echo "N/A（未识别到 GPU 模组，驱动信息不可用；采集时系统已运行 ${COLLECT_UPTIME_DISP:-较长时间}，PCI 未枚举到加速卡）"; elif [ "${GPU_COUNT:-0}" -eq 0 ] 2>/dev/null; then echo "N/A（未检测到 GPU，驱动信息不适用）"; else echo "N/A（未取到驱动版本，见 GPU 段）"; fi) |$(if [ -n "${GPU_CUDA:-}" ] || [ "${GPU_PLATFORM:-}" = "nvidia" ] 2>/dev/null; then echo "
@@ -379,7 +379,7 @@ gen_md() {
 | 主机基板型号 | ${MB_BOARD_MODEL:-N/A} |
 | 主机基板 SN | ${MB_BOARD_SN_DISP:-N/A} |
 | 主机基板 P/N | ${BMC_BOARD_PN:-N/A} |
-| 机箱类型 | ${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-N/A}}$( [ "${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-}}" = "Other" ] && echo "（SMBIOS 未填具体形态，设备形态按模组/加速卡判定）" ) |
+| 机箱类型 | ${BMC_CHASSIS_TYPE:-${DMI_CHASSIS_TYPE:-N/A}} |
 | 机箱 SN | ${CHASSIS_SN:-N/A} |
 | 机箱 P/N | ${BMC_CHASSIS_PN:-N/A} |
 | UUID | ${SYSTEM_UUID:-N/A}$(case "${SYSTEM_UUID:-}" in 00000000-0000-0000-0000-*) echo "（BIOS 未填，后 6 字节为 BMC MAC，属 BMC 生成值）" ;; esac) |

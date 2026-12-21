@@ -858,6 +858,7 @@ fi
 #      amd-smi RAS 计数正常 → 不计错误）
 AMD_BOOT_CHK=0; AMD_BOOT_MISSING=""; AMD_BOOT_OPT_MISSING=""
 AMD_DRV_ERR=0; AMD_DRV_ERR_BENIGN=0; AMD_DRV_ERR_SRC=0; AMD_DRV_ERR_FIRST=""
+AMD_DRV_ERR_BENIGN_RAS=0; AMD_DRV_ERR_BENIGN_THROTTLE=0
 _osd_amd="${OS_DIR:-${OUT}/os}"
 if [ "${GPU_PLATFORM:-}" = "amd" ]; then
     if [ -f "${_osd_amd}/cmdline.log" ]; then
@@ -882,12 +883,19 @@ if [ "${GPU_PLATFORM:-}" = "amd" ]; then
         AMD_DRV_ERR_SRC=1
         _ef_body=$(grep -vE '^#|^$' "$_ef" 2>/dev/null)
         [ -z "${_ef_body:-}" ] && continue
-        _ef_ben=$(printf '%s\n' "$_ef_body" | grep -ciE 'RAS early init service failure!.*ret:-95' 2>/dev/null || true)
-        AMD_DRV_ERR_BENIGN=$(( ${AMD_DRV_ERR_BENIGN:-0} + ${_ef_ben:-0} ))
-        _ef_err=$(printf '%s\n' "$_ef_body" | grep -viE 'RAS early init service failure!.*ret:-95' | grep -c . 2>/dev/null || true)
+        # v1.68.40：`amdgpu: WARN: GPU is throttled, expect performance decrease. SOC.`
+        #   是负载/功耗管理下的性能降频提示，不是驱动故障（实测 8×MI355X 跑 rvs 时
+        #   load 19+、功耗 ~1kW/卡、温度 49~64°C 出现 4 条；空载机器 0 条，ECC/坏页全 0）。
+        #   旧实现把它算「amdgpu 驱动错误」→ 验收 WARN + 建议重装驱动，属误判。按良性提示单独计数。
+        _ef_ras=$(printf '%s\n' "$_ef_body" | grep -ciE 'RAS early init service failure!.*ret:-95' 2>/dev/null || true)
+        _ef_thr=$(printf '%s\n' "$_ef_body" | grep -ciE 'WARN: GPU is throttled' 2>/dev/null || true)
+        AMD_DRV_ERR_BENIGN_RAS=$(( ${AMD_DRV_ERR_BENIGN_RAS:-0} + ${_ef_ras:-0} ))
+        AMD_DRV_ERR_BENIGN_THROTTLE=$(( ${AMD_DRV_ERR_BENIGN_THROTTLE:-0} + ${_ef_thr:-0} ))
+        AMD_DRV_ERR_BENIGN=$(( ${AMD_DRV_ERR_BENIGN:-0} + ${_ef_ras:-0} + ${_ef_thr:-0} ))
+        _ef_err=$(printf '%s\n' "$_ef_body" | grep -viE 'RAS early init service failure!.*ret:-95|WARN: GPU is throttled' | grep -c . 2>/dev/null || true)
         if [ "${_ef_err:-0}" -gt 0 ] 2>/dev/null; then
             AMD_DRV_ERR=$(( ${AMD_DRV_ERR:-0} + _ef_err ))
-            [ -z "${AMD_DRV_ERR_FIRST:-}" ] && AMD_DRV_ERR_FIRST=$(printf '%s\n' "$_ef_body" | grep -viE 'RAS early init service failure!.*ret:-95' | head -1 | tr '|' '/' | head -c 140)
+            [ -z "${AMD_DRV_ERR_FIRST:-}" ] && AMD_DRV_ERR_FIRST=$(printf '%s\n' "$_ef_body" | grep -viE 'RAS early init service failure!.*ret:-95|WARN: GPU is throttled' | head -1 | tr '|' '/' | head -c 140)
         fi
     done
 fi

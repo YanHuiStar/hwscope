@@ -166,9 +166,14 @@ gen_acceptance() {
     fi
     if [ "${GPU_PLATFORM:-}" = "amd" ] && [ "${AMD_DRV_ERR_SRC:-0}" = "1" ]; then
         if [ "${AMD_DRV_ERR:-0}" -gt 0 ] 2>/dev/null; then
-            add_item "AMD 驱动错误" "WARN" "dmesg/journal 检出 ${AMD_DRV_ERR} 条 amdgpu 驱动错误（${AMD_DRV_ERR_FIRST:-见 os/dmesg_amd.log}）——按 AMD 验收指南应排查并重装 amdgpu 驱动"
+            add_item "AMD 驱动错误" "WARN" "dmesg/journal 检出 ${AMD_DRV_ERR} 条 amdgpu 驱动错误（${AMD_DRV_ERR_FIRST:-见 os/dmesg_amd.log}）——按 AMD 验收指南应排查 amdgpu 驱动错误（见 os/dmesg_amd.log / journal_amd_err.log）"
         elif [ "${AMD_DRV_ERR_BENIGN:-0}" -gt 0 ] 2>/dev/null; then
-            add_item "AMD 驱动错误" "PASS" "未检出 amdgpu 驱动错误（已忽略良性提示 RAS early init service failure ret:-95 ×${AMD_DRV_ERR_BENIGN}）"
+            _amd_benign_note=""
+            [ "${AMD_DRV_ERR_BENIGN_RAS:-0}" -gt 0 ] 2>/dev/null && _amd_benign_note="RAS early init service failure ret:-95 ×${AMD_DRV_ERR_BENIGN_RAS}"
+            if [ "${AMD_DRV_ERR_BENIGN_THROTTLE:-0}" -gt 0 ] 2>/dev/null; then
+                _amd_benign_note="${_amd_benign_note}${_amd_benign_note:+、}GPU is throttled ×${AMD_DRV_ERR_BENIGN_THROTTLE}（GPU 负载/功耗管理下的正常降频提示，非故障）"
+            fi
+            add_item "AMD 驱动错误" "PASS" "未检出 amdgpu 驱动错误（已忽略良性提示：${_amd_benign_note}）"
         else
             add_item "AMD 驱动错误" "PASS" "未检出 amdgpu 驱动错误"
         fi
@@ -1116,7 +1121,7 @@ gen_acceptance() {
         #     ④ 判定规则（客户/监理要能自己算出结论）
         _na_inc=$(printf '%s' "$NA_INHERENT" | sed 's/|$//; s/|/、/g')
         _na_pend=$(printf '%s' "$NA_PENDING" | sed 's/|$//; s/|/、/g')
-        echo "| 平台形态 | ${MACHINE_CLASS_LABEL:-N/A}${MACHINE_CLASS_NOTE:+（${MACHINE_CLASS_NOTE}）} |"
+        echo "| 平台形态 | ${MACHINE_CLASS_LABEL:-N/A} |"
         echo "| 验收范围 | 逐项判定 ${n} 项（含仅在检出时才出现的条件项） |"
         _na_line="${_na_n:-0} 项平台固有 N/A（不计入数据不足）"
         if [ "${_na_p:-0}" -gt 0 ] 2>/dev/null; then

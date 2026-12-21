@@ -387,7 +387,7 @@ bash report/report.sh <采集目录> --acceptance     # 生成 hwscope_acceptanc
 
 | 行 | 内容 |
 |----|------|
-| 平台形态 | 设备形态标签；判定证据不足时于行尾附判定依据与缺失项（如 `依据 8 张 SXM 模组加速卡；chassis 类型未提供`） |
+| 平台形态 | 设备形态标签（v1.68.40 起不展示判定依据/缺失项附注；报告「设备形态」行的尾注与「机箱类型」的推断说明也一并去掉） |
 | 验收范围 | 实际判定项数，并注明「含仅在检出时才出现的条件项」 |
 | N/A 说明 | 平台固有 N/A 与待启用/待配置 N/A 的项数及项目名，两类均不计入「数据不足」 |
 | 判定规则 | 失败→不合格；警告→有条件通过；无数据 ≥4 项→数据不足；否则合格。「提示」为已确认非故障的事件，不影响结论 |
@@ -680,7 +680,7 @@ SMBIOS 中存在地址未填充的槽位记录时，BIOS 写 `0000:00:00.0`，�
 另按 AMD Instinct 验收指南（Basic system health checks）增加两项 AMD 专属验收（仅 AMD 平台且对应采集日志存在时追加，旧采集不出现）：
 `AMD 启动参数`（校验 `os/cmdline.log`：**必需** pci=realloc=off / pci=bfsort / iommu=pt，Intel 主机另加 intel_iommu=on；
 **可选（optional）** numa_balancing=disable / modprobe.blacklist=amdgpu——缺必需项 → ℹ️ 提示（v1.68.30：现阶段采集为主，不计 WARN、不影响结论；压测/性能验收前应按指南配置），仅缺可选 → PASS 附注）、`AMD 驱动错误`（扫 `os/dmesg_amd.log` + `os/journal_amd_err.log`；
-已知良性 `RAS early init service failure! ret:-95`（EOPNOTSUPP，ROCm 10 启动每卡一条）不计错误，其它 amdgpu 错误 → WARN）；
+已知良性提示不计错误：`RAS early init service failure! ret:-95`（EOPNOTSUPP，ROCm 10 启动每卡一条）、`WARN: GPU is throttled, expect performance decrease`（GPU 负载/功耗管理下的正常降频提示，实测 8×MI355X 跑 rvs 时出现 4 条且温度 49~64°C、ECC/坏页全 0，空载机 0 条）——其它 amdgpu 错误 → WARN）；
 GPU PCIe 链路项并入 `DevSta` 的 `FatalErr+` 检查（命中 → 该卡记降级/FAIL）。
 
 **AMD 模组段（v1.68.32）**：AMD OAM 平台没有 HMC（HMC 是 NVIDIA HGX 模组的带外管理控制器）——报告里不显示该行；「## 模组」段列出每张 GPU 模组（OAM 卡）的板级 FRU——取自 `amd-smi static --json` 的 `board` 段（`product_name` / `model_number` / `fru_id` / `product_serial`；后者即 GPU 明细 SN）。模组**底板（UBB）**FRU 序列号在 ASRockRack 8U8M-TURIN2 等平台带内未暴露（IPMI FRU 仅 Builtin ID 0、SDR 只有 `TEMP_UBB_*` 温度/功耗传感器、amd-smi 无 UBB 字段），**v1.68.33 起由 BMC Redfish 读取**：`/redfish/v1/Chassis/UBB`（ChassisType=Enclosure，实测型号 `AMD Instinct MI355 AC UBB`，含 SN/P/N/来源）→ 报告「模组底板（UBB）」表；同时把 `Chassis/OAM_0..7`（Card）的 SN 与 amd-smi `board.product_serial` 逐卡核对（一致时注明「核对一致」）。未配 `--bmc-ip` 时只显示 OAM 卡 FRU 并提示该项需 BMC 带外。

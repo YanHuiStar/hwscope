@@ -130,10 +130,19 @@ run_firmware() {
     if ! has_nvidia_gpu; then
         _vbios_cmd="echo '# SKIP: 本机无 NVIDIA GPU（AMD/昇腾等平台无 nvidia VBIOS）'"
     fi
+    # v1.68.40：无 Mellanox/ConnectX 网卡（PCI vendor 15b3）时 mlxfwmanager --query 报
+    #   `No devices found or specified` exit=20 → 假 WARN；写说明日志（exit 0）。有卡时行为不变。
+    local _has_mlx_fw=0 _pci_vf
+    for _pci_vf in /sys/bus/pci/devices/*/vendor; do
+        [ -r "$_pci_vf" ] || continue
+        if [ "$(cat "$_pci_vf" 2>/dev/null)" = "0x15b3" ]; then _has_mlx_fw=1; break; fi
+    done
+    local _nic_fw_cmd="mlxfwmanager --query 2>&1"
+    [ "$_has_mlx_fw" -eq 1 ] || _nic_fw_cmd="echo '# SKIP: 本机无 Mellanox/ConnectX 网卡（PCI vendor 15b3 未发现）'"
     run_and_log_parallel 4 \
         "${_vbios_cmd}" "${dir}/gpu_vbios.csv" \
         "${fw_ipmi_fast} bash -c \"ipmitool mc info 2>&1\"" "${dir}/bmc_mc.log" \
-        "mlxfwmanager --query 2>&1" "${dir}/nic_fwmanager.log" \
+        "${_nic_fw_cmd}" "${dir}/nic_fwmanager.log" \
         "${_nvsw_cmd}" "${dir}/nvswitch_version.log"
 
     # 网卡固件兜底（无 mlxfwmanager 时）：ethtool -i 逐口读 firmware-version

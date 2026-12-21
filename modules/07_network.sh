@@ -59,10 +59,28 @@ run_network() {
     MSTFLINT_FAILED_DETAIL=""
 
     # ─── InfiniBand + Mellanox / NVIDIA NIC 工具（并行） ───
+    # v1.68.40：按硬件存在性决定是否跑 IB/Mellanox 工具 —— 实测 3 台 AMD 无 IB 卡的机器
+    #   装了 rdma-core/mstflint 但 /sys/class/infiniband 为空且无 Mellanox PCI（vendor 15b3）：
+    #   ibstatus 报 `sys files not found` exit=255、ibv_devinfo 报 `No IB devices found` exit=255、
+    #   mlxfwmanager 报 `No devices found` exit=20，被 run_and_log 记 WARN（假告警）。
+    #   无硬件时写说明日志（exit 0，保持 manifest 文件存在）；有任一 IB/Mellanox 硬件时行为不变。
+    local _has_ib=0 _has_mlx=0 _pci_v
+    if [ -d /sys/class/infiniband ] && [ -n "$(ls -A /sys/class/infiniband 2>/dev/null)" ]; then _has_ib=1; fi
+    for _pci_v in /sys/bus/pci/devices/*/vendor; do
+        [ -r "$_pci_v" ] || continue
+        if [ "$(cat "$_pci_v" 2>/dev/null)" = "0x15b3" ]; then _has_mlx=1; break; fi
+    done
+    local _skip_ib_note="# SKIP: 本机无 InfiniBand/RDMA 设备（/sys/class/infiniband 为空且无 Mellanox PCI 设备）"
+    local _skip_mlx_note="# SKIP: 本机无 Mellanox/ConnectX 网卡（PCI vendor 15b3 未发现）"
     local ib_jobs=()
     check_cmd ibstat       && ib_jobs+=("ibstat" "${dir}/ibstat.log")
-    check_cmd ibstatus     && ib_jobs+=("ibstatus" "${dir}/ibstatus.log")
-    check_cmd ibv_devinfo  && ib_jobs+=("ibv_devinfo" "${dir}/ibv_devinfo.log")
+    if [ "$_has_ib" -eq 1 ] || [ "$_has_mlx" -eq 1 ]; then
+        check_cmd ibstatus     && ib_jobs+=("ibstatus" "${dir}/ibstatus.log")
+        check_cmd ibv_devinfo  && ib_jobs+=("ibv_devinfo" "${dir}/ibv_devinfo.log")
+    else
+        check_cmd ibstatus     && ib_jobs+=("echo '${_skip_ib_note}'" "${dir}/ibstatus.log")
+        check_cmd ibv_devinfo  && ib_jobs+=("echo '${_skip_ib_note}'" "${dir}/ibv_devinfo.log")
+    fi
     check_cmd ibdev2netdev && ib_jobs+=("ibdev2netdev" "${dir}/ibdev2netdev.log")
     # v1.48.53：ibdev2netdev -v（verbose 含 PCI BDF）——mlx5_X ↔ 接口名 ↔ BDF 三方对齐，
     # 供物理槽位标注（mlxlink/mlxconfig 按 mlx5_X、槽位表按 BDF）与 PSID 解析交叉校验
@@ -83,7 +101,13 @@ run_network() {
     # v1.48.53：devlink 固件信息（内核标准接口）——取 fw.psid（PSID）；MST/mstflint 在新平台
     # （CX8/NV access）不可用时 devlink 仍可用，作为 PSID 主来源（回退链 devlink → mstflint → mlxfwmanager）
     check_cmd devlink && ib_jobs+=("devlink dev info" "${dir}/devlink_dev_info.log")
-    check_cmd mlxfwmanager && ib_jobs+=("mlxfwmanager" "${dir}/mlxfwmanager.log")
+    if check_cmd mlxfwmanager; then
+        if [ "$_has_mlx" -eq 1 ]; then
+            ib_jobs+=("mlxfwmanager" "${dir}/mlxfwmanager.log")
+        else
+            ib_jobs+=("echo '${_skip_mlx_note}'" "${dir}/mlxfwmanager.log")
+        fi
+    fi
     [ "${#ib_jobs[@]}" -gt 0 ] && run_and_log_parallel 8 "${ib_jobs[@]}"
 
     # ─── mlxconfig：独立低并发（Mellanox 工具共享 MST 设备，混在 IB 8 路里会互相抢占）───

@@ -354,6 +354,13 @@ _rc_content_known_benign() {
     if grep -qi "mandatory SMART command failed" "$_lf" 2>/dev/null        && grep -qi "USB connected device" "$_lf" 2>/dev/null; then
         return 0
     fi
+    # 用例⑦-3（v1.68.40）：USB 桥接盘 `-d sat` 的另一类失败文案 —— smartctl 能读到型号/SN，
+    #   但报 `SMART support is: Ambiguous - ATA IDENTIFY DEVICE words 82-83 don't show if SMART supported.`
+    #   + `A mandatory SMART command failed`（实测 Fanxiang S500Pro USB 系统盘，exit=4）。
+    #   要求两条同时出现（正常故障盘一般 SMART support 为 Enabled，不会 Ambiguous），避免放过真故障。
+    if grep -qi "A mandatory SMART command failed" "$_lf" 2>/dev/null        && grep -qi "SMART support is: Ambiguous" "$_lf" 2>/dev/null; then
+        return 0
+    fi
     # ── 用例⑧（v1.62.5）：`mlxfwmanager --query` 部分设备查询失败但整体数据可取 ──
     #   实测 B300：输出里 9 个设备全有 Device Type/PSID/Versions，末尾仍有一行
     #   `-E- Failed to query /dev/mst/mt4129_pciconf0 device … ICMD bad parameter given`（个别 CX-7 设备路径失效）
