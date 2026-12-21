@@ -58,12 +58,31 @@ run_gpu_amd() {
             # v1.68.0：new schema → 平铺 JSON + full + RAS（报告端 20_gpu.sh 按 rocm-smi 字段名解析）
             if amd_new_schema_flat "${dir}/gpu_amd_new_schema.log" \
                     "${dir}/gpu_amd_inventory.json" "${dir}/gpu_amd_full.log" "${dir}/gpu_amd_ras.log"; then
+                # v1.68.26：新版 amd-smi（ROCm 10 无 rocm-smi）补采子命令日志 —— 与 rocm-smi 路径
+                #   同口径：topology（xGMI 拓扑，报告摘要用）、firmware（MEC/RLC/SDMA 版本）、
+                #   bad-pages（退役/待处理坏页）、process（计算进程）、rocminfo（型号/架构）
+                local _ns_jobs=()
+                _ns_jobs+=(
+                    "${new_smi_bin} topology --json"   "${dir}/gpu_amd_topo.log"
+                    "${new_smi_bin} firmware --json"   "${dir}/gpu_amd_fw.log"
+                    "${new_smi_bin} bad-pages --json"  "${dir}/gpu_amd_badpages.log"
+                    "${new_smi_bin} process --json"    "${dir}/gpu_amd_process.log"
+                )
+                if check_cmd rocminfo; then
+                    _ns_jobs+=("rocminfo" "${dir}/gpu_amd_rocminfo.log")
+                fi
+                run_and_log_parallel 4 "${_ns_jobs[@]}"
                 gpu_adapter_manifest "$dir" \
                     "gpu_amd_tool" "gpu_amd_tool.log" \
                     "gpu_amd_full" "gpu_amd_full.log" \
                     "gpu_amd_inventory" "gpu_amd_inventory.json" \
                     "gpu_amd_ras" "gpu_amd_ras.log" \
-                    "gpu_amd_new_schema" "gpu_amd_new_schema.log"
+                    "gpu_amd_new_schema" "gpu_amd_new_schema.log" \
+                    "gpu_amd_topo" "gpu_amd_topo.log" \
+                    "gpu_amd_fw" "gpu_amd_fw.log" \
+                    "gpu_amd_badpages" "gpu_amd_badpages.log" \
+                    "gpu_amd_process" "gpu_amd_process.log"
+                [ -f "${dir}/gpu_amd_rocminfo.log" ] && gpu_adapter_manifest "$dir" "gpu_amd_rocminfo" "gpu_amd_rocminfo.log"
                 return 0
             fi
             echo -e "${YELLOW}[WARN] 新版 amd-smi schema 解析失败（输出格式可能已变），退回 PCI 清单${NC}"
@@ -103,6 +122,23 @@ run_gpu_amd() {
         amd_jobs+=("rocminfo" "${dir}/gpu_amd_rocminfo.log")
     fi
     run_and_log_parallel 6 "${amd_jobs[@]}"
+
+    # v1.68.26：即使走了 rocm-smi 平铺路径（ROCm 7 同时带 rocm-smi + 新版 amd-smi），也补采
+    #   新版 amd-smi 的 static/metric 原始 JSON 与子命令日志 —— ROCm 7 的 rocm-smi 对 MI355
+    #   等新型号报 Card Series/Device Name=N/A、--showrasinfo 为空；报告端用这份做型号/VBIOS/
+    #   最大功耗/RAS 兜底，使 ROCm 7 与 ROCm 10 两代工具口径一致。
+    if [ -n "$new_smi_bin" ]; then
+        "$new_smi_bin" static --json > "${dir}/.ns_static.tmp" 2>&1
+        if grep -q '"gpu_data"' "${dir}/.ns_static.tmp" 2>/dev/null; then
+            { echo "# 新版 amd-smi 原始输出（ROCm 7+ static/metric schema）"; \
+              echo "# --- amd-smi static ---"; cat "${dir}/.ns_static.tmp"; \
+              echo "# --- amd-smi metric ---"; "$new_smi_bin" metric --json 2>&1; } \
+                > "${dir}/gpu_amd_new_schema.log"
+            "$new_smi_bin" bad-pages --json > "${dir}/gpu_amd_badpages.log" 2>&1
+            "$new_smi_bin" process --json   > "${dir}/gpu_amd_process.log" 2>&1
+        fi
+        rm -f "${dir}/.ns_static.tmp"
+    fi
 
     # v1.48.37：RAS/ECC 专项兜底——rocm-smi --showrasinfo 在 MI300X 常空（"No JSON data to report"，
     # deprecated 工具支持不全）；ROCm 7+ 的 amd-smi 新版用子命令 metric -e -P（表格：
@@ -155,6 +191,10 @@ run_gpu_amd() {
         "gpu_amd_use" "gpu_amd_use.log" \
         "gpu_amd_clocks" "gpu_amd_clocks.log" \
         "gpu_amd_fw" "gpu_amd_fw.log"
+    # v1.68.26：新版 amd-smi 补采产物（有才登记，manifest 与实际产出对齐）
+    [ -f "${dir}/gpu_amd_new_schema.log" ] && gpu_adapter_manifest "$dir" "gpu_amd_new_schema" "gpu_amd_new_schema.log"
+    [ -f "${dir}/gpu_amd_badpages.log" ] && gpu_adapter_manifest "$dir" "gpu_amd_badpages" "gpu_amd_badpages.log"
+    [ -f "${dir}/gpu_amd_process.log" ] && gpu_adapter_manifest "$dir" "gpu_amd_process" "gpu_amd_process.log"
 }
 
 # ─── AMD JSON → 统一 CSV（mixed 模式；解析逻辑与报告 20_gpu.sh AMD 分支一致）───

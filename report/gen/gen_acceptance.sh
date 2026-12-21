@@ -77,6 +77,8 @@ gen_acceptance() {
             # ① 平台通路
             "PCIe 链路完整")             echo 20 ;;
             "PCIe AER 错误")            echo 21 ;;   # 链路层错误，紧跟链路判定
+            "AMD 启动参数")              echo 22 ;;
+            "AMD 驱动错误")              echo 23 ;;
             # ② 部件（顺序对齐验收清单「硬件概览/配置单」：CPU → 内存 → GPU → 存储 → 电源 → 风扇）
             "CPU 配置一致")              echo 30 ;;
             "CPU MCE")                  echo 31 ;;   # 机器检查异常归 CPU
@@ -139,6 +141,24 @@ gen_acceptance() {
             _gpcie_scope="（仅统计驱动可用的 ${GPU_COUNT} 张；另有 $(( GPU_PCI_PRESENT - GPU_COUNT )) 张未接管，见 GPU 段「数量差异」）"
         fi
         add_item "GPU PCIe 链路完整" "PASS" "全部 GPU 处于最高 PCIe 速率${_gpcie_scope}"
+    fi
+
+    # 1b. AMD Instinct 验收指南基础健康检查（v1.68.26；仅 AMD 平台且有对应采集数据时追加）
+    if [ "${GPU_PLATFORM:-}" = "amd" ] && [ "${AMD_BOOT_CHK:-0}" = "1" ]; then
+        if [ -z "${AMD_BOOT_MISSING:-}" ]; then
+            add_item "AMD 启动参数" "PASS" "内核启动参数符合 AMD Instinct 验收指南必需项（pci=realloc=off / pci=bfsort / iommu=pt / numa_balancing=disable / modprobe.blacklist=amdgpu）"
+        else
+            add_item "AMD 启动参数" "WARN" "缺少 AMD Instinct 验收指南要求的内核启动参数：${AMD_BOOT_MISSING}——建议按指南配置 GRUB 后重启再验收"
+        fi
+    fi
+    if [ "${GPU_PLATFORM:-}" = "amd" ] && [ "${AMD_DRV_ERR_SRC:-0}" = "1" ]; then
+        if [ "${AMD_DRV_ERR:-0}" -gt 0 ] 2>/dev/null; then
+            add_item "AMD 驱动错误" "WARN" "dmesg/journal 检出 ${AMD_DRV_ERR} 条 amdgpu 驱动错误（${AMD_DRV_ERR_FIRST:-见 os/dmesg_amd.log}）——按 AMD 验收指南应排查并重装 amdgpu 驱动"
+        elif [ "${AMD_DRV_ERR_BENIGN:-0}" -gt 0 ] 2>/dev/null; then
+            add_item "AMD 驱动错误" "PASS" "未检出 amdgpu 驱动错误（已忽略良性提示 RAS early init service failure ret:-95 ×${AMD_DRV_ERR_BENIGN}）"
+        else
+            add_item "AMD 驱动错误" "PASS" "未检出 amdgpu 驱动错误"
+        fi
     fi
 
     # 2. NVLink 互联
@@ -690,7 +710,10 @@ gen_acceptance() {
                   if [ "${GPU_PCI_PRESENT:-0}" -gt "${GPU_COUNT:-0}" ] 2>/dev/null; then
                       _ecc_scope="<br>注：仅统计驱动可用的 ${GPU_COUNT} 张卡；另有 $(( GPU_PCI_PRESENT - GPU_COUNT )) 张未接管（见 GPU 段「数量差异」）"
                   fi
-                  if echo "${GPU_ECC_CORR_VOL:-0}${GPU_ECC_UNCORR_VOL:-0}${GPU_ECC_CORR_AGG:-0}${GPU_ECC_UNCORR_AGG:-0}" | grep -qx '0000'; then
+                  if [ "${GPU_ECC_AMD_RAS:-0}" = "1" ]; then
+                      # v1.68.26：AMD 只有一套 RAS 计数（无 volatile/aggregate 之分），全 0 时用 AMD 口径说明
+                      add_item "GPU ECC" "PASS" "${_ecc_desc}${_ecc_scope}"
+                  elif echo "${GPU_ECC_CORR_VOL:-0}${GPU_ECC_UNCORR_VOL:-0}${GPU_ECC_CORR_AGG:-0}${GPU_ECC_UNCORR_AGG:-0}" | grep -qx '0000'; then
                       # 退役行是 NVIDIA 专属指标：AMD 平台根本不会生成该 CSV，
                       #   对 AMD 提「退役行无数据」会被读成"采集漏了"，属误导（v1.59.0 修正）。
                       _remap_tail=""

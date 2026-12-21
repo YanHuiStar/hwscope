@@ -12,12 +12,23 @@ load_manifest "${GPU_DIR}" gpu_amd_ras "gpu_amd_ras.log"
 #   旧采集（采集端 < v1.68.0 时）在只剩新版 amd-smi 的机器上只留了 gpu_amd_new_schema.log
 #   （static/metric 原始 JSON），没有平铺 JSON → 报告 GPU 段全 N/A（实测 8 台 MI355X 里
 #   ROCm 10.1.0 两台）。这里现场转成平铺到临时目录（**不改采集目录**），后续解析照常走。
-if [ ! -s "${gpu_amd_ras:-}" ] && [ -f "${GPU_DIR}/gpu_amd_new_schema.log" ]         && command -v amd_new_schema_flat >/dev/null 2>&1; then
+# v1.68.26：只要采集里有新版 amd-smi 的 static/metric 原始 JSON 就现场转换（不改采集目录）：
+#   · 仅新版 amd-smi（ROCm 10，无 rocm-smi）→ 作为主数据源（同 v1.68.15）；
+#   · ROCm 7（rocm-smi + 新版 amd-smi）→ 保留 rocm-smi 为主，转换结果作为兜底：
+#     rocm-smi 对 MI355 报 Card Series/Device Name=N/A、--showrasinfo 为空，用 amd-smi 的
+#     型号/VBIOS/最大功耗/RAS 补齐，两代工具报告口径一致。
+_amd_ns_inv=""; _amd_ns_full=""; _amd_ns_ras=""
+if [ -f "${GPU_DIR}/gpu_amd_new_schema.log" ] && command -v amd_new_schema_flat >/dev/null 2>&1; then
     _amd_ns_tmp=$(mktemp -d "${TMPDIR:-/tmp}/hwscope_amdns.XXXXXX" 2>/dev/null) || _amd_ns_tmp=""
     if [ -n "$_amd_ns_tmp" ] && amd_new_schema_flat "${GPU_DIR}/gpu_amd_new_schema.log"             "${_amd_ns_tmp}/gpu_amd_inventory.json" "${_amd_ns_tmp}/gpu_amd_full.log" "${_amd_ns_tmp}/gpu_amd_ras.log"; then
-        gpu_amd_inventory="${_amd_ns_tmp}/gpu_amd_inventory.json"
-        gpu_amd_full="${_amd_ns_tmp}/gpu_amd_full.log"
-        gpu_amd_ras="${_amd_ns_tmp}/gpu_amd_ras.log"
+        _amd_ns_inv="${_amd_ns_tmp}/gpu_amd_inventory.json"
+        _amd_ns_full="${_amd_ns_tmp}/gpu_amd_full.log"
+        _amd_ns_ras="${_amd_ns_tmp}/gpu_amd_ras.log"
+        if [ ! -s "${gpu_amd_ras:-}" ]; then
+            gpu_amd_inventory="${_amd_ns_inv}"
+            gpu_amd_full="${_amd_ns_full}"
+            gpu_amd_ras="${_amd_ns_ras}"
+        fi
     fi
 fi
 GPU_CSV="${gpu_inventory}"
@@ -33,34 +44,59 @@ GPU_COUNT=0; GPU_NAMES=""; GPU_MEM=""; GPU_POWER=""; GPU_TEMP=""; GPU_ECC=""; GP
 # v1.48.36/37: AMD RAS 解析（ECC 对应物——NVIDIA 的 ECC/退役行语义在 AMD 由 amd-smi ras/metric 承载；
 # v1.48.37 适配多格式：amd-smi metric 表格（SINGLE_ECC/DOUBLE_ECC/PCIE_REPLAY）、rocm-smi --query-ecc、
 # 老式 --showrasinfo JSON——有实际错误计数则摘要，空/无接口如实标注）
+# v1.68.26：AMD RAS 计数解析重写 —— 兼容 ROCm 7 / ROCm 10 两代输出格式：
+#   · amd-smi metric -e -P（ROCm 7 fallback 用的表格）：
+#       ECC:  TOTAL_CORRECTABLE_COUNT: N / TOTAL_UNCORRECTABLE_COUNT: N；PCIE: REPLAY_COUNT: N
+#   · 新 schema 转换（ROCm 10）：card0: SINGLE_ECC 0 DOUBLE_ECC 0 ...
+#   旧实现 grep 区分大小写（表格大写匹配不到）且 awk sum 恒输出 "0"（无匹配也当 0）
+#   → ROCm 7 表格格式下 CE/UE 永远显示"0"（假零，无法证明 ECC 正常）。现按优先级匹配并统计
+#   命中数：一个计数都没解析到 → 只写「已采集（N 行内容）」，不冒充 0。
+_amd_ras_counts() {   # $1=文件 → "ce ce_hit ue ue_hit rp rp_hit"
+    local f="$1" m n s
+    [ -f "$f" ] || { echo "0 0 0 0 0 0"; return; }
+    _one() {   # $1=ERE → "sum hit"
+        m=$(grep -oiE "$1" "$f" 2>/dev/null || true)
+        n=$(printf '%s\n' "$m" | grep -c '[0-9]' 2>/dev/null || true)
+        [ -n "${n:-}" ] || n=0
+        s=$(printf '%s\n' "$m" | grep -oE '[0-9]+$' 2>/dev/null | awk '{t+=$1} END{printf "%d", t+0}')
+        echo "${s:-0} ${n:-0}"
+    }
+    local ce ceh ue ueh rp rph
+    read -r ce ceh < <(_one 'total_correctable_count[[:space:]]*[:=][[:space:]]*[0-9]+')
+    [ "${ceh:-0}" -eq 0 ] && read -r ce ceh < <(_one 'single_ecc[[:space:]]+[0-9]+')
+    [ "${ceh:-0}" -eq 0 ] && read -r ce ceh < <(_one '[^a-z]correctable[^0-9]*[0-9]+')
+    read -r ue ueh < <(_one 'total_uncorrectable_count[[:space:]]*[:=][[:space:]]*[0-9]+')
+    [ "${ueh:-0}" -eq 0 ] && read -r ue ueh < <(_one 'double_ecc[[:space:]]+[0-9]+')
+    [ "${ueh:-0}" -eq 0 ] && read -r ue ueh < <(_one 'uncorrectable[^0-9]*[0-9]+')
+    read -r rp rph < <(_one '[[:space:]]replay_count[[:space:]]*[:=][[:space:]]*[0-9]+')
+    [ "${rph:-0}" -eq 0 ] && read -r rp rph < <(_one 'pcie_replay[[:space:]]+[0-9]+')
+    echo "${ce:-0} ${ceh:-0} ${ue:-0} ${ueh:-0} ${rp:-0} ${rph:-0}"
+}
 if [ -n "${gpu_amd_ras:-}" ] && [ -f "$gpu_amd_ras" ]; then
-    if grep -qiE "No JSON data to report|unable to|not supported|not found" "$gpu_amd_ras" 2>/dev/null; then
+    read -r _ras_single _ras_single_hit _ras_double _ras_double_hit _ras_replay _ras_replay_hit < <(_amd_ras_counts "$gpu_amd_ras")
+    # 主文件无任何可解析计数 → 退回新版 amd-smi 转换出的 RAS（ROCm 7 的 rocm-smi --showrasinfo 常为空）
+    if [ "${_ras_single_hit:-0}" -eq 0 ] && [ "${_ras_double_hit:-0}" -eq 0 ] && [ "${_ras_replay_hit:-0}" -eq 0 ]         && [ -n "${_amd_ns_ras:-}" ] && [ -f "${_amd_ns_ras}" ] && [ "${_amd_ns_ras}" != "$gpu_amd_ras" ]; then
+        read -r _ras_single _ras_single_hit _ras_double _ras_double_hit _ras_replay _ras_replay_hit < <(_amd_ras_counts "$_amd_ns_ras")
+    fi
+    if [ "${_ras_single_hit:-0}" -eq 0 ] && [ "${_ras_double_hit:-0}" -eq 0 ]         && grep -qiE "No JSON data to report|unable to|not supported|not found" "$gpu_amd_ras" 2>/dev/null; then
         GPU_RAS="无返回数据（驱动/工具未暴露 RAS——详见 gpu_amd_ras.log）"
+    elif [ "${_ras_single_hit:-0}" -gt 0 ] || [ "${_ras_double_hit:-0}" -gt 0 ]; then
+        GPU_RAS="单比特(CE): ${_ras_single:-0} · 双比特(UE): ${_ras_double:-0} · PCIe 重放: ${_ras_replay:-0}"
+        # v1.52.15：AMD 的 RAS 数据**接入验收侧 ECC 判定**。
+        #   AMD 无 volatile/aggregate 之分（RAS 计数为本次驱动加载以来），统一映射到 volatile 位。
+        GPU_ECC_MODE="Enabled(AMD RAS)"
+        GPU_ECC_CORR_VOL="${_ras_single:-0}"
+        GPU_ECC_UNCORR_VOL="${_ras_double:-0}"
+        GPU_ECC_CORR_AGG=0
+        GPU_ECC_UNCORR_AGG=0
+        GPU_ECC_BADCARDS=""
+        GPU_ECC_AMD_RAS=1
+        if   [ "${_ras_double:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="FAIL"
+        elif [ "${_ras_single:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="WARN"
+        else GPU_ECC_VERDICT="PASS"; fi
+        GPU_ECC="${GPU_ECC_MODE} · 单比特(CE) ${GPU_ECC_CORR_VOL} / 双比特(UE) ${GPU_ECC_UNCORR_VOL} · PCIe 重放 ${_ras_replay:-0}"
     else
-        _ras_single=$(grep -oE "SINGLE_ECC[[:space:]]+[0-9]+|Correctable[^0-9]*[=: ]+[0-9]+" "$gpu_amd_ras" 2>/dev/null | grep -oE "[0-9]+$" | awk '{s+=$1} END{print s+0}')
-        _ras_double=$(grep -oE "DOUBLE_ECC[[:space:]]+[0-9]+|Uncorrectable[^0-9]*[=: ]+[0-9]+" "$gpu_amd_ras" 2>/dev/null | grep -oE "[0-9]+$" | awk '{s+=$1} END{print s+0}')
-        _ras_replay=$(grep -oE "PCIE_REPLAY[[:space:]]+[0-9]+|PCIE.*[Rr]eplay[^0-9]*[=: ]+[0-9]+" "$gpu_amd_ras" 2>/dev/null | grep -oE "[0-9]+$" | awk '{s+=$1} END{print s+0}')
-        if [ -n "${_ras_single:-}" ] || [ -n "${_ras_double:-}" ] || [ -n "${_ras_replay:-}" ]; then
-            GPU_RAS="单比特(CE): ${_ras_single:-0} · 双比特(UE): ${_ras_double:-0} · PCIe 重放: ${_ras_replay:-0}"
-            # v1.52.15：AMD 的 RAS 数据**接入验收侧 ECC 判定**。
-            #   此前只写 GPU_RAS（展示用），而验收读的 GPU_ECC_* 仅由 gpu_ecc_inventory.csv 驱动，
-            #   该文件只有 adapter_nvidia.sh 生成 → AMD 无论有无 ECC 数据都判 N/A，还被计入
-            #   「数据不足」，把 MI300X 的验收结论无端降级（实测由「合格」掉成「基本通过」）。
-            #   AMD 无 volatile/aggregate 之分（RAS 计数为本次驱动加载以来），统一映射到 volatile 位。
-            GPU_ECC_MODE="Enabled(AMD RAS)"
-            GPU_ECC_CORR_VOL="${_ras_single:-0}"
-            GPU_ECC_UNCORR_VOL="${_ras_double:-0}"
-            GPU_ECC_CORR_AGG=0
-            GPU_ECC_UNCORR_AGG=0
-            GPU_ECC_BADCARDS=""
-            GPU_ECC_AMD_RAS=1
-            if   [ "${_ras_double:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="FAIL"
-            elif [ "${_ras_single:-0}" -gt 0 ] 2>/dev/null; then GPU_ECC_VERDICT="WARN"
-            else GPU_ECC_VERDICT="PASS"; fi
-            GPU_ECC="${GPU_ECC_MODE} · 单比特(CE) ${GPU_ECC_CORR_VOL} / 双比特(UE) ${GPU_ECC_UNCORR_VOL} · PCIe 重放 ${_ras_replay:-0}"
-        else
-            GPU_RAS="已采集（$(grep -vcE '^#|^$' "$gpu_amd_ras" 2>/dev/null) 行内容，详见 gpu_amd_ras.log）"
-        fi
+        GPU_RAS="已采集（$(grep -vcE '^#|^$' "$gpu_amd_ras" 2>/dev/null) 行内容，详见 gpu_amd_ras.log）"
     fi
 fi
 if [ -f "$GPU_CSV" ]; then
@@ -463,7 +499,11 @@ _gpu_pcie_from_full() {
     [ -z "$blk" ] && { echo "N/A|N/A|N/A|N/A"; return; }
     cap=$(echo "$blk" | grep -m1 "LnkCap:")
     sta=$(echo "$blk" | grep -m1 "LnkSta:")
-    local gc gw sc sw g1 w1 g2 w2
+    local gc gw sc sw g1 w1 g2 w2 devsta fe
+    # v1.68.26：AMD 验收指南要求 GPU 的 DevSta 无 FatalErr+（PCIe 链路完整判定并入）
+    devsta=$(echo "$blk" | grep -m1 "DevSta:")
+    fe=""
+    case "$devsta" in *FatalErr+*) fe="FatalErr+" ;; esac
     gc=$(echo "$cap" | grep -oE "[0-9.]+GT/s" | head -1)
     gw=$(echo "$cap" | grep -oE "x[0-9]+" | head -1 | tr -d 'x')
     sc=$(echo "$sta" | grep -oE "[0-9.]+GT/s" | head -1)
@@ -472,7 +512,7 @@ _gpu_pcie_from_full() {
     case "$gc" in 2.5GT/s) g2=1;; 5GT/s) g2=2;; 8GT/s) g2=3;; 16GT/s) g2=4;; 32GT/s) g2=5;; 64GT/s) g2=6;; esac
     case "$sc" in 2.5GT/s) g1=1;; 5GT/s) g1=2;; 8GT/s) g1=3;; 16GT/s) g1=4;; 32GT/s) g1=5;; 64GT/s) g1=6;; esac
     [ -n "$gw" ] && w2="$gw"; [ -n "$sw" ] && w1="$sw"
-    echo "${g1}|${w1}|${g2}|${w2}"
+    echo "${g1}|${w1}|${g2}|${w2}|${fe}"
 }
 
 # ─── AMD GPU 解析（v1.46.1，ROCm）：nvidia GPU_CSV 无数据但 gpu_amd_inventory.json 存在时 ───
@@ -488,7 +528,8 @@ if [ -f "${gpu_amd_inventory}" ] 2>/dev/null \
         # v1.48.23：awk while 循环逐卡提取（match/RLENGTH 定位每张卡，本卡字段=到下一 card 前文本）——
         # 不依赖 sed 换行分隔（sed 替换 \n 在部分 sed 环境不可靠，单行全卡时只解析出最后一张卡），
         # rocm-smi 单行全卡 / amd-smi pretty 多行两种格式都兼容
-        _amd_rows=$(awk '
+        _amd_inv_rows() {   # v1.68.26：抽成函数（主 inventory 与新版 amd-smi 转换结果共用）
+            awk '
             {
                 line = $0
                 while (match(line, /"card[0-9]+"/)) {
@@ -501,13 +542,39 @@ if [ -f "${gpu_amd_inventory}" ] 2>/dev/null \
                     an = fields; sub(/.*"(Product Name|Card Series)":[[:space:]]*"/,"",an); sub(/".*/,"",an)
                     uid = fields; sub(/.*"Unique ID":[[:space:]]*"/,"",uid); sub(/".*/,"",uid)
                     mem = fields; sub(/.*"VRAM Total Memory \(B\)":[[:space:]]*"/,"",mem); sub(/".*/,"",mem)
-                    tmp = fields; sub(/.*"Temperature \(Sensor (edge|junction|memory)\) \(C\)":[[:space:]]*"/,"",tmp); sub(/".*/,"",tmp)
+                    # v1.68.26：温度按优先级取热点（junction/edge/hotspot）→ 最后才用 memory；
+                    #   旧写法贪心 .* 匹配到**最后一个**温度键 → 恒取显存温度（28°C 而非热点 42°C），
+                    #   且 ROCm 7(rocm-smi)/ROCm 10(转换) 的键序不同会拿到不同字段。
+                    tmp = ""
+                    if (match(fields, /"Temperature \(Sensor junction\) \(C\)"[[:space:]]*:[[:space:]]*"[^"]*"/)) {
+                        tmp = substr(fields, RSTART, RLENGTH); sub(/.*:[[:space:]]*"/, "", tmp); sub(/"$/, "", tmp)
+                    }
+                    if (tmp == "" || tmp == "N/A") {
+                        if (match(fields, /"Temperature \(Sensor edge\) \(C\)"[[:space:]]*:[[:space:]]*"[^"]*"/)) {
+                            tmp = substr(fields, RSTART, RLENGTH); sub(/.*:[[:space:]]*"/, "", tmp); sub(/"$/, "", tmp)
+                        }
+                    }
+                    if (tmp == "" || tmp == "N/A") {
+                        if (match(fields, /"Temperature \(Sensor memory\) \(C\)"[[:space:]]*:[[:space:]]*"[^"]*"/)) {
+                            tmp = substr(fields, RSTART, RLENGTH); sub(/.*:[[:space:]]*"/, "", tmp); sub(/"$/, "", tmp)
+                        }
+                    }
                     pwr = fields; sub(/.*"(Average Graphics Package Power Consumption|Current Socket Graphics Package Power) \(W\)":[[:space:]]*"/,"",pwr); sub(/".*/,"",pwr)
                     utl = fields; sub(/.*"GPU use \(%\)":[[:space:]]*"/,"",utl); sub(/".*/,"",utl)
+                    # v1.68.26：统一数值格式（rocm-smi 常见 "257.0" → "257"，与 amd-smi 一致）
+                    if (tmp ~ /^[0-9]+\.[0]+$/) sub(/\.[0]+$/, "", tmp)
+                    if (pwr ~ /^[0-9]+\.[0]+$/) sub(/\.[0]+$/, "", pwr)
+                    if (utl ~ /^[0-9]+\.[0]+$/) sub(/\.[0]+$/, "", utl)
                     printf "%s|%s|%s|%s|%s|%s|%s\n", cn, an, uid, mem, tmp, pwr, utl
                 }
             }
-        ' "${AMD_JSON}")
+            ' "$1"
+        }
+        _amd_rows=$(_amd_inv_rows "${AMD_JSON}")
+        _amd_ns_rows=""
+        if [ -n "${_amd_ns_inv:-}" ] && [ -f "${_amd_ns_inv}" ] && [ "${_amd_ns_inv}" != "${AMD_JSON}" ]; then
+            _amd_ns_rows=$(_amd_inv_rows "${_amd_ns_inv}")
+        fi
         GPU_COUNT=$(printf '%s\n' "$_amd_rows" | grep -c '|')
         GPU_NAMES=$(grep -oE '"(Product Name|Card Series)": "[^"]*"' "${AMD_JSON}" | sort -u | head -3 | cut -d'"' -f4 | tr '\n' ',' | sed 's/,$//')
         GPU_MEM=$(grep -oE '"VRAM Total Memory \(B\)": "[0-9]+"' "${AMD_JSON}" | grep -oE '[0-9]+' | awk '{s+=$1} END{printf "%.0f GiB", s/1024/1024/1024}')
@@ -516,8 +583,12 @@ if [ -f "${gpu_amd_inventory}" ] 2>/dev/null \
         [ -n "${gpu_amd_full:-}" ] && [ -f "${gpu_amd_full:-}" ] || load_manifest "${GPU_DIR}" gpu_amd_full "gpu_amd_full.log"
         _amd_bdfs=""; _amd_vbios=""
         if [ -f "${gpu_amd_full}" ] 2>/dev/null; then
-            _amd_bdfs=$(grep -oE '"PCI Bus": "[0-9a-fA-F:.]+"' "${gpu_amd_full}" | grep -oE '[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]')
+            _amd_bdfs=$(grep -oE '"PCI Bus": "[0-9a-fA-F:.]+"' "${gpu_amd_full}" | grep -oE '[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]' | tr 'A-F' 'a-f')
             _amd_vbios=$(grep -oE '"VBIOS version": "[^"]*"' "${gpu_amd_full}" | cut -d'"' -f4)
+            # v1.68.26：主 full 没有 VBIOS 时用新版 amd-smi 转换结果兜底（ROCm 7/10 口径对齐）
+            if [ -z "$_amd_vbios" ] && [ -n "${_amd_ns_full:-}" ] && [ -f "${_amd_ns_full}" ]; then
+                _amd_vbios=$(grep -oE '"VBIOS version": "[^"]*"' "${_amd_ns_full}" | cut -d'"' -f4)
+            fi
             # v1.48.33：真实 SN（--showallinfo 的 Serial Number 字段——rocm-smi 每卡唯一资产号；
             # Unique ID 仅板级标识非 SN——此前明细 SN 列误显示 UID）
             _amd_sns=$(grep -oE '"Serial Number": "[^"]*"' "${gpu_amd_full}" | cut -d'"' -f4)
@@ -532,6 +603,17 @@ if [ -f "${gpu_amd_inventory}" ] 2>/dev/null \
             #   v1.68.0：提到 verify_gpu_mem 之前——型号回填要用 BDF，且回填必须早于规格库匹配
             _gbdf=$(echo "$_amd_bdfs" | sed -n "$((_ai + 1))p")
             _gvb=$(echo "$_amd_vbios" | sed -n "$((_ai + 1))p")
+            # v1.68.26：主 inventory（rocm-smi）报 N/A 的型号 / 显存，从新版 amd-smi 转换结果兜底
+            _an_ns=""; _amem_ns=""
+            if [ -n "${_amd_ns_rows:-}" ]; then
+                IFS='|' read -r _x _an_ns _x _amem_ns _x _x _x < <(printf '%s\n' "$_amd_ns_rows" | grep "^${_cardn}|" | head -1)
+            fi
+            if [ -z "${_an:-}" ] || [ "${_an}" = "N/A" ]; then
+                [ -n "${_an_ns:-}" ] && [ "${_an_ns}" != "N/A" ] && _an="${_an_ns}"
+            fi
+            if [ "${_amem:-0}" = "0" ] || [ -z "${_amem:-}" ]; then
+                [ -n "${_amem_ns:-}" ] && [ "${_amem_ns}" != "N/A" ] && _amem="${_amem_ns}"
+            fi
             # ─── v1.68.0：型号回填 ────────────────────────────────────────────────
             #   rocm-smi 的 `Card Series` 对 MI355X 报「AMD Radeon Graphics」（ROCm 未识别该型号），
             #   报告若照抄则整机 GPU 型号变成显卡泛称。用 device id（lspci_all.log 的 [1002:xxxx]）
@@ -559,12 +641,16 @@ if [ -f "${gpu_amd_inventory}" ] 2>/dev/null \
             _gsn=$(echo "$_amd_sns" | sed -n "$((_ai + 1))p")
             _gpcie="N/A"; _gpciemax="N/A"
             if [ -n "$_gbdf" ]; then
-                IFS='|' read -r _gp _gw _gmx _gwm < <(_gpu_pcie_from_full "$_gbdf")
+                IFS='|' read -r _gp _gw _gmx _gwm _gfe < <(_gpu_pcie_from_full "$_gbdf")
                 if [ "$_gp" != "N/A" ] && [ "$_gw" != "N/A" ]; then _gpcie="${_gp}x${_gw}"; fi
                 if [ "$_gmx" != "N/A" ] && [ "$_gwm" != "N/A" ]; then _gpciemax="${_gmx}x${_gwm}"; fi
                 # 降宽/降速检测（对齐 NVIDIA 分支：宽度降即标记 → 验收 GPU PCIe 项可判）
                 if [ "$_gw" != "N/A" ] && [ "$_gwm" != "N/A" ] && [ "$_gw" -lt "$_gwm" ] 2>/dev/null; then
                     GPU_DEGRADED="${GPU_DEGRADED}GPU${_ai}: PCIe ${_gpcie} (期望 ${_gpciemax}),"
+                fi
+                # v1.68.26：DevSta FatalErr+（AMD 验收指南：立即停并联系厂商）
+                if [ "${_gfe:-}" = "FatalErr+" ]; then
+                    GPU_DEGRADED="${GPU_DEGRADED}GPU${_ai}: DevSta FatalErr+,"
                 fi
             fi
             GPU_DETAILS="${GPU_DETAILS}${_ai}|${_an:-N/A}|${_gsn:-N/A}|${_gbdf:-N/A}|${_amem_gb}GB|${_apwr:-N/A} W|${_atmp:-N/A}|${_autl:-N/A}|${_gpcie}|${_gpciemax}|N/A|N/A|${_gvb:-N/A}|N/A|${GPU_DEVID_MAP[${_gbdf,,}]:-N/A}"$'\n'
@@ -580,10 +666,13 @@ if [ -f "${gpu_amd_inventory}" ] 2>/dev/null \
         GPU_POWER=$(printf '%s
 ' "$GPU_DETAILS" | awk -F'|' '{gsub(/[^0-9.]/,"",$6); s+=$6} END{if(s>0) printf "%d W", s; else print "N/A"}')
         # v1.48.24：额定功耗改 Max Graphics Package Power（750W/卡取最大）——原实现把当前功耗求和当"额定"（误导）
-        if [ -f "${gpu_amd_full}" ] 2>/dev/null; then
-            _pmax=$(grep -oE '"Max Graphics Package Power \(W\)": "[0-9.]+"' "${gpu_amd_full}" | grep -oE '[0-9.]+' | awk 'BEGIN{m=0}{if($1+0>m+0)m=$1}END{if(m>0)printf "%.0f W", m}')
-            [ -n "$_pmax" ] && GPU_POWER="$_pmax"
-        fi
+        _pmax=""
+        for _pf in "${gpu_amd_full:-}" "${_amd_ns_full:-}"; do
+            [ -n "$_pmax" ] && break
+            [ -n "$_pf" ] && [ -f "$_pf" ] || continue
+            _pmax=$(grep -oE '"Max Graphics Package Power \(W\)": "[0-9.]+"' "$_pf" | grep -oE '[0-9.]+' | awk 'BEGIN{m=0}{if($1+0>m+0)m=$1}END{if(m>0)printf "%.0f W", m}')
+        done
+        [ -n "$_pmax" ] && GPU_POWER="$_pmax"
         # v1.48.24：额定显存总量（188×8=1504GB）
         if [ -n "$GPU_MEM_SPEC" ]; then
             _spec_num=$(echo "$GPU_MEM_SPEC" | grep -oE "[0-9]+" | head -1)
@@ -637,10 +726,50 @@ GPU_XGMI_SUMMARY=""
 if [ -f "${GPU_DIR}/gpu_amd_topo.log" ]; then
     _xlinks=$(grep -oiE "xGMI|XGMI" "${GPU_DIR}/gpu_amd_topo.log" 2>/dev/null | wc -l)
     if [ "${_xlinks:-0}" -gt 0 ] 2>/dev/null; then
-        GPU_XGMI_SUMMARY="xGMI/Infinity Fabric 互联拓扑已采集（${_xlinks} 处 xGMI 标记；链路健康判定待真机校准）"
+        # v1.68.26：不显示原始匹配次数——rocm-smi --showtopo 与 amd-smi topology JSON 的
+        #   xGMI 标记计数口径不同（28 vs 数十），两代工具会给出不同数字
+        GPU_XGMI_SUMMARY="xGMI/Infinity Fabric 互联拓扑已采集（链路健康判定待真机校准）"
     else
         GPU_XGMI_SUMMARY="xGMI 拓扑日志已采集（未检出 xGMI 标记，解析待真机校准）"
     fi
+fi
+
+# ─── v1.68.26：AMD Instinct 验收指南基础健康检查（Kernel Boot Arguments / Driver Errors）───
+#   来源：AMD Instinct Customer Acceptance Guide — Basic system health checks
+#     · 内核启动参数要求 pci=realloc=off pci=bfsort iommu=pt numa_balancing=disable
+#       modprobe.blacklist=amdgpu（Intel 主机另加 intel_iommu=on）
+#     · dmesg/journalctl -p err 不得有 amdgpu 驱动错误
+#   已知良性：ROCm 10 驱动启动打印 `amdgpu ... RAS early init service failure! ret:-95`
+#     （ret:-95 = EOPNOTSUPP，平台未提供该 RAS 服务；实测同一批 ROCm 10 8 卡全有、ROCm 7 无，
+#      amd-smi RAS 计数正常 → 不计错误）
+AMD_BOOT_CHK=0; AMD_BOOT_MISSING=""
+AMD_DRV_ERR=0; AMD_DRV_ERR_BENIGN=0; AMD_DRV_ERR_SRC=0; AMD_DRV_ERR_FIRST=""
+_osd_amd="${OS_DIR:-${OUT}/os}"
+if [ "${GPU_PLATFORM:-}" = "amd" ]; then
+    if [ -f "${_osd_amd}/cmdline.log" ]; then
+        _amd_cmd=$(grep -v '^#' "${_osd_amd}/cmdline.log" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -1)
+        if [ -n "${_amd_cmd:-}" ]; then
+            AMD_BOOT_CHK=1
+            _reqs="pci=realloc=off pci=bfsort iommu=pt numa_balancing=disable modprobe.blacklist=amdgpu"
+            case "${CPU_MODEL:-}" in *Intel*) _reqs="${_reqs} intel_iommu=on" ;; esac
+            for _rq in ${_reqs}; do
+                case " ${_amd_cmd} " in *" ${_rq} "*) : ;; *) AMD_BOOT_MISSING="${AMD_BOOT_MISSING}${AMD_BOOT_MISSING:+ / }${_rq}" ;; esac
+            done
+        fi
+    fi
+    for _ef in "${_osd_amd}/dmesg_amd.log" "${_osd_amd}/journal_amd_err.log"; do
+        [ -f "$_ef" ] || continue
+        AMD_DRV_ERR_SRC=1
+        _ef_body=$(grep -vE '^#|^$' "$_ef" 2>/dev/null)
+        [ -z "${_ef_body:-}" ] && continue
+        _ef_ben=$(printf '%s\n' "$_ef_body" | grep -ciE 'RAS early init service failure!.*ret:-95' 2>/dev/null || true)
+        AMD_DRV_ERR_BENIGN=$(( ${AMD_DRV_ERR_BENIGN:-0} + ${_ef_ben:-0} ))
+        _ef_err=$(printf '%s\n' "$_ef_body" | grep -viE 'RAS early init service failure!.*ret:-95' | grep -c . 2>/dev/null || true)
+        if [ "${_ef_err:-0}" -gt 0 ] 2>/dev/null; then
+            AMD_DRV_ERR=$(( ${AMD_DRV_ERR:-0} + _ef_err ))
+            [ -z "${AMD_DRV_ERR_FIRST:-}" ] && AMD_DRV_ERR_FIRST=$(printf '%s\n' "$_ef_body" | grep -viE 'RAS early init service failure!.*ret:-95' | head -1 | tr '|' '/' | head -c 140)
+        fi
+    done
 fi
 
 # ─── GPU XID 错误历史（v1.48.90）───

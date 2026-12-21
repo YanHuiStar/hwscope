@@ -123,6 +123,8 @@ bash modules/04_gpu.sh /path/output           # 单模块（调试）
 
 > 单模块调试：`bash modules/<NN>_<模块>.sh <输出目录>`；开关默认全开，在 `conf/hwscope.conf` 置 0 即关闭对应模块。
 
+**ROCm 7 / ROCm 10 兼容（v1.68.26）**：ROCm 7 机器同时带 `rocm-smi` 与新版 `amd-smi`（26.x），ROCm 10 只剩新版 `amd-smi`（27.x，无 rocm-smi）。采集端两路都落盘：rocm-smi 平铺 JSON + 新版 amd-smi `static/metric` 原始 JSON（`gpu_amd_new_schema.log`）+ `topology/firmware/bad-pages/process` 子命令日志；报告端用同一字段口径解析（两代结果对齐：型号 / SN / VBIOS / 最大功耗 / 显存 / 温度（热点）/ ECC / PCIe / xGMI 拓扑）。
+
 **GPU 多厂商适配器（v1.47.0）**：04 模块按 `GPU_PLATFORM` 分发到 `modules/gpu/adapter_<vendor>.sh`——NVIDIA（nvidia-smi，已真机验证）、AMD（amd-smi·rocm-smi）、昇腾（npu-smi）、Intel（xpu-smi）、寒武纪·壁仞·摩尔线程·沐曦·天数智芯（cnmon·bmt-smi·mthreads-gmi·mx-smi·ix-smi）。各适配器输出统一的 `gpu_inventory.csv`（列与 nvidia-smi 的 18 列一致），报告、显存魔改检测与 GPU PCIe 验收项跨厂商无需改动。厂商工具未安装时降级到 lspci 层兜底：PCIe 链路仍可判定，卡不丢失。工具依赖见 [DEPENDENCIES.md](DEPENDENCIES.md) §3.6。
 
 > **国产五家适配器已接入（v1.52.0）**：`detect_gpu_vendors`（`lib/platform.sh`）已补充寒武纪 / 壁仞 / 摩尔线程 / 沐曦 / 天数智芯的 lspci 厂商串映射，单厂商与 mixed 混插均分发到对应适配器（`04_gpu.sh`）。**厂商串待真机核对**——各厂 lspci vendor name 以真机输出为准校准；未匹配时回落 generic lspci 兜底，行为不劣于改动前。

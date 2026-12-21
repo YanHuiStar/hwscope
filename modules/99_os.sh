@@ -39,7 +39,8 @@ run_os() {
         "uname -a" "${dir}/uname.log" \
         "lsmod | grep --line-buffered -E 'nvidia|mlx5|mlx4|ipmi|i2c'" "${dir}/kernel_modules_gpu_net.log" \
         "lsmod" "${dir}/lsmod_all.log" \
-        "uptime" "${dir}/uptime.log"
+        "uptime" "${dir}/uptime.log" \
+        "cat /proc/cmdline" "${dir}/cmdline.log"
 
     # 1b. USB 设备列表（佐证 USB 网卡/外设/板载 USB 设备）
     if check_cmd lsusb; then
@@ -63,7 +64,9 @@ run_os() {
             "dmesg | grep --line-buffered -iE 'nvidia|nvswitch|mlx5|pcie|error|fail|temp|throttle'" \
                 "${dir}/dmesg_hardware.log" \
             "dmesg | grep --line-buffered -i nvidia" "${dir}/dmesg_nvidia.log" \
-            "dmesg | grep --line-buffered -iE 'nvswitch|fabric'" "${dir}/dmesg_nvswitch.log"
+            "dmesg | grep --line-buffered -iE 'nvswitch|fabric'" "${dir}/dmesg_nvswitch.log" \
+            "dmesg | grep --line-buffered -iE 'amdgpu|amdkfd|drm' | grep --line-buffered -iE 'error|fail|timeout|reset|warn|bug|oops|fault'" \
+                "${dir}/dmesg_amd.log"
     fi
 
     # 5b. 持久化内核日志（v1.48.90）——dmesg 是**环形缓冲，重启即丢**，而 XID 这类
@@ -78,7 +81,9 @@ run_os() {
             "journalctl -k --no-pager --since '7 days ago' 2>/dev/null | grep --line-buffered -iE 'Xid *(\(PCI|:)|NVRM: Xid' | tail -200" \
                 "${dir}/journal_xid.log" \
             "journalctl -k --no-pager --since '7 days ago' 2>/dev/null | grep --line-buffered -iE 'machine check|Hardware Error|mce:|MCA: |EDAC MC[0-9]+: [0-9]+ (CE|UE)' | tail -200" \
-                "${dir}/journal_mce.log"
+                "${dir}/journal_mce.log" \
+            "journalctl -k -p err --no-pager 2>/dev/null | grep --line-buffered -iE 'amdgpu|amdkfd|drm|GPU reset' | tail -200" \
+                "${dir}/journal_amd_err.log"
     fi
 
     # 6. 服务状态（条件执行：需 systemctl；v1.41.0 全量原则：status 全量落盘不截断）
@@ -158,6 +163,10 @@ run_os() {
     #   原实现把它们写在主 write_manifest 里，未产出时 manifest 指向不存在的文件，
     #   「真没采到」与「本来就不产出」无法区分。判据与 07_network 的 mlxlink_failures 一致。
     [ -f "${dir}/pcie_aer.log" ] && write_manifest --append "${dir}/manifest.txt" "pcie_aer" "pcie_aer.log"
+    # v1.68.26：AMD Instinct 验收指南基础健康检查用日志（条件产出才登记）
+    [ -f "${dir}/cmdline.log" ] && write_manifest --append "${dir}/manifest.txt" "cmdline" "cmdline.log"
+    [ -f "${dir}/dmesg_amd.log" ] && write_manifest --append "${dir}/manifest.txt" "dmesg_amd" "dmesg_amd.log"
+    [ -f "${dir}/journal_amd_err.log" ] && write_manifest --append "${dir}/manifest.txt" "journal_amd_err" "journal_amd_err.log"
     module_end "$MODULE_NAME"
 }
 

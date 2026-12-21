@@ -55,7 +55,9 @@ amd_new_schema_flat() {
                     if (p == "asic" && k == "market_name")     s_name[gpu] = v
                     if (p == "asic" && k == "asic_serial")     s_uid[gpu] = v
                     if (p == "bus"  && k == "bdf")             s_bdf[gpu] = v
+                    # v1.68.26：amd-smi 27.x（ROCm 10）叫 ifwi，26.x（ROCm 7）叫 vbios —— 两个都认
                     if (p == "ifwi" && k == "part_number")     s_vbios[gpu] = v
+                    if (p == "vbios" && k == "part_number")    s_vbios[gpu] = v
                     if (p == "board" && k == "product_serial") s_sn[gpu] = v
                     if (p == "driver" && k == "version")       s_drv[gpu] = v
                 }
@@ -66,10 +68,14 @@ amd_new_schema_flat() {
                 v = $0; sub(/^[ \t]*"[a-z_0-9]+"[ \t]*:[ \t]*/, "", v); sub(/[^0-9.].*/, "", v)
                 if (phase == 1) {
                     if (p == "vram.size" && k == "value")                   s_vram[gpu] = v
+                    # v1.68.26：ROCm 10: limit.ppt0.max_power_limit；ROCm 7: limit.max_power
                     if (p == "limit.ppt0.max_power_limit" && k == "value")  s_maxpwr[gpu] = v
+                    if (p == "limit.max_power" && k == "value")             s_maxpwr[gpu] = v
                 }
                 if (phase == 2) {
                     if (p == "power.socket_power" && k == "value")   m_pwr[gpu] = v
+                    if (p == "temperature.hotspot" && k == "value")  m_hot[gpu] = v
+                    if (p == "temperature.edge" && k == "value")     m_edge[gpu] = v
                     if (p == "temperature.mem" && k == "value")      m_tmem[gpu] = v
                     if (p == "usage.gfx_activity" && k == "value")   m_use[gpu] = v
                     if (p == "ecc" && k == "total_correctable_count")     m_ce[gpu] = v
@@ -85,9 +91,12 @@ amd_new_schema_flat() {
                 if (g > 0) inv = inv ","
                 bytes = sprintf("%.0f", (s_vram[g] + 0) * 1048576)
                 tmem = (m_tmem[g] == "" ? "N/A" : m_tmem[g])
+                # v1.68.26：junction 用 hotspot（无则 edge → mem）——与 rocm-smi 的
+                #   "Temperature (Sensor junction) (C)"（=热热点）同语义；memory 单列
+                thot = (m_hot[g] != "" ? m_hot[g] : (m_edge[g] != "" ? m_edge[g] : tmem))
                 pwr  = (m_pwr[g] == "" ? "N/A" : m_pwr[g])
                 use  = (m_use[g] == "" ? "N/A" : m_use[g])
-                inv = inv sprintf("\"card%d\": {\"Card Series\": \"%s\", \"Unique ID\": \"%s\", \"VRAM Total Memory (B)\": \"%s\", \"Temperature (Sensor junction) (C)\": \"%s\", \"Current Socket Graphics Package Power (W)\": \"%s\", \"GPU use (%%)\": \"%s\"}", g, s_name[g], s_uid[g], bytes, tmem, pwr, use)
+                inv = inv sprintf("\"card%d\": {\"Card Series\": \"%s\", \"Unique ID\": \"%s\", \"VRAM Total Memory (B)\": \"%s\", \"Temperature (Sensor junction) (C)\": \"%s\", \"Temperature (Sensor memory) (C)\": \"%s\", \"Current Socket Graphics Package Power (W)\": \"%s\", \"GPU use (%%)\": \"%s\"}", g, s_name[g], s_uid[g], bytes, thot, tmem, pwr, use)
             }
             print inv "}"
             full = "{"
