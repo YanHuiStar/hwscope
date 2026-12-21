@@ -95,6 +95,8 @@ CPU 逐颗、内存逐条、GPU 逐卡（含板号、PCI ID、BDF、VBIOS）、�
 `01234567890123456789AB`）。占位值不写进概览，段内标「未填充」并附注说明；
 JSON `hgx_board_sn_placeholder=true`。
 
+> **Redfish 能力快照（v1.68.39）**：采集时顺手存三份只读快照——`bmc/redfish_service_root.log`（`/redfish/v1/`，顶层接口/服务清单）、`bmc/redfish_jsonschemas.log`（`/redfish/v1/JsonSchemas`，支持的 schema 清单）、`bmc/redfish_metadata.log`（`/redfish/v1/$metadata`，CSDL 架构定义，78~112KB）。均为单次 GET（4 台 BMC 实测每项 0.2~5s），与其它 Redfish 采集并行执行；用于事后判定某台机器发布/支持哪些 Redfish 接口与字段，不参与报告渲染。
+
 > **带外清单（Redfish，v1.67.14）**：BMC 段新增一行「PCIe 设备 / 网卡 / 内存条 / 存储控制器 / Fabric / 软件组件」
 > 的**条数**（来自 `bmc/redfish_extra.log`），用于和带内清单（lspci / ibstat / dmidecode / smartctl）对账；
 > JSON 落 `bmc.redfish_extra_counts`。目前只给计数与逐件原始记录，交叉校验结论留待后续版本。

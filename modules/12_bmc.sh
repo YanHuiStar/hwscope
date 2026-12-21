@@ -209,7 +209,10 @@ run_bmc() {
             "curl -sk --connect-timeout 5 --max-time 30 --netrc-file '${NETRC_TMP}' https://${BMC_IP}/redfish/v1/Managers 2>&1" "${dir}/redfish_managers.log" \
             "bash ${SCRIPT_DIR}/../tools/redfish_chassis_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_chassis.log" \
             "bash ${SCRIPT_DIR}/../tools/redfish_extra_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_extra.log" \
-            "bash ${SCRIPT_DIR}/../tools/redfish_fw_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_fw_versions.log"  # v1.54.22：分层收集（各厂 Redfish 路径不同）
+            "bash ${SCRIPT_DIR}/../tools/redfish_fw_list.sh ${BMC_IP} '${NETRC_TMP}'" "${dir}/redfish_fw_versions.log" \
+            "curl -sk --connect-timeout 5 --max-time 30 --netrc-file '${NETRC_TMP}' 'https://${BMC_IP}/redfish/v1/' 2>&1" "${dir}/redfish_service_root.log" \
+            "curl -sk --connect-timeout 5 --max-time 30 --netrc-file '${NETRC_TMP}' 'https://${BMC_IP}/redfish/v1/JsonSchemas' 2>&1" "${dir}/redfish_jsonschemas.log" \
+            "curl -sk --connect-timeout 5 --max-time 30 --netrc-file '${NETRC_TMP}' 'https://${BMC_IP}/redfish/v1/\$metadata' 2>&1" "${dir}/redfish_metadata.log"  # v1.68.39：服务能力快照（接口清单/架构，均为单次 GET）
         # v1.68.25：AMI MegaRAC BMC 的 Web 后端 API（不是 Redfish）——实测 ASUS ESC N8-E11 的
         #   Redfish 不暴露 HGX 资源，但 /api/host_inventory/* 有 HGX 固件清单与模组底板型号；
         #   非 AMI BMC 会登录失败快速退出（不产生文件、不影响其它采集）
@@ -219,7 +222,7 @@ run_bmc() {
         # v1.67.10：**这个并行块已被「行尾注释 + 漏续行符」搞坏过两次**（一次 chassis、一次 extra）——
         #   漏续行符会把后面那对挤出参数列表、单独成命令失败，而且**没有任何报错**（实测那轮
         #   bmc/redfish_fw_versions.log 直接缺失，报告少了固件合规/Redfish 明细）。加运行期自检：
-        for _rf_exp in redfish_system redfish_managers redfish_chassis redfish_extra redfish_fw_versions; do
+        for _rf_exp in redfish_system redfish_managers redfish_chassis redfish_extra redfish_fw_versions redfish_service_root redfish_jsonschemas redfish_metadata; do
             [ -f "${dir}/${_rf_exp}.log" ] || \
                 echo -e "${YELLOW}[WARN]${NC} Redfish 采集产物缺失: ${_rf_exp}.log（检查 run_and_log_parallel 参数配对/续行符）" >&2
         done
@@ -263,6 +266,9 @@ write_manifest "${dir}/manifest.txt" \
     [ -f "${dir}/redfish_chassis.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_chassis" "redfish_chassis.log" 2>/dev/null
     [ -f "${dir}/redfish_extra.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_extra" "redfish_extra.log" 2>/dev/null
     [ -f "${dir}/redfish_fw_versions.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_fw_versions" "redfish_fw_versions.log"
+    [ -f "${dir}/redfish_service_root.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_service_root" "redfish_service_root.log"
+    [ -f "${dir}/redfish_jsonschemas.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_jsonschemas" "redfish_jsonschemas.log"
+    [ -f "${dir}/redfish_metadata.log" ] && write_manifest --append "${dir}/manifest.txt" "redfish_metadata" "redfish_metadata.log"
     [ -f "${dir}/ami_fw_versions.log" ] && write_manifest --append "${dir}/manifest.txt" "ami_fw_versions" "ami_fw_versions.log"
     [ -f "${dir}/ami_gpubaseboard.log" ] && write_manifest --append "${dir}/manifest.txt" "ami_gpubaseboard" "ami_gpubaseboard.log"
     module_end "$MODULE_NAME"
