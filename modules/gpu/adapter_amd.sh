@@ -37,6 +37,10 @@ _amd_build_new_schema() {   # 从 run_and_log 的 static/metric 日志重建 con
     return 0
 }
 
+_amd_help_has_cmd() {   # $1=help 文本 $2=子命令名（按行首命令词精确匹配；避免 desc 里出现同词误判）
+    printf '%s\n' "$1" | grep -qE "^[[:space:]]*${2}([[:space:]]|$)"
+}
+
 _amd_collect_smi_all() {    # $1=dir $2=amd-smi $3=only|flat（only=无 rocm-smi，主数据源就是新版 amd-smi）
     local dir="$1" smi="$2" mode="${3:-flat}"
     local helps jobs=()
@@ -47,17 +51,20 @@ _amd_collect_smi_all() {    # $1=dir $2=amd-smi $3=only|flat（only=无 rocm-smi
         "$smi bad-pages --json" "${dir}/gpu_amd_badpages.log"
         "$smi process --json"   "${dir}/gpu_amd_process.log"
     )
-    [[ "$helps" == *"list"* ]]      && jobs+=("$smi list -e --json" "${dir}/gpu_amd_list.log")
-    [[ "$helps" == *"xgmi"* ]]      && jobs+=("$smi xgmi --json"    "${dir}/gpu_amd_xgmi.log")
-    [[ "$helps" == *"partition"* ]] && jobs+=("$smi partition --json" "${dir}/gpu_amd_partition.log")
-    [[ "$helps" == *"metric"* ]]    && jobs+=("$smi metric -e --json" "${dir}/gpu_amd_metric_e.log")
+    _amd_help_has_cmd "$helps" list      && jobs+=("$smi list -e --json" "${dir}/gpu_amd_list.log")
+    _amd_help_has_cmd "$helps" xgmi      && jobs+=("$smi xgmi --json"    "${dir}/gpu_amd_xgmi.log")
+    _amd_help_has_cmd "$helps" partition && jobs+=("$smi partition --json" "${dir}/gpu_amd_partition.log")
+    _amd_help_has_cmd "$helps" metric    && jobs+=("$smi metric -e --json" "${dir}/gpu_amd_metric_e.log")
+    # v1.68.37：help 里还发现 node（ROCm 7.2.4+/10：节点电源 + UBB 底板温度/gtt）与 fabric（ROCm 10：UALoE/UALink）
+    _amd_help_has_cmd "$helps" node      && jobs+=("$smi node --json"    "${dir}/gpu_amd_node.log")
+    _amd_help_has_cmd "$helps" fabric    && jobs+=("$smi fabric --json"  "${dir}/gpu_amd_fabric.log")
     if [ "$mode" = "only" ]; then
-        [[ "$helps" == *"topology"* ]] && jobs+=("$smi topology --json" "${dir}/gpu_amd_topo.log")
-        [[ "$helps" == *"firmware"* ]] && jobs+=("$smi firmware --json" "${dir}/gpu_amd_fw.log")
+        _amd_help_has_cmd "$helps" topology && jobs+=("$smi topology --json" "${dir}/gpu_amd_topo.log")
+        _amd_help_has_cmd "$helps" firmware && jobs+=("$smi firmware --json" "${dir}/gpu_amd_fw.log")
     else
         # 平铺路径主口径仍是 rocm-smi（gpu_amd_topo/fw.log）——amd-smi 版本另存 _amdsmi 后缀，不覆盖
-        [[ "$helps" == *"topology"* ]] && jobs+=("$smi topology --json" "${dir}/gpu_amd_topo_amdsmi.log")
-        [[ "$helps" == *"firmware"* ]] && jobs+=("$smi firmware --json" "${dir}/gpu_amd_fw_amdsmi.log")
+        _amd_help_has_cmd "$helps" topology && jobs+=("$smi topology --json" "${dir}/gpu_amd_topo_amdsmi.log")
+        _amd_help_has_cmd "$helps" firmware && jobs+=("$smi firmware --json" "${dir}/gpu_amd_fw_amdsmi.log")
     fi
     run_and_log_parallel 6 "${jobs[@]}"
     _amd_build_new_schema "$dir" || true
@@ -74,6 +81,17 @@ _amd_collect_rocm_extras() {   # $1=dir $2=rocm-smi；支持性按 --help 探测
     [[ "$helps" == *"--showmemorypartition"* ]] && jobs+=("$smi --showmemorypartition --json" "${dir}/gpu_amd_mpart.log")
     [[ "$helps" == *"--showmetrics"* ]]          && jobs+=("$smi --showmetrics --json" "${dir}/gpu_amd_metrics.log")
     [[ "$helps" == *"--showenergycounter"* ]]    && jobs+=("$smi --showenergycounter --json" "${dir}/gpu_amd_energy.log")
+    # v1.68.37：把 help 里其余只读 show 选项合并成一条 misc 采集（排除会阻塞的 --showevents、
+    #   不兼容 JSON 的 --showhw、图形界面 --showtempgraph；按 help 探测存在才加入）
+    local _misc=() _f
+    for _f in --showvbios --showid --showbw --showgpuclocks --showprofile --showmaxpower \
+              --showmemoverdrive --showoverdrive --showperflevel --showclkvolt --showclkfrq \
+              --showmemuse --showvoltage --showreplaycount --showvc --shownodesbw; do
+        [[ "$helps" == *"$_f"* ]] && _misc+=("$_f")
+    done
+    [ "${#_misc[@]}" -gt 0 ] && jobs+=("$smi ${_misc[*]} --json" "${dir}/gpu_amd_rocm_misc.log")
+    # --showhw 不支持 --json（NOT_SUPPORTED），只读表格（node/DID/GUID/GFX ver/RAS 使能/VBIOS/BUS/分区）单独存文本
+    [[ "$helps" == *"--showhw"* ]] && jobs+=("$smi --showhw" "${dir}/gpu_amd_hw.log")
     [ "${#jobs[@]}" -gt 0 ] && run_and_log_parallel 6 "${jobs[@]}"
     return 0
 }
@@ -149,6 +167,8 @@ run_gpu_amd() {
                     "gpu_amd_xgmi" "gpu_amd_xgmi.log" \
                     "gpu_amd_partition" "gpu_amd_partition.log" \
                     "gpu_amd_metric_e" "gpu_amd_metric_e.log" \
+                    "gpu_amd_node" "gpu_amd_node.log" \
+                    "gpu_amd_fabric" "gpu_amd_fabric.log" \
                     "gpu_amd_topo" "gpu_amd_topo.log" \
                     "gpu_amd_fw" "gpu_amd_fw.log" \
                     "gpu_amd_badpages" "gpu_amd_badpages.log" \
@@ -280,6 +300,10 @@ run_gpu_amd() {
         "gpu_amd_mpart" "gpu_amd_mpart.log" \
         "gpu_amd_metrics" "gpu_amd_metrics.log" \
         "gpu_amd_energy" "gpu_amd_energy.log" \
+        "gpu_amd_node" "gpu_amd_node.log" \
+        "gpu_amd_fabric" "gpu_amd_fabric.log" \
+        "gpu_amd_hw" "gpu_amd_hw.log" \
+        "gpu_amd_rocm_misc" "gpu_amd_rocm_misc.log" \
         "gpu_amd_ras_orig" "gpu_amd_ras.orig.log"
     for _df in "${dir}"/gpu_amd_*_detail.json; do
         [ -f "$_df" ] || continue
