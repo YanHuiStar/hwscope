@@ -392,7 +392,27 @@ echo -e "\033[0;32m========================================\033[0m"
 echo -e "\033[0;32m  远程采集完成\033[0m"
 [ -n "$PULLED_DIR" ] && echo "  采集目录: ${PULLED_DIR}"
 [ -z "$PULLED_DIR" ] && echo "  采集目录: (未定位到本次采集目录，请检查 ${LOCAL_OUT}/remote_output/)"
-echo "  报告: $(ls "${PULLED_DIR}"/hwscope_report.* 2>/dev/null | xargs -r -n1 basename | tr '\n' ' ')"
+# v1.68.41：报告行改为输出「报告归档包」完整路径（对应下面的日志归档包；归档包已包含
+#   hwscope_report.{json,md,txt,html}，比逐个列 4 个文件名更有用）。归档包缺失时才回退旧文件名列表。
+_sn=""; [ -n "$PULLED_DIR" ] && _sn=$(basename "$PULLED_DIR")
+_rep_arc=""
+if [ -n "$_sn" ] && [ "${#MOVED_ARCS[@]}" -gt 0 ]; then
+    for _a in "${MOVED_ARCS[@]}"; do
+        case "$_a" in
+            *-report.tar.gz)
+                case "$(basename "$_a")" in "${_sn}-"*) _rep_arc="$_a"; break ;; esac ;;
+        esac
+    done
+fi
+if [ -z "$_rep_arc" ] && [ -n "$_sn" ]; then
+    _rep_arc=$(ls -t "${SCRIPT_DIR}/logs/remote_logs/report/${_sn}"-*-report.tar.gz \
+                     "${SCRIPT_DIR}/logs/remote_logs/${_sn}"-*-report.tar.gz 2>/dev/null | head -1)
+fi
+if [ -n "$_rep_arc" ]; then
+    echo "  报告归档包: ${_rep_arc}"
+elif [ -n "$PULLED_DIR" ]; then
+    echo "  报告: $(ls "${PULLED_DIR}"/hwscope_report.* 2>/dev/null | xargs -r -n1 basename | tr '\n' ' ')"
+fi
 # v1.53.6：补归档包路径 —— 回拉时同时把远端 logs/ 归档到 logs/remote_logs/<SN>-<时间戳>.tar.gz，
 #   但完成信息此前只报"采集目录 + 报告"，用户拿不到归档包位置（历史留存/复算报告要用它）。
 #   用本次机器目录名（SN）前缀匹配 + 取最新，避免多台机器历史归档混选。

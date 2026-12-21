@@ -674,8 +674,29 @@ try {
     Write-Host "  远程采集完成" -ForegroundColor Green
     if ($pulled) {
         Write-Host "  采集目录: $($pulled.FullName)"
-        $reports = Get-ChildItem $pulled.FullName -Filter "hwscope_report.*" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
-        if ($reports) { Write-Host "  报告: $($reports -join ' ')" }
+        # v1.68.41：报告行改为输出「报告归档包」完整路径（对应下面的日志归档包；归档包已包含
+        #   hwscope_report.{json,md,txt,html}，比逐个列 4 个文件名更有用）。归档包缺失时才回退旧文件名列表。
+        $reportArc = $null
+        $repList = @($movedArchives | Where-Object {
+            $_ -match '\.tar\.gz$' -and $_ -match '-report\.tar\.gz$' -and
+            ((Split-Path $_ -Leaf) -like "$($pulled.Name)-*")
+        })
+        if ($repList.Count -gt 0) { $reportArc = $repList[0] }
+        if (-not $reportArc) {
+            foreach ($rd in @((Join-Path $ProjectDir "logs\remote_logs\report"), (Join-Path $ProjectDir "logs\remote_logs"))) {
+                if (Test-Path $rd) {
+                    $cand = Get-ChildItem $rd -Filter "$($pulled.Name)-*-report.tar.gz" -ErrorAction SilentlyContinue |
+                            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+                    if ($cand) { $reportArc = $cand.FullName; break }
+                }
+            }
+        }
+        if ($reportArc) {
+            Write-Host "  报告归档包: $reportArc"
+        } else {
+            $reports = Get-ChildItem $pulled.FullName -Filter "hwscope_report.*" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
+            if ($reports) { Write-Host "  报告: $($reports -join ' ')" }
+        }
         # v1.53.6: also report the archive path -- pull also archives remote logs/ into
         #   logs/remote_logs\<SN>-<timestamp>.tar.gz, which the completion banner never mentioned.
         #   Match by this machine's folder name (SN) prefix + newest, so other machines' archives are not picked.

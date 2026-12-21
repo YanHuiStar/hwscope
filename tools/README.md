@@ -233,9 +233,9 @@ bash tools/remote_collect.sh -H root@<host> --bmc-ip <BMC-IP> --bmc-user admin -
   与本地采集的 `rm -rf` 语义一致。旧实现保留目录并检测残留，实测归档常被人工移走而落入「不删」分支，
   旧文件（本次未采的模块、已拔掉的外设日志）被报告端按文件名当本次数据读取，且从报告外观看不出来。
   历史留存由 `logs/remote_logs/` 的归档承担。
-- **完成信息**（v1.53.6）：打印本次采集目录、报告与归档包的完整路径。v1.53.19 起按本轮实际写入的机器
+- **完成信息**（v1.53.6；v1.68.41 报告行改印「报告归档包」完整路径 `logs/remote_logs/report/<机器ID>-<时间戳>-report.tar.gz`，对应下面的日志归档包）：打印本次采集目录、报告归档包与归档包的完整路径。v1.53.19 起按本轮实际写入的机器
   目录（`_REPLACED`）定位：原实现用 `find … hwscope_report.json | head -1`，多台并发采集时会印成另一台。
-- **输出**：`output/remote_output/<机器ID>/`（对标本地 `output/<SN>/`）；归档包 `logs/remote_logs/<机器ID>-<时间戳>.tar.gz`。
+- **输出**：`output/remote_output/<机器ID>/`（对标本地 `output/<SN>/`）；日志归档包 `logs/remote_logs/<机器ID>-<时间戳>.tar.gz`；报告归档包 `logs/remote_logs/report/<机器ID>-<时间戳>-report.tar.gz`。
 - **Windows 版**：`tools/win/remote_collect.ps1` / `.bat`，长参数命名与 Linux 版一致（`--BmcIp` / `--BmcUser` / `--HgxBmcIp` / `--HgxBmcUser`；单横线 `-BmcIp` 等价可用）。
 
 #### 远程推送包含 `tools/bin`（v1.66.5）

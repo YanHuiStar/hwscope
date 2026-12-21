@@ -91,10 +91,11 @@ tools\win\remote_collect.bat -H root@<host> --BmcIp <BMC-IP> --HgxBmcIp <HGX-BMC
 | 产物 | 路径 |
 |------|------|
 | 采集结果 | `output\remote_output\<机器ID>\`（对标本地 `output\<SN>\`） |
-| 归档包 | `logs\remote_logs\<机器ID>-<时间戳>.tar.gz` |
+| 日志归档包 | `logs\remote_logs\<机器ID>-<时间戳>.tar.gz` |
+| 报告归档包 | `logs\remote_logs\report\<机器ID>-<时间戳>-report.tar.gz` |
 | 报告 | `output\remote_output\<机器ID>\hwscope_report.{json,md,txt,html}` |
 
-完成信息会打印本次采集目录、报告与归档包完整路径（v1.53.6）。v1.53.19 起按本轮实际写入的机器目录
+完成信息会打印本次采集目录、报告归档包与日志归档包完整路径（v1.53.6；v1.68.41 起报告行改印报告归档包路径，归档包缺失时才回退报告文件名列表）。v1.53.19 起按本轮实际写入的机器目录
 （`$replacedSNs`）定位：原实现用「回拉前后目录差集」，多台并发采集时每台都会看到其他机器新建的目录，
 `$newDirs[0]` 可能取到另一台，导致横幅印成别台的 SN 与归档包。
 
