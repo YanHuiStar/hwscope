@@ -813,6 +813,40 @@ if [ "${GPU_BADPAGES_HEALTH:-}" = "warn" ] && [ "${GPU_ECC_AMD_RAS:-0}" = "1" ] 
     GPU_ECC_VERDICT="WARN"
 fi
 
+# ─── v1.68.32：AMD GPU 模组（OAM 卡）板级 FRU —— amd-smi static board 段 ───
+#   board.product_serial = 该 OAM 卡序列号（= GPU 明细的 SN）；
+#   board.model_number / fru_id / product_name 是板号与 FRU 标识（如板号 102-G3623xx-0C）。
+#   说明：AMD OAM 平台**没有 HMC**（HMC 是 NVIDIA HGX 的管理控制器）；GPU 底板（UBB）FRU
+#   在 ASRockRack 8U8M-TURIN2 等平台带内未暴露（IPMI FRU 只有 Builtin ID 0，amd-smi 无此项）。
+AMD_BOARD_ROWS=""
+_amd_ns_log="${GPU_DIR}/gpu_amd_new_schema.log"
+if [ "${GPU_PLATFORM:-}" = "amd" ] && [ -f "${_amd_ns_log}" ]; then
+    AMD_BOARD_ROWS=$(awk '
+        /^# --- amd-smi metric/ { exit }
+        /"gpu"[ 	]*:[ 	]*[0-9]+/ {
+            v=$0; sub(/.*"gpu"[ 	]*:[ 	]*/, "", v); sub(/[^0-9].*/, "", v); g=v+0
+            if (g > mx) mx = g
+        }
+        /"board"[ 	]*:[ 	]*\{/ { inb=1; next }
+        inb && /^[ 	]*\},?[ 	]*$/ { inb=0 }
+        inb {
+            k=$0; sub(/^[ 	]*"/, "", k); sub(/".*/, "", k)
+            if (k == "product_name" || k == "model_number" || k == "fru_id" || k == "product_serial") {
+                v=$0; sub(/^[ 	]*"[^"]*"[ 	]*:[ 	]*"/, "", v); sub(/".*/, "", v)
+                if (k == "product_name")   pn[g] = v
+                if (k == "model_number")   mn[g] = v
+                if (k == "fru_id")         fi[g] = v
+                if (k == "product_serial") sn[g] = v
+            }
+        }
+        END {
+            if (mx < 0) exit 1
+            for (i = 0; i <= mx; i++)
+                if ((i in sn) || (i in mn) || (i in fi))
+                    printf "%d|%s|%s|%s|%s\n", i, pn[i], mn[i], fi[i], sn[i]
+        }' "${_amd_ns_log}" 2>/dev/null)
+fi
+
 # ─── v1.68.26：AMD Instinct 验收指南基础健康检查（Kernel Boot Arguments / Driver Errors）───
 #   来源：AMD Instinct Customer Acceptance Guide — Basic system health checks
 #     · 内核启动参数要求 pci=realloc=off pci=bfsort iommu=pt numa_balancing=disable

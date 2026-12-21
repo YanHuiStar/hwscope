@@ -695,7 +695,26 @@ $(if [ -n "${GPU_XID:-}" ]; then
     echo '```'
 fi)
 
-$( _ml=0; [ "${GPU_COUNT:-0}" -ge 4 ] 2>/dev/null && _ml=1; printf '%s' "${PLATFORM:-}" | grep -qE 'SXM|OAM|_head' && _ml=1; if [ "$_ml" -eq 1 ] && [ "${REDFISH_OK:-0}" -ne 1 ] && [ -z "${HGX_BOARD_SN:-}" ] && [ -z "${HMC_CARD_SN:-}" ]; then echo "## 模组"; echo ""; echo "> 本次**未采集带外（Redfish）**：模组底板 / HMC 的 SN 与部件号只能从 BMC 带外读取，当前只有带内数据。"; echo "> 如需该段信息，重采时加 --bmc-ip <BMC地址>，或用 --gpu-baseboard-sn 手工录入底板 SN。"; echo ""; fi )
+$( _ml=0; [ "${GPU_COUNT:-0}" -ge 4 ] 2>/dev/null && _ml=1; printf '%s' "${PLATFORM:-}" | grep -qE 'SXM|OAM|_head' && _ml=1
+   # v1.68.32：AMD 平台不走 HGX/HMC 口径——单独输出 AMD OAM 模组段；仅 NVIDIA/其它平台保留「带外未采集」提示
+   if [ "${GPU_PLATFORM:-}" = "amd" ]; then
+       if [ -n "${AMD_BOARD_ROWS:-}" ]; then
+           echo "## 模组"; echo ""
+           echo "> **AMD OAM 平台没有 HMC**（HMC 是 NVIDIA HGX 模组的带外管理控制器，本平台不适用）。"
+           echo "> 下表为每张 GPU 模组（OAM 卡）的板级 FRU（取自 amd-smi static board：product_name / model_number / fru_id / product_serial）。"
+           echo "> 模组**底板（UBB）**的 FRU 序列号在本平台带内未暴露（IPMI FRU 仅 Builtin ID 0、SDR 仅有 UBB 温度/功耗传感器、amd-smi 无 UBB 字段）——需 BMC 带外/厂商工具或实物标签确认。"
+           echo ""
+           echo "| # | GPU 模组 | 板号 (model_number) | FRU ID | SN (board.product_serial) |"
+           echo "|---|----------|----------------------|--------|---------------------------|"
+           printf '%s\n' "${AMD_BOARD_ROWS}" | while IFS='|' read -r _bg _bpn _bmn _bfi _bsn; do
+               [ -z "${_bg:-}" ] && continue
+               echo "| ${_bg} | ${_bpn:-—} | ${_bmn:-—} | ${_bfi:-—} | ${_bsn:-—} |"
+           done
+           echo ""
+       fi
+   elif [ "$_ml" -eq 1 ] && [ "${REDFISH_OK:-0}" -ne 1 ] && [ -z "${HGX_BOARD_SN:-}" ] && [ -z "${HMC_CARD_SN:-}" ]; then
+       echo "## 模组"; echo ""; echo "> 本次**未采集带外（Redfish）**：模组底板 / HMC 的 SN 与部件号只能从 BMC 带外读取，当前只有带内数据。"; echo "> 如需该段信息，重采时加 --bmc-ip <BMC地址>，或用 --gpu-baseboard-sn 手工录入底板 SN。"; echo ""
+   fi )
 $(if [ -n "${HGX_BOARD_MODEL:-}${HGX_BOARD_SN:-}${CHASSIS_ROWS:-}${HMC_CARD_SN:-}" ]; then
     echo ""
     echo "## 模组"
