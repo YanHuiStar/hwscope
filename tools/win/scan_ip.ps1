@@ -169,6 +169,47 @@ function Get-DeviceKind {
     return '仅 ICMP（端口被过滤）'
 }
 
+# ── v1.68.24：Invoke-PlinkSSH —— 带**超时**的 plink 调用 ──
+#   教训：旧实现直接 `$rscript | & $plink ...`，plink 没有任何超时参数；某台主机的 SSH 端口
+#   接受 TCP 后不回 banner（或链路半通），plink 会一直等 → 整个扫描"卡在「查询 BMC 地址…」"
+#   不动（实测 11 台里若有一台无响应就永远不返回，且期间没有任何进度输出）。
+#   改为 .NET Process：写 stdin → 异步读 stdout/stderr（防管道满死锁）→ WaitForExit(ms) 超时就 Kill。
+function Invoke-PlinkSSH {
+    param([string]$PlinkExe, [string[]]$ArgList, [string]$InputText, [int]$TimeoutMs = 12000)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $PlinkExe
+    $q = @()
+    foreach ($a in $ArgList) {
+        if ("$a" -match '[\s"]') { $q += '"' + ("$a" -replace '"', '\"') + '"' } else { $q += "$a" }
+    }
+    $psi.Arguments = ($q -join ' ')
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $pr = New-Object System.Diagnostics.Process
+    $pr.StartInfo = $psi
+    try { [void]$pr.Start() } catch {
+        $m = "plink 启动失败: " + $_.Exception.Message
+        return [PSCustomObject]@{ TimedOut = $false; Output = @($m); Text = $m }
+    }
+    try { $pr.StandardInput.Write($InputText); $pr.StandardInput.Close() } catch { }
+    $outTask = $pr.StandardOutput.ReadToEndAsync()
+    $errTask = $pr.StandardError.ReadToEndAsync()
+    if (-not $pr.WaitForExit($TimeoutMs)) {
+        try { $pr.Kill() } catch { }
+        return [PSCustomObject]@{ TimedOut = $true; Output = @(); Text = '' }
+    }
+    $so = ''; $se = ''
+    try { $so = $outTask.Result } catch { }
+    try { $se = $errTask.Result } catch { }
+    $lines = @()
+    if ($so) { $lines += @($so -split "\r?\n") }
+    if ($se) { $lines += @($se -split "\r?\n") }
+    return [PSCustomObject]@{ TimedOut = $false; Output = $lines; Text = ($so + "`n" + $se) }
+}
+
 # ── v1.68.8：-Cred 给定时，对可 SSH 的主机查询 BMC 地址（主机 IP ↔ BMC IP 对应） ──
 #    SSH 后端优先级（都不影响扫描本身，缺了只 WARN）：
 #      ① tools\win\bin\plink.exe —— 仓库自带 PuTTY plink（MIT，见 docs/NOTICE.md），不依赖 Python
@@ -268,32 +309,43 @@ fi
             #   于是所有主机都拿不到 key）。改为向 plink 自己要：-batch 且不带 -hostkey 时，
             #   plink 会把 "The server's … key fingerprint is:  SHA256:…" 打在报错里 → 解析出来
             #   再带 -hostkey 连（TOFU：首次见到的这台主机密钥即被信任）。
+            $sshTot = $sshHosts.Count
+            $sshIdx = 0
             foreach ($ip in $sshHosts) {
+                $sshIdx++
+                Write-Host ("  [{0}/{1}] {2} ..." -f $sshIdx, $sshTot, $ip) -NoNewline -ForegroundColor Gray
                 $res = ""
                 # ① 先"问"主机指纹（hostkey 校验发生在认证之前，随便用第一个凭据的密码文件即可）
                 $fp = $null
+                $fpTo = $false
                 $fc = "$Cred".Split(",")[0].Trim()
                 if ($fc -match '/') {
                     $fu, $fpw = $fc -split '/', 2
                     $tmpProbe = [System.IO.Path]::GetTempFileName()
                     try {
                         [System.IO.File]::WriteAllText($tmpProbe, $fpw)
-                        $probeOut = @($rscript | & $plink -batch -ssh -pwfile $tmpProbe -l $fu $ip "sh -s" 2>&1)
-                        $ptxt = ($probeOut -join "`n")
-                        if ($ptxt -match '(SHA256:[A-Za-z0-9+/=]+)') { $fp = $Matches[1] }
+                        $prb = Invoke-PlinkSSH -PlinkExe $plink -ArgList @('-batch', '-ssh', '-pwfile', $tmpProbe, '-l', $fu, $ip, 'sh -s') -InputText $rscript -TimeoutMs 8000
+                        $fpTo = $prb.TimedOut
+                        if ($prb.Text -match '(SHA256:[A-Za-z0-9+/=]+)') { $fp = $Matches[1] }
                     } finally {
                         Remove-Item $tmpProbe -Force -ErrorAction SilentlyContinue
                     }
                 }
-                if (-not $fp) { $bmcMap[$ip] = "拿不到主机密钥指纹（plink 未返回指纹）"; continue }
+                if (-not $fp) {
+                    $bmcMap[$ip] = if ($fpTo) { "SSH 无响应（8s 超时）" } else { "拿不到主机密钥指纹（plink 未返回指纹）" }
+                    Write-Host (" -> " + $bmcMap[$ip]) -ForegroundColor Yellow
+                    continue
+                }
                 foreach ($item in ($Cred -split ',')) {
                     $item = "$item".Trim(); if ($item -notmatch '/') { continue }
                     $u, $p = $item -split '/', 2
                     $tmp = [System.IO.Path]::GetTempFileName()
                     try {
                         [System.IO.File]::WriteAllText($tmp, $p)
-                        $out = @($rscript | & $plink -batch -ssh -hostkey $fp -pwfile $tmp -l $u $ip "sh -s" 2>&1)
-                        $txt = ($out -join "`n")
+                        $rr = Invoke-PlinkSSH -PlinkExe $plink -ArgList @('-batch', '-ssh', '-hostkey', $fp, '-pwfile', $tmp, '-l', $u, $ip, 'sh -s') -InputText $rscript -TimeoutMs 12000
+                        if ($rr.TimedOut) { $res = "SSH 无响应（12s 超时）"; break }
+                        $out = $rr.Output
+                        $txt = $rr.Text
                         if ($txt -match 'Access denied|Authentication failed|Authentication rejected') { $res = "认证失败"; continue }
                         if ($txt -match 'Network error|timed out|Connection (refused|reset)|Unable to open connection|host key|Connection abandoned') { $res = "SSH 连接失败/超时"; break }
                         $chans = @()
@@ -320,6 +372,7 @@ fi
                 }
                 if (-not $res) { $res = "认证失败" }
                 $bmcMap[$ip] = $res
+                Write-Host (" -> " + $res) -ForegroundColor $(if ($res -match '\d+\.\d+\.\d+\.\d+') { 'Gray' } else { 'Yellow' })
             }
         } elseif ($backend -eq "python") {
             $helper = Join-Path $PSScriptRoot "scan_ip_bmc.py"
