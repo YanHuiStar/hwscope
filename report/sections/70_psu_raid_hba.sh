@@ -817,7 +817,7 @@ if [ -f "$_fru_src" ]; then
             PSU_CPU_RAPL="CPU 功耗（RAPL）: ${_rapl_pkg}"
             [ -n "$_rapl_other" ] && PSU_CPU_RAPL="${PSU_CPU_RAPL}（另有 ${_rapl_other}）"
         else
-            PSU_CPU_RAPL="CPU 功耗（RAPL）: $(printf '%s\n' "$_rapl_out_s" | paste -sd' · ' -)"
+            PSU_CPU_RAPL="CPU 功耗（RAPL）: $(printf '%s\n' "$_rapl_out_s" | join_lines ' · ')"
         fi
     fi
     # PSU 尾注文本（变量拼接，避免 $( ) 命令替换剥离尾换行导致排版空行堆积）
@@ -912,7 +912,7 @@ RAID_CACHE_POLICY=""
 for _cf in "${RAID_DIR}"/storcli_c*_cv.log; do
     [ -f "$_cf" ] || continue
     _cp=$(grep -iE "Current Cache Policy|Cache Policy" "$_cf" 2>/dev/null | head -2 \
-        | sed -E 's/.*[:=][[:space:]]*//' | sed 's/[[:space:]]*$//' | paste -sd' / ' -)
+        | sed -E 's/.*[:=][[:space:]]*//' | sed 's/[[:space:]]*$//' | join_lines ' / ')
     [ -n "$_cp" ] && RAID_CACHE_POLICY="${RAID_CACHE_POLICY}${_cp}; "
 done
 [ -n "$RAID_CACHE_POLICY" ] && RAID_CACHE_POLICY=$(echo "$RAID_CACHE_POLICY" | sed 's/; *$//')

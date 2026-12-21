@@ -274,3 +274,12 @@ hw_board_sn_disp() {
     [ -n "${BMC_BOARD_SN:-}" ] && v="$BMC_BOARD_SN"
     printf '%s' "$v"
 }
+
+# v1.68.20：按分隔符拼接多行——替代 `paste -sd'<多字节分隔符>'`。
+#   GNU paste 的 -d 列表按**字节**处理：多字节分隔符会被拆开（`、`(e3 80 81) →
+#   a e3 b 80 c），产生非法 UTF-8；下游 `grep` 见非法字节即进入 binary 模式、
+#   **把该行整行丢掉**（实测验收清单「SEL 事件」WARN 行凭空消失，而计数仍是 16 项：
+#   通过 15 / 警告 1）。awk 按字节透传字面量，输出始终合法 UTF-8。
+join_lines() {  # $1=分隔符（可多字节）
+    awk -v sep="$1" '{ if (NR>1) printf "%s", sep; printf "%s", $0 } END { if (NR>0) printf "\n" }'
+}

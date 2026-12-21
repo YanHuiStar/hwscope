@@ -1021,13 +1021,18 @@ if [ "${SEL_CRIT_RECOVERED:-0}" -gt 0 ] 2>/dev/null; then
 fi
 
 # 自愈告警的事件描述（v1.68.17：验收文案直接点出是什么告警，如 Temperature HGX RTMER Temp）
+#   v1.68.20：只列 Critical 事件（与 SEL_CRIT_* 同口径：剔除非 Critical 的 Non-critical，实测把
+#   「Upper Non-critical going high」也列进「N 条 Critical（…）」里），且全部列出（原先 head -3
+#   会把第 4 个 GPU 截掉）；分隔用 join_lines（paste 多字节分隔符会产生非法 UTF-8）
 SEL_RECOVERED_DESC=""
 if [ "${SEL_CRIT_RECOVERED:-0}" -gt 0 ] 2>/dev/null; then
     SEL_RECOVERED_DESC=$(grep -v "^#" "${ipmi_sel_elist}" 2>/dev/null \
         | grep -vE "Could not open|Unable|No such file|command failed|device at /dev|^$" \
         | awk -F'|' '{st=$6; gsub(/^ +| +$/,"",st);
-              if (st=="Deasserted") { s=$4; e=$5; gsub(/^ +| +$/,"",s); gsub(/^ +| +$/,"",e); print s " " e }}' \
-        | sort -u | head -3 | paste -sd'、' -)
+              if (st=="Deasserted") { s=$4; e=$5; gsub(/^ +| +$/,"",s); gsub(/^ +| +$/,"",e);
+                  ee=tolower(e); gsub(/non-critical|non critical/,"",ee);
+                  if (ee ~ /critical|fatal|non-recoverable|nonrecoverable/) print s " " e }}' \
+        | sort -u | join_lines '、')
 fi
 
 # SEL 告警级事件明细（只列 Critical/Error/PCIe/告警类，过滤 Boot/Timestamp 等常规噪声事件）
