@@ -25,7 +25,10 @@
   可选：SSH 账号/密码，格式 账号/密码（多个用逗号分隔、按顺序尝试），如 root/123456。
   给定时：对「22 端口开着」的主机尝试 SSH 登录，在远端执行 ipmitool lan print 1..11 读出该机的
   BMC 地址，并在结果表新增「BMC」列 + 末尾打印「主机 ↔ BMC」对应清单（方便知道哪个带内 IP
-  对应哪个带外 BMC）。密码只经环境变量传给助手脚本 scan_ip_bmc.py，不进命令行、不写 CSV。
+  对应哪个带外 BMC）。一台机开了多个 BMC 通道（带外 + 共享/OCP）会出现多个 IP：按 ipmitool
+  读到的各通道地址归并成「同机」分组（同一台机器的 IP 标同一个 G 编号，见结果表「同机」列与
+  末尾「BMC 查询成功」表下的 G 说明）。密码只经环境变量传给助手脚本 scan_ip_bmc.py，不进
+  命令行、不写 CSV。
   SSH 后端：优先仓库自带 tools\win\bin\plink.exe（PuTTY，MIT）；没有时用本机 python+paramiko，
   有 python 缺 paramiko 会自动 pip install paramiko，装不上/都没有则提示原因并跳过 BMC 查询。
 .EXAMPLE
@@ -316,6 +319,49 @@ fi
     }
 }
 
+# ── v1.68.21：同机分组（哪些 IP 属于同一台机器） ──
+#   问题：一台机启用多个 BMC 通道（带外 + 共享网口/OCP）会扫出多个 IP，主表各占一行，
+#   看不出哪几个属于同一台机。依据 = -Cred 走 SSH 读到的 ipmitool lan print 1..11：
+#   一台主机的所有 BMC 通道 IP 属同一台机器；若两台 SSH 主机读到同一 BMC IP（双网口同机），
+#   同样并成一组。用并查集把「主机 IP ↔ BMC 通道 IP」连起来，每个连通分量 = 一台机器，
+#   依次编号 G1/G2…；主表「同机」列所有成员填同一编号，末尾 G 说明列出主机与各通道地址。
+#   没加 -Cred / 读不到 BMC 的机器无法判定归属（同机列 = —）。
+$ipGroup = @{}       # IP -> G 编号
+$hostChans = @{}     # 主机 IP -> @(@{IP;Ch;Src})
+$groupRows = @()     # 逐通道行（组/主机/BMC/通道/来源）
+if ($bmcMap.Count -gt 0) {
+    foreach ($h in $bmcMap.Keys) {
+        $v = "$($bmcMap[$h])"
+        $chans = @()
+        foreach ($m in [regex]::Matches($v, '(\d+\.\d+\.\d+\.\d+) \(ch(\d+)(?:,\s*([^)]*))?\)')) {
+            $chans += [PSCustomObject]@{ IP = $m.Groups[1].Value; Ch = $m.Groups[2].Value; Src = $m.Groups[3].Value.Trim() }
+        }
+        if ($chans.Count -gt 0) { $hostChans[$h] = $chans }
+    }
+    $par = @{}
+    $rootOf = { param($x) while ($par.ContainsKey($x) -and $par[$x] -ne $x) { $x = $par[$x] }; return $x }
+    foreach ($h in $hostChans.Keys) {
+        if (-not $par.ContainsKey($h)) { $par[$h] = $h }
+        foreach ($c in $hostChans[$h]) {
+            if (-not $par.ContainsKey($c.IP)) { $par[$c.IP] = $c.IP }
+            $ra = & $rootOf $h; $rb = & $rootOf $c.IP
+            if ($ra -ne $rb) { $par[$rb] = $ra }
+        }
+    }
+    $gi = 0
+    $rootLabel = @{}
+    foreach ($h in @($hostChans.Keys | Sort-Object { [int]($_ -split '\.')[-1] })) {
+        $r = & $rootOf $h
+        if (-not $rootLabel.ContainsKey($r)) { $gi++; $rootLabel[$r] = "G$gi" }
+        $g = $rootLabel[$r]
+        $ipGroup[$h] = $g
+        foreach ($c in $hostChans[$h]) {
+            $ipGroup[$c.IP] = $g
+            $groupRows += [PSCustomObject]@{ 组 = $g; 主机 = $h; BMC = $c.IP; 通道 = "ch$($c.Ch)"; 来源 = $c.Src }
+        }
+    }
+}
+
 # ── 输出结果 ──
 Write-Host ""
 Write-Host ("=" * 60)
@@ -331,7 +377,11 @@ foreach ($ip in ($alive.Keys | Sort-Object { [int]($_ -split '\.')[-1] })) {
     if ($openPorts.ContainsKey($ip)) { $op = @($openPorts[$ip] | Sort-Object) }
     $portStr = if ($op.Count -gt 0) { ($op -join ' ') } elseif ($portList.Count -gt 0) { '（无）' } else { '—' }
     $kind = if ($portList.Count -gt 0) { Get-DeviceKind -OpenPorts $op -Ttl $ttl } else { $os }
-    if ($Cred) {
+    if ($Cred -and $ipGroup.Count -gt 0) {
+        $bmc = if ($bmcMap.ContainsKey($ip)) { $bmcMap[$ip] } else { '—' }
+        $grp = if ($ipGroup.ContainsKey($ip)) { $ipGroup[$ip] } else { '—' }
+        $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind; 同机 = $grp; BMC = $bmc }
+    } elseif ($Cred) {
         $bmc = if ($bmcMap.ContainsKey($ip)) { $bmcMap[$ip] } else { '—' }
         $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind; BMC = $bmc }
     } else {
@@ -348,22 +398,23 @@ if ($portList.Count -gt 0 -and $results.Count -gt 0) {
     Write-Host ""
     Write-Host ("小结: 带 IPMI/623 $bmcCount 台 ｜ 可 SSH/22 $sshCount 台 ｜ 有 Web/443 $webCount 台") -ForegroundColor Cyan
     if ($Cred -and $bmcMap.Count -gt 0) {
-        # v1.68.13：成功的结果单独一张表（原先是一行「A → X ｜ B → Y」，多了难看）
-        $okRows = @()
-        foreach ($k in ($bmcMap.Keys | Sort-Object { [int]($_ -split '\.')[-1] })) {
-            $v = "$($bmcMap[$k])"
-            if ($v -match '^\d+\.\d+\.\d+\.\d+') {
-                $okRows += [PSCustomObject]@{ 主机 = $k; BMC = $v }
-            }
-        }
+        # v1.68.21：按「通道」逐行列出（旧版一台主机一行把多个通道挤在一格），并带「组」列
+        $okHostN = $hostChans.Count
         Write-Host ""
-        if ($okRows.Count -gt 0) {
-            Write-Host "BMC 查询成功（主机 → BMC）:" -ForegroundColor Cyan
-            $okRows | Format-Table -AutoSize
+        if ($groupRows.Count -gt 0) {
+            Write-Host "BMC 查询成功（主机 → BMC 通道；同组 = 同一台机器）:" -ForegroundColor Cyan
+            $groupRows | Sort-Object @{Expression = { [int]($_.组 -replace 'G', '') }}, @{Expression = { [int]($_.通道 -replace 'ch', '') }}, 主机 |
+                Select-Object 组, 主机, BMC, 通道, 来源 | Format-Table -AutoSize
+            # 每组一行：主机 + 该机全部 BMC 通道 IP（与主表「同机」列的 G 编号对应）
+            foreach ($g in @($groupRows | Group-Object 组 | Sort-Object { [int]($_.Name -replace 'G', '') })) {
+                $hs = @($g.Group | Select-Object -ExpandProperty 主机 -Unique)
+                $bs = @($g.Group | ForEach-Object { if ($_.来源) { "$($_.BMC) ($($_.通道), $($_.来源))" } else { "$($_.BMC) ($($_.通道))" } } | Select-Object -Unique)
+                Write-Host ("  {0} = 主机 {1} ← BMC {2}" -f $g.Name, ($hs -join ' / '), ($bs -join ' / ')) -ForegroundColor Gray
+            }
         } else {
             Write-Host "BMC 查询：无成功结果（原因见上表 BMC 列）" -ForegroundColor Yellow
         }
-        $failN = $bmcMap.Count - $okRows.Count
+        $failN = $bmcMap.Count - $okHostN
         if ($failN -gt 0) {
             Write-Host ("  另有 $failN 台未查到（认证失败/连接失败等，见上表 BMC 列）") -ForegroundColor Gray
         }
@@ -385,5 +436,7 @@ Write-Host "  2. 用 .\detect_bmc.ps1 -Hosts 进一步确认哪个是 BMC" -Fore
 Write-Host "  3. 直连时若本机网卡没 IP，先跑 .\nic_switch.ps1 -Action Set 设个同网段 IP" -ForegroundColor Gray
 Write-Host "  4. 端口判据: 623 是 IPMI 的标志性端口（BMC 带外）；22 是 SSH；443/80 是 Web 管理" -ForegroundColor Gray
 Write-Host "  5. 想直接看「主机 ↔ 它自己的 BMC」：加 -Cred root/123456（走 SSH 远端读 ipmitool lan print）" -ForegroundColor Gray
+Write-Host "  6. 一台机开了多个 BMC 通道（带外 + 共享/OCP）会出多个 IP：加 -Cred 后看结果表「同机」列，" -ForegroundColor Gray
+Write-Host "     同一 G 编号即同一台机器（G 说明 = 主机 + 该机各通道，见「BMC 查询成功」表下方）" -ForegroundColor Gray
 Write-Host "     623 标准走 UDP，本工具用 TCP 连接探测——能连上/被拒绝说明该端口有响应，连不上不代表没有 BMC" -ForegroundColor DarkGray
 Write-Host "     要确认 BMC 身份请用 .\detect_bmc.ps1（读 Redfish/IPMI 指纹），端口只是初筛" -ForegroundColor DarkGray
