@@ -582,6 +582,8 @@ $(if [ "$GPU_COUNT" -gt 0 ] || [ "$HEAD_NODE" -eq 1 ] || [ "${GPU_PCI_PRESENT:-0
     case "${GPU_PLATFORM:-}" in
         amd)
             echo "| RAS | ${GPU_RAS:-N/A} |"
+            # v1.68.31：AMD 显存坏页（= NVIDIA 退役行语义）单独一行，不与 RAS(ECC) 计数混算
+            [ -n "${GPU_BADPAGES_SUMMARY:-}" ] && echo "| 显存坏页 | ${GPU_BADPAGES_SUMMARY} |"
             ;;
         nvidia)
             _ecc_note=""

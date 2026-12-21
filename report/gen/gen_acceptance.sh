@@ -79,6 +79,7 @@ gen_acceptance() {
             "PCIe AER 错误")            echo 21 ;;   # 链路层错误，紧跟链路判定
             "AMD 启动参数")              echo 22 ;;
             "AMD 驱动错误")              echo 23 ;;
+            "AMD xGMI 互联")             echo 24 ;;
             # ② 部件（顺序对齐验收清单「硬件概览/配置单」：CPU → 内存 → GPU → 存储 → 电源 → 风扇）
             "CPU 配置一致")              echo 30 ;;
             "CPU MCE")                  echo 31 ;;   # 机器检查异常归 CPU
@@ -160,6 +161,9 @@ gen_acceptance() {
             add_item "AMD 启动参数" "INFO" "AMD Instinct 验收指南将内核启动参数列为必需（缺：${AMD_BOOT_MISSING}${_amd_opt_note}）——现阶段仅采集信息，保持现状不改配置；压测/性能验收前再按指南配置 GRUB 并重启（instinct.docs.amd.com/projects/system-acceptance → Kernel Parameters）"
         fi
     fi
+    if [ "${GPU_PLATFORM:-}" = "amd" ] && [ "${GPU_XGMI_HEALTH:-}" = "warn" ]; then
+        add_item "AMD xGMI 互联" "WARN" "${GPU_XGMI_SUMMARY:-xGMI 链路异常（详见 gpu_amd_topo.log）}"
+    fi
     if [ "${GPU_PLATFORM:-}" = "amd" ] && [ "${AMD_DRV_ERR_SRC:-0}" = "1" ]; then
         if [ "${AMD_DRV_ERR:-0}" -gt 0 ] 2>/dev/null; then
             add_item "AMD 驱动错误" "WARN" "dmesg/journal 检出 ${AMD_DRV_ERR} 条 amdgpu 驱动错误（${AMD_DRV_ERR_FIRST:-见 os/dmesg_amd.log}）——按 AMD 验收指南应排查并重装 amdgpu 驱动"
@@ -181,7 +185,7 @@ gen_acceptance() {
         异常) add_item "NVLink 互联" "FAIL" "存在降级链路${NVLINK_CRC:+，且有非零 CRC 错误}" ;;
         *)    case "${GPU_PLATFORM:-}" in
                   amd) if [ -n "${GPU_XGMI_SUMMARY:-}" ]; then
-                           add_item "NVLink 互联" "N/A" "AMD 平台无 NVLink（xGMI/Infinity Fabric 互联，拓扑日志已采集；链路健康判定待真机校准）" 1
+                           add_item "NVLink 互联" "N/A" "AMD 平台无 NVLink；${GPU_XGMI_SUMMARY}" 1
                        else
                            add_item "NVLink 互联" "N/A" "AMD 平台无 NVLink（Instinct 经 xGMI/Infinity Fabric 互联，不适用）" 1
                        fi ;;
@@ -193,7 +197,7 @@ gen_acceptance() {
                         elif [ "${GPU_PCI_PRESENT:-0}" -gt 0 ] 2>/dev/null; then
                             # v1.48.22：文案按 lspci 层厂商区分（原写死 NVIDIA）
                             case "${GPU_PCI_VENDOR:-}" in
-                                AMD) add_item "NVLink 互联" "N/A" "AMD 平台无 NVLink（xGMI/Infinity Fabric 互联，拓扑日志已采集；链路健康判定待真机校准）" 1 ;;
+                                AMD) add_item "NVLink 互联" "N/A" "AMD 平台无 NVLink；${GPU_XGMI_SUMMARY:-xGMI 拓扑未采集}" 1 ;;
                                 *)   if [ "${NVLINK_CAPABLE:-0}" -eq 0 ] 2>/dev/null; then
                                          # v1.48.40：无 NVLink 能力（消费卡）→ N/A 而非 WARN"驱动异常"
                                          add_item "NVLink 互联" "N/A" "该 GPU 无 NVLink 能力（消费级或无 NVLink 桥接的 PCIe 形态）" 1
@@ -667,7 +671,9 @@ gen_acceptance() {
         add_item "GPU ECC" "WARN" "ECC 已关闭（Mode=Disabled）——计数恒为 0，无法反映显存健康<br>数据中心卡应开启 ECC 以纠正单比特错误；恢复：nvidia-smi -i <卡号> -e 1 后重启，再复采确认"
     elif [ -n "${GPU_ECC_MODE:-}" ] || [ "${GPU_REMAP_FAIL:-0}" -gt 0 ] 2>/dev/null || [ "${GPU_REMAP_PEND:-0}" -gt 0 ] 2>/dev/null; then
         if [ "${GPU_ECC_AMD_RAS:-0}" = "1" ]; then
-            _ecc_desc="AMD RAS 单比特(CE) ${GPU_ECC_CORR_VOL:-?} / 双比特(UE) ${GPU_ECC_UNCORR_VOL:-?}（ROCm 口径，本次驱动加载以来）"
+            _ecc_desc="AMD RAS 单比特(CE) ${GPU_ECC_CORR_VOL:-?} / 双比特(UE) ${GPU_ECC_UNCORR_VOL:-?}（AMD RAS/ECC 计数，ROCm 口径）"
+            # v1.68.31：AMD 显存坏页（语义≈NVIDIA 退役行）并入 ECC 项说明
+            [ -n "${GPU_BADPAGES_SUMMARY:-}" ] && _ecc_desc="${_ecc_desc}；显存坏页 ${GPU_BADPAGES_SUMMARY}"
         else
         # v1.54.29：短标签 + 去掉 volatile/aggregate 英文（术语表有）；结论与建议分两行
         if [ -n "${GPU_ECC_MODE:-}" ]; then

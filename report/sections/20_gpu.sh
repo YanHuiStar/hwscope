@@ -720,18 +720,97 @@ if [ -f "${GPU_DIR}/gpu_ascend_hccs_topo.log" ] || [ -f "${GPU_DIR}/gpu_ascend_h
     GPU_ASCEND_NOTE="昇腾 Atlas 采集（npu-smi info/board/HCCS 拓扑/health 全量日志已落盘；HCCS 互联与健康判定解析待真机校准）"
 fi
 
-# ─── AMD xGMI/Infinity Fabric 互联摘要（v1.48.0；adapter_amd 落盘 --showtopo 拓扑日志）───
-# xGMI 链路健康判定【待真机校准】；当前做存在性摘要（有拓扑数据即显示，验收互联项据此 N/A 不计入）
-GPU_XGMI_SUMMARY=""
-if [ -f "${GPU_DIR}/gpu_amd_topo.log" ]; then
-    _xlinks=$(grep -oiE "xGMI|XGMI" "${GPU_DIR}/gpu_amd_topo.log" 2>/dev/null | wc -l)
-    if [ "${_xlinks:-0}" -gt 0 ] 2>/dev/null; then
-        # v1.68.26：不显示原始匹配次数——rocm-smi --showtopo 与 amd-smi topology JSON 的
-        #   xGMI 标记计数口径不同（28 vs 数十），两代工具会给出不同数字
-        GPU_XGMI_SUMMARY="xGMI/Infinity Fabric 互联拓扑已采集（链路健康判定待真机校准）"
-    else
-        GPU_XGMI_SUMMARY="xGMI 拓扑日志已采集（未检出 xGMI 标记，解析待真机校准）"
+# ─── AMD xGMI/Infinity Fabric 互联健康（v1.68.31：从「待真机校准」升级为真实判定）───
+#   两种拓扑日志格式都支持（实测两台 MI355X，8 卡全互联）：
+#   · ROCm 10 `amd-smi topology --json`：每个 GPU 有 8 个 links（SELF + 7 条 XGMI），
+#       link_type / link_status(ENABLED) / num_hops / bandwidth(76000-76000)
+#   · ROCm 7 `rocm-smi --showtopo --json`：system 段
+#       "(Topology) Link type between DRM devices i and j": "XGMI"（C(n,2)=28 对）+"Hops"=1
+#   判定：有向 XGMI 链路数应 = N×(N−1)（双向）、全部 ENABLED；或无向对数 = C(N,2) 且全 XGMI、hops=1。
+#   不满足 → WARN 摘要（验收侧据此出「AMD xGMI 互联」WARN），不再输出「待真机校准」占位话术。
+GPU_XGMI_SUMMARY=""; GPU_XGMI_HEALTH=""
+_topo_amd="${GPU_DIR}/gpu_amd_topo.log"
+if [ -f "${_topo_amd}" ]; then
+    _ngpu=${GPU_COUNT:-0}
+    if grep -q '"link_type"' "${_topo_amd}" 2>/dev/null; then
+        # amd-smi topology --json（每个 link 对象内 link_status 在 link_type 之前）
+        _xstat=$(awk '
+            /"link_status"/ { st=$0 }
+            /"link_type"/   { if ($0 ~ /"XGMI"/) { tot++; if (st ~ /ENABLED/) en++ } }
+            END { printf "%d %d", tot+0, en+0 }' "${_topo_amd}" 2>/dev/null)
+        _xtot=$(printf '%s' "$_xstat" | awk '{print $1+0}')
+        _xen=$(printf '%s' "$_xstat" | awk '{print $2+0}')
+        _nexp=$(( _ngpu * (_ngpu - 1) ))
+        if [ "${_xtot:-0}" -gt 0 ] 2>/dev/null; then
+            if [ "${_xtot}" -eq "${_nexp}" ] && [ "${_xen}" -eq "${_nexp}" ] && [ "$_ngpu" -ge 2 ] 2>/dev/null; then
+                GPU_XGMI_SUMMARY="xGMI/Infinity Fabric 全互联正常（${_ngpu} 卡，XGMI 链路 ${_xen}/${_xtot} 全部 ENABLED）"
+                GPU_XGMI_HEALTH="ok"
+            else
+                GPU_XGMI_SUMMARY="⚠️ xGMI 链路异常：XGMI ${_xen}/${_xtot} ENABLED（${_ngpu} 卡期望 ${_nexp} 条双向链路）——见 gpu_amd_topo.log"
+                GPU_XGMI_HEALTH="warn"
+            fi
+        fi
+    elif grep -q 'Link type between DRM devices' "${_topo_amd}" 2>/dev/null; then
+        # rocm-smi --showtopo --json（无向对）
+        _xtot=$(grep -oE '"\(Topology\) Link type between DRM devices [0-9]+ and [0-9]+"' "${_topo_amd}" 2>/dev/null | wc -l | tr -d ' ')
+        _xxgm=$(grep -oE '"\(Topology\) Link type between DRM devices [0-9]+ and [0-9]+"[[:space:]]*:[[:space:]]*"XGMI"' "${_topo_amd}" 2>/dev/null | wc -l | tr -d ' ')
+        _nhops=$(grep -oE '"\(Topology\) Hops between DRM devices [0-9]+ and [0-9]+"' "${_topo_amd}" 2>/dev/null | wc -l | tr -d ' ')
+        _xhop1=$(grep -oE '"\(Topology\) Hops between DRM devices [0-9]+ and [0-9]+"[[:space:]]*:[[:space:]]*"1"' "${_topo_amd}" 2>/dev/null | wc -l | tr -d ' ')
+        _nexp=$(( _ngpu * (_ngpu - 1) / 2 ))
+        if [ "${_xtot:-0}" -gt 0 ] 2>/dev/null; then
+            if [ "${_xxgm}" -eq "${_xtot}" ] && [ "${_xtot}" -ge "${_nexp}" ] && [ "${_xhop1}" -eq "${_nhops}" ] && [ "$_ngpu" -ge 2 ] 2>/dev/null; then
+                GPU_XGMI_SUMMARY="xGMI/Infinity Fabric 全互联正常（${_ngpu} 卡，${_xxgm}/${_xtot} 对 XGMI、hops=1）"
+                GPU_XGMI_HEALTH="ok"
+            else
+                GPU_XGMI_SUMMARY="⚠️ xGMI 链路异常：XGMI ${_xxgm}/${_xtot} 对、hops=1 的 ${_xhop1}/${_nhops}（${_ngpu} 卡期望 ${_nexp} 对）——见 gpu_amd_topo.log"
+                GPU_XGMI_HEALTH="warn"
+            fi
+        fi
     fi
+    if [ -z "${GPU_XGMI_SUMMARY:-}" ]; then
+        GPU_XGMI_SUMMARY="xGMI 拓扑日志已采集（未解析到 xGMI 互联字段，见 gpu_amd_topo.log）"
+        GPU_XGMI_HEALTH="unknown"
+    fi
+fi
+
+# ─── v1.68.31：AMD 显存坏页（bad-pages，语义对应 NVIDIA 的退役行，不是 RAS 计数）───
+#   amd-smi bad-pages：retired（已退役）/ pending（待退役）/ un_res（不可回收）三态，正常 = "No bad pages found."
+#   只读原始 JSON（gpu_amd_badpages.log）；有非空项 → WARN（与 NVIDIA 退役行同属"曾发生并已遮蔽/待处理"类）
+GPU_BADPAGES_SUMMARY=""; GPU_BADPAGES_HEALTH=""
+_bp_amd="${GPU_DIR}/gpu_amd_badpages.log"
+if [ -f "${_bp_amd}" ]; then
+    if grep -q '"retired"' "${_bp_amd}" 2>/dev/null; then
+        _bp_tot=$(grep -oE '"(retired|pending|un_res)"[[:space:]]*:' "${_bp_amd}" 2>/dev/null | wc -l | tr -d ' ')
+        _bp_ok=$(grep -oE '"(retired|pending|un_res)"[[:space:]]*:[[:space:]]*"No bad pages found\."' "${_bp_amd}" 2>/dev/null | wc -l | tr -d ' ')
+        if [ "${_bp_tot:-0}" -gt 0 ] 2>/dev/null; then
+            if [ "${_bp_ok}" -eq "${_bp_tot}" ]; then
+                GPU_BADPAGES_SUMMARY="0（retired / pending / un-res 均无）"
+                GPU_BADPAGES_HEALTH="ok"
+            else
+                GPU_BADPAGES_SUMMARY="⚠️ 检出坏页（retired/pending/un-res 非空，共 ${_bp_tot} 项中 ${_bp_ok} 项为空）——见 gpu_amd_badpages.log"
+                GPU_BADPAGES_HEALTH="warn"
+            fi
+        fi
+    elif grep -qiE 'No bad pages found|RETIRED:|PENDING:|UN_RES:' "${_bp_amd}" 2>/dev/null; then
+        _bp_tot=$(grep -ciE '^(RETIRED|PENDING|UN_RES):' "${_bp_amd}" 2>/dev/null || true)
+        _bp_ok=$(grep -ciE '^(RETIRED|PENDING|UN_RES):[[:space:]]*No bad pages found' "${_bp_amd}" 2>/dev/null || true)
+        if [ "${_bp_tot:-0}" -gt 0 ] 2>/dev/null; then
+            if [ "${_bp_ok}" -eq "${_bp_tot}" ]; then
+                GPU_BADPAGES_SUMMARY="0（retired / pending / un-res 均无）"
+                GPU_BADPAGES_HEALTH="ok"
+            else
+                GPU_BADPAGES_SUMMARY="⚠️ 检出坏页（retired/pending/un-res 非空）——见 gpu_amd_badpages.log"
+                GPU_BADPAGES_HEALTH="warn"
+            fi
+        fi
+    else
+        GPU_BADPAGES_SUMMARY="坏页日志已采集（未解析到 retired/pending/un-res 字段）"
+        GPU_BADPAGES_HEALTH="unknown"
+    fi
+fi
+# 坏页会让 AMD 的 GPU ECC 判定至少 WARN（PASS 时升级；FAIL 保持不变）
+if [ "${GPU_BADPAGES_HEALTH:-}" = "warn" ] && [ "${GPU_ECC_AMD_RAS:-0}" = "1" ] && [ "${GPU_ECC_VERDICT:-}" = "PASS" ]; then
+    GPU_ECC_VERDICT="WARN"
 fi
 
 # ─── v1.68.26：AMD Instinct 验收指南基础健康检查（Kernel Boot Arguments / Driver Errors）───
