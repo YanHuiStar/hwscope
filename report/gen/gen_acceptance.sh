@@ -154,7 +154,10 @@ gen_acceptance() {
             case "${CPU_MODEL:-}" in *Intel*) _amd_req_disp="${_amd_req_disp} / intel_iommu=on" ;; esac
             add_item "AMD 启动参数" "PASS" "已满足 AMD Instinct 验收指南必需项（${_amd_req_disp}）${_amd_opt_note}"
         else
-            add_item "AMD 启动参数" "WARN" "缺少 AMD Instinct 验收指南**必需**的内核启动参数：${AMD_BOOT_MISSING}${_amd_opt_note}——压测/性能验收前按指南配置 GRUB 并重启；仅采集信息时可不改"
+            # v1.68.30：现阶段（采集信息为主）不作为警告——指南把启动参数列为验收必需，
+            #   但缺失不影响只读采集（实测 8 卡枚举/PCIe/固件/遥感均正常）→ 记「提示」，
+            #   不计 WARN、不影响结论；压测/性能验收阶段再按指南配置 GRUB。
+            add_item "AMD 启动参数" "INFO" "AMD Instinct 验收指南将内核启动参数列为必需（缺：${AMD_BOOT_MISSING}${_amd_opt_note}）——现阶段仅采集信息，保持现状不改配置；压测/性能验收前再按指南配置 GRUB 并重启（instinct.docs.amd.com/projects/system-acceptance → Kernel Parameters）"
         fi
     fi
     if [ "${GPU_PLATFORM:-}" = "amd" ] && [ "${AMD_DRV_ERR_SRC:-0}" = "1" ]; then

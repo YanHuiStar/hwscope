@@ -668,7 +668,7 @@ SMBIOS 中存在地址未填充的槽位记录时，BIOS 写 `0000:00:00.0`，�
 **AMD 口径（v1.68.26 ROCm 7 / 10 兼容）**：AMD 不生成 `gpu_ecc_inventory.csv`，采集端把 RAS 计数写入 `gpu/gpu_amd_ras.log`（ROCm 10：新版 `amd-smi metric` 的 `ecc.total_*` 经 `lib/amd_schema.sh` 转换；ROCm 7：`amd-smi metric -e -P` 表格的 `TOTAL_CORRECTABLE_COUNT` / `TOTAL_UNCORRECTABLE_COUNT` / `REPLAY_COUNT`；老格式 `SINGLE_ECC` / `DOUBLE_ECC` / `rocm-smi --showrasinfo` / `--query-ecc` 仍兼容）。解析按优先级匹配并**统计命中数**——一个计数都没匹配到就只写「已采集（N 行）」，不再把未匹配当 0（旧实现 grep 区分大小写 + awk sum 恒出 0，ROCm 7 表格格式下 CE/UE 恒为假零）。温度列取**热点（junction/hotspot）**，无则 edge → 最后 memory（旧实现贪心匹配取到最后一个温度键，恒取显存温度，且两代工具键序不同结果不一致）。其它两代共用口径：SN/VBIOS 取 `gpu_amd_full.log`（ROCm 10 由 `ifwi.part_number` 转换，ROCm 7 由 `vbios.part_number` 转换或 rocm-smi 原值）、最大功耗 `limit.ppt0.max_power_limit` / `limit.max_power`、xGMI 拓扑 `gpu_amd_topo.log`（ROCm 10 由 `amd-smi topology --json` 采，供 xGMI 摘要）。
 另按 AMD Instinct 验收指南（Basic system health checks）增加两项 AMD 专属验收（仅 AMD 平台且对应采集日志存在时追加，旧采集不出现）：
 `AMD 启动参数`（校验 `os/cmdline.log`：**必需** pci=realloc=off / pci=bfsort / iommu=pt，Intel 主机另加 intel_iommu=on；
-**可选（optional）** numa_balancing=disable / modprobe.blacklist=amdgpu——缺必需项 → WARN，仅缺可选 → PASS 附注）、`AMD 驱动错误`（扫 `os/dmesg_amd.log` + `os/journal_amd_err.log`；
+**可选（optional）** numa_balancing=disable / modprobe.blacklist=amdgpu——缺必需项 → ℹ️ 提示（v1.68.30：现阶段采集为主，不计 WARN、不影响结论；压测/性能验收前应按指南配置），仅缺可选 → PASS 附注）、`AMD 驱动错误`（扫 `os/dmesg_amd.log` + `os/journal_amd_err.log`；
 已知良性 `RAS early init service failure! ret:-95`（EOPNOTSUPP，ROCm 10 启动每卡一条）不计错误，其它 amdgpu 错误 → WARN）；
 GPU PCIe 链路项并入 `DevSta` 的 `FatalErr+` 检查（命中 → 该卡记降级/FAIL）。
 
