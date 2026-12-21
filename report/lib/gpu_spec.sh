@@ -64,6 +64,9 @@
             # 188 系误录致报告"额定 188GB"与规格不符）
             # MI355X 281→288（实测 amd-smi vram.size=294896 MB=288GiB，8 卡 2304GiB 与官方 288GB HBM3E 吻合）
             *MI355X*)                echo "288" ;;
+            # v1.68.35：ROCm 7.2.4（amd-smi 26.2）等版本 board.product_name 写作
+            #   "AMD Instinct MI355 AC OAM"（无 X）→ 用 *MI355* 兜底同额定 288GiB
+            *MI355*)                 echo "288" ;;
             *MI325X*)                echo "250" ;;
             *MI300X*)                echo "192" ;;
             *MI250X*)                echo "125" ;;

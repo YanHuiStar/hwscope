@@ -53,6 +53,7 @@ amd_new_schema_flat() {
                 v = $0; sub(/^[ \t]*"[a-z_0-9]+"[ \t]*:[ \t]*"/, "", v); sub(/".*/, "", v)
                 if (phase == 1) {
                     if (p == "asic" && k == "market_name")     s_name[gpu] = v
+                    if (p == "board" && k == "product_name")   s_bprod[gpu] = v
                     if (p == "asic" && k == "asic_serial")     s_uid[gpu] = v
                     if (p == "bus"  && k == "bdf")             s_bdf[gpu] = v
                     # v1.68.26：amd-smi 27.x（ROCm 10）叫 ifwi，26.x（ROCm 7）叫 vbios —— 两个都认
@@ -89,6 +90,13 @@ amd_new_schema_flat() {
             inv = "{"
             for (g = 0; g <= maxg; g++) {
                 if (g > 0) inv = inv ","
+                # v1.68.35：ROCm 7.2.4 的 asic.market_name 对 MI355X 返回泛称「AMD Radeon Graphics」
+                #   （ROCm 7.0.2 / 10.1.0 正常）——泛称/N/A 时用 board.product_name 兜底
+                #   （同一张卡在这里是「AMD Instinct MI355 AC OAM」）。
+                nm = s_name[g]
+                if (nm == "" || nm == "N/A" || nm == "AMD Radeon Graphics" || nm == "Radeon Graphics" || nm == "AMD Radeon") {
+                    if (s_bprod[g] != "") nm = s_bprod[g]
+                }
                 bytes = sprintf("%.0f", (s_vram[g] + 0) * 1048576)
                 tmem = (m_tmem[g] == "" ? "N/A" : m_tmem[g])
                 # v1.68.26：junction 用 hotspot（无则 edge → mem）——与 rocm-smi 的
@@ -96,7 +104,7 @@ amd_new_schema_flat() {
                 thot = (m_hot[g] != "" ? m_hot[g] : (m_edge[g] != "" ? m_edge[g] : tmem))
                 pwr  = (m_pwr[g] == "" ? "N/A" : m_pwr[g])
                 use  = (m_use[g] == "" ? "N/A" : m_use[g])
-                inv = inv sprintf("\"card%d\": {\"Card Series\": \"%s\", \"Unique ID\": \"%s\", \"VRAM Total Memory (B)\": \"%s\", \"Temperature (Sensor junction) (C)\": \"%s\", \"Temperature (Sensor memory) (C)\": \"%s\", \"Current Socket Graphics Package Power (W)\": \"%s\", \"GPU use (%%)\": \"%s\"}", g, s_name[g], s_uid[g], bytes, thot, tmem, pwr, use)
+                inv = inv sprintf("\"card%d\": {\"Card Series\": \"%s\", \"Unique ID\": \"%s\", \"VRAM Total Memory (B)\": \"%s\", \"Temperature (Sensor junction) (C)\": \"%s\", \"Temperature (Sensor memory) (C)\": \"%s\", \"Current Socket Graphics Package Power (W)\": \"%s\", \"GPU use (%%)\": \"%s\"}", g, nm, s_uid[g], bytes, thot, tmem, pwr, use)
             }
             print inv "}"
             full = "{"

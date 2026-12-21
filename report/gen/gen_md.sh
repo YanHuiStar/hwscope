@@ -709,8 +709,8 @@ $( _ml=0; [ "${GPU_COUNT:-0}" -ge 4 ] 2>/dev/null && _ml=1; printf '%s' "${PLATF
                [ -n "${AMD_UBB_SRC:-}" ] && echo "| 来源 | ${AMD_UBB_SRC} |"
                echo ""
            else
-               echo "> 模组底板（UBB）的 FRU 序列号：带内未暴露（IPMI FRU 仅 Builtin、amd-smi 无 UBB 字段）；"
-               echo "> 该平台只有 BMC Redfish `/redfish/v1/Chassis/UBB` 有（重采时加 `--bmc-ip <BMC地址>`）。"
+               echo '> 模组底板（UBB）的 FRU 序列号：带内未暴露（IPMI FRU 仅 Builtin、amd-smi 无 UBB 字段）；'
+               echo '> 该平台只有 BMC Redfish `/redfish/v1/Chassis/UBB` 有（重采时加 `--bmc-ip <BMC地址>`）。'
                echo ""
            fi
            if [ -n "${AMD_BOARD_ROWS:-}" ]; then
