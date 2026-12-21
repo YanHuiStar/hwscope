@@ -145,10 +145,16 @@ gen_acceptance() {
 
     # 1b. AMD Instinct 验收指南基础健康检查（v1.68.26；仅 AMD 平台且有对应采集数据时追加）
     if [ "${GPU_PLATFORM:-}" = "amd" ] && [ "${AMD_BOOT_CHK:-0}" = "1" ]; then
+        _amd_opt_note=""
+        if [ -n "${AMD_BOOT_OPT_MISSING:-}" ]; then
+            _amd_opt_note="；指南标为 optional 的未配置：${AMD_BOOT_OPT_MISSING}"
+        fi
         if [ -z "${AMD_BOOT_MISSING:-}" ]; then
-            add_item "AMD 启动参数" "PASS" "内核启动参数符合 AMD Instinct 验收指南必需项（pci=realloc=off / pci=bfsort / iommu=pt / numa_balancing=disable / modprobe.blacklist=amdgpu）"
+            _amd_req_disp="pci=realloc=off / pci=bfsort / iommu=pt"
+            case "${CPU_MODEL:-}" in *Intel*) _amd_req_disp="${_amd_req_disp} / intel_iommu=on" ;; esac
+            add_item "AMD 启动参数" "PASS" "已满足 AMD Instinct 验收指南必需项（${_amd_req_disp}）${_amd_opt_note}"
         else
-            add_item "AMD 启动参数" "WARN" "缺少 AMD Instinct 验收指南要求的内核启动参数：${AMD_BOOT_MISSING}——建议按指南配置 GRUB 后重启再验收"
+            add_item "AMD 启动参数" "WARN" "缺少 AMD Instinct 验收指南**必需**的内核启动参数：${AMD_BOOT_MISSING}${_amd_opt_note}——压测/性能验收前按指南配置 GRUB 并重启；仅采集信息时可不改"
         fi
     fi
     if [ "${GPU_PLATFORM:-}" = "amd" ] && [ "${AMD_DRV_ERR_SRC:-0}" = "1" ]; then

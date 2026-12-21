@@ -742,7 +742,7 @@ fi
 #   已知良性：ROCm 10 驱动启动打印 `amdgpu ... RAS early init service failure! ret:-95`
 #     （ret:-95 = EOPNOTSUPP，平台未提供该 RAS 服务；实测同一批 ROCm 10 8 卡全有、ROCm 7 无，
 #      amd-smi RAS 计数正常 → 不计错误）
-AMD_BOOT_CHK=0; AMD_BOOT_MISSING=""
+AMD_BOOT_CHK=0; AMD_BOOT_MISSING=""; AMD_BOOT_OPT_MISSING=""
 AMD_DRV_ERR=0; AMD_DRV_ERR_BENIGN=0; AMD_DRV_ERR_SRC=0; AMD_DRV_ERR_FIRST=""
 _osd_amd="${OS_DIR:-${OUT}/os}"
 if [ "${GPU_PLATFORM:-}" = "amd" ]; then
@@ -750,10 +750,16 @@ if [ "${GPU_PLATFORM:-}" = "amd" ]; then
         _amd_cmd=$(grep -v '^#' "${_osd_amd}/cmdline.log" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -1)
         if [ -n "${_amd_cmd:-}" ]; then
             AMD_BOOT_CHK=1
-            _reqs="pci=realloc=off pci=bfsort iommu=pt numa_balancing=disable modprobe.blacklist=amdgpu"
+            # AMD Instinct 验收指南（Kernel Parameters）分两级：
+            #   必需：pci=realloc=off / pci=bfsort / iommu=pt（Intel 主机另加 intel_iommu=on）
+            #   可选：numa_balancing=disable / modprobe.blacklist=amdgpu（后者需开机后手动 modprobe amdgpu）
+            _reqs="pci=realloc=off pci=bfsort iommu=pt"
             case "${CPU_MODEL:-}" in *Intel*) _reqs="${_reqs} intel_iommu=on" ;; esac
             for _rq in ${_reqs}; do
                 case " ${_amd_cmd} " in *" ${_rq} "*) : ;; *) AMD_BOOT_MISSING="${AMD_BOOT_MISSING}${AMD_BOOT_MISSING:+ / }${_rq}" ;; esac
+            done
+            for _rq in numa_balancing=disable modprobe.blacklist=amdgpu; do
+                case " ${_amd_cmd} " in *" ${_rq} "*) : ;; *) AMD_BOOT_OPT_MISSING="${AMD_BOOT_OPT_MISSING}${AMD_BOOT_OPT_MISSING:+ / }${_rq}" ;; esac
             done
         fi
     fi
