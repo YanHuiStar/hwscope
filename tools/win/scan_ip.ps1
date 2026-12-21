@@ -175,6 +175,7 @@ function Get-DeviceKind {
 #      ② python + paramiko —— 没有 plink 时用；有 python 缺 paramiko 会自动 pip install paramiko，
 #         装不上就明说原因并跳过 BMC 查询
 $bmcMap = @{}
+$hostSn = @{}     # v1.68.23：SSH 主机 IP -> 机器序列号（dmidecode/system-serial-number）
 if ($Cred -and $openPorts.Count -gt 0) {
     $sshHosts = @()
     # v1.68.10：只对「Linux/Unix 主机（SSH）」这类做 SSH 查询（有 22、且没有 Web/IPMI 端口）。
@@ -229,6 +230,17 @@ if ($Cred -and $openPorts.Count -gt 0) {
             $rscript = @"
 SUDO=""
 [ "`$(id -u)" = "0" ] || SUDO="sudo -n"
+# v1.68.23：顺手读机器序列号（dmidecode system-serial-number；非 root 走 sudo -n，拿不到退回 sysfs）
+sn=""
+if command -v dmidecode >/dev/null 2>&1; then
+  sn=`$(`$SUDO dmidecode -s system-serial-number 2>/dev/null | head -1 | tr -d '\r')
+fi
+if [ -z "`$sn" ] && [ -r /sys/class/dmi/id/product_serial ]; then
+  sn=`$(cat /sys/class/dmi/id/product_serial 2>/dev/null | tr -d '\r')
+fi
+sn=`$(printf '%s' "`$sn" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+case "`$sn" in ""|*"Not Specified"*|*"Not Applicable"*|*"To Be Filled"*|*"None"*|*"Default string"*|*"Not Present"*) sn="" ;; esac
+echo "SN=`$sn"
 if command -v ipmitool >/dev/null 2>&1; then
   for c in 1 2 3 4 5 6 7 8 9 10 11; do
     `$SUDO ipmitool lan print `$c 2>/dev/null | awk -F: -v ch=`$c '
@@ -285,7 +297,10 @@ fi
                         if ($txt -match 'Access denied|Authentication failed|Authentication rejected') { $res = "认证失败"; continue }
                         if ($txt -match 'Network error|timed out|Connection (refused|reset)|Unable to open connection|host key|Connection abandoned') { $res = "SSH 连接失败/超时"; break }
                         $chans = @()
+                        $lnSn = ''
                         foreach ($ln in $out) {
+                            # v1.68.23：SN=<机器序列号>（可能为空）
+                            if ("$ln" -match '^SN=(.*)$') { $lnSn = $Matches[1].Trim() }
                             # v1.68.12：CH<ch>=<ip>|<source>（source: DHCP / Static，可空）
                             if ("$ln" -match '^CH(\d+)=([^|]+)\|(.*)$') {
                                 $bn = $Matches[2].Trim(); $bs = $Matches[3].Trim()
@@ -293,6 +308,7 @@ fi
                                 else     { $chans += "$bn (ch$($Matches[1]))" }
                             }
                         }
+                        if ($lnSn) { $hostSn[$ip] = $lnSn }
                         if ($txt -match 'NOIPMITOOL') { $res = "无 ipmitool" }
                         elseif ($chans.Count -gt 0) { $res = ($chans -join ' / ') }
                         elseif ($txt -match 'sudo') { $res = "权限不足（非 root 且无 sudo -n）" }
@@ -316,8 +332,11 @@ fi
                 Remove-Item Env:SCAN_BMC_HOSTS -ErrorAction SilentlyContinue
                 Remove-Item Env:SCAN_BMC_CREDS -ErrorAction SilentlyContinue
                 foreach ($line in @($out)) {
-                    if ("$line" -match "^\s*(\d+\.\d+\.\d+\.\d+)\t(.*)$") {
+                    # v1.68.23：ip<TAB>结果<TAB>机器SN（第 3 列可缺省/为空）
+                    if ("$line" -match "^\s*(\d+\.\d+\.\d+\.\d+)\t([^\t]*)(?:\t(.*))?$") {
                         $bmcMap[$matches[1]] = $matches[2].Trim()
+                        $sn2 = if ($matches.ContainsKey(3)) { "$($matches[3])".Trim() } else { '' }
+                        if ($sn2) { $hostSn[$matches[1]] = $sn2 }
                     }
                 }
             }
@@ -523,6 +542,7 @@ Write-Host ("=" * 60)
 Write-Host "在线主机 ($($alive.Count) 个，耗时 $($sw.Elapsed.TotalSeconds.ToString('0.0'))s)"
 Write-Host ("=" * 60)
 $results = @()
+$showSn = ($hostSn.Count -gt 0 -or $bmcIdent.Count -gt 0)
 foreach ($ip in ($alive.Keys | Sort-Object { [int]($_ -split '\.')[-1] })) {
     $reply = $alive[$ip]
     $ttl = $reply.Options.Ttl
@@ -533,17 +553,15 @@ foreach ($ip in ($alive.Keys | Sort-Object { [int]($_ -split '\.')[-1] })) {
     $portStr = if ($op.Count -gt 0) { ($op -join ' ') } elseif ($portList.Count -gt 0) { '（无）' } else { '—' }
     $kind = if ($portList.Count -gt 0) { Get-DeviceKind -OpenPorts $op -Ttl $ttl } else { $os }
     $grp = if ($ipGroup.ContainsKey($ip)) { $ipGroup[$ip] } else { '—' }
-    if ($Cred -and $ipGroup.Count -gt 0) {
-        $bmc = if ($bmcMap.ContainsKey($ip)) { $bmcMap[$ip] } else { '—' }
-        $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind; 同机 = $grp; BMC = $bmc }
-    } elseif ($Cred) {
-        $bmc = if ($bmcMap.ContainsKey($ip)) { $bmcMap[$ip] } else { '—' }
-        $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind; BMC = $bmc }
-    } elseif ($ipGroup.Count -gt 0) {
-        $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind; 同机 = $grp }
-    } else {
-        $results += [PSCustomObject]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind }
-    }
+    # v1.68.23：机器 SN 优先取 SSH 主机读数（-Cred），没有则取 BMC 身份表（-BmcCred Redfish）
+    $snv = ''
+    if ($hostSn.ContainsKey($ip)) { $snv = "$($hostSn[$ip])" }
+    elseif ($bmcIdent.ContainsKey($ip) -and $bmcIdent[$ip].SN) { $snv = "$($bmcIdent[$ip].SN)" }
+    $cols = [ordered]@{ IP = $ip; MAC = $mac; TTL = $ttl; 端口 = $portStr; 类型 = $kind }
+    if ($ipGroup.Count -gt 0) { $cols['同机'] = $grp }
+    if ($showSn) { $cols['机器SN'] = $(if ($snv) { $snv } else { '—' }) }
+    if ($Cred) { $cols['BMC'] = $(if ($bmcMap.ContainsKey($ip)) { $bmcMap[$ip] } else { '—' }) }
+    $results += [PSCustomObject]$cols
 }
 $results | Format-Table -AutoSize
 
@@ -606,7 +624,7 @@ Write-Host "  1. 在线设备里 TTL 64 + MAC 带常见 BMC 厂商前缀的，�
 Write-Host "  2. 用 .\detect_bmc.ps1 -Hosts 进一步确认哪个是 BMC" -ForegroundColor Gray
 Write-Host "  3. 直连时若本机网卡没 IP，先跑 .\nic_switch.ps1 -Action Set 设个同网段 IP" -ForegroundColor Gray
 Write-Host "  4. 端口判据: 623 是 IPMI 的标志性端口（BMC 带外）；22 是 SSH；443/80 是 Web 管理" -ForegroundColor Gray
-Write-Host "  5. 想直接看「主机 ↔ 它自己的 BMC」：加 -Cred root/123456（走 SSH 远端读 ipmitool lan print）" -ForegroundColor Gray
+Write-Host "  5. 想直接看「主机 ↔ 它自己的 BMC」/ 机器 SN：加 -Cred root/123456（走 SSH 远端读 ipmitool lan print + dmidecode 序列号）" -ForegroundColor Gray
 Write-Host "  6. 一台机开多个 BMC 通道（带外 + 共享/OCP）会出多个 IP：加 -Cred（读主机 OS 的 ipmitool）或" -ForegroundColor Gray
 Write-Host "     -BmcCred（读 BMC 的 Redfish 序列号/UUID，没装系统也行）后看结果表「同机」列：同 G 编号 = 同一台机器" -ForegroundColor Gray
 Write-Host "     623 标准走 UDP，本工具用 TCP 连接探测——能连上/被拒绝说明该端口有响应，连不上不代表没有 BMC" -ForegroundColor DarkGray
