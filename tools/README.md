@@ -276,6 +276,14 @@ sudo bash tools/gpu_baseboard_probe.sh --bmc-ip <IP> --bmc-pass '<pw>' [--expect
 fabricmanager 日志）。最后汇总所有 13–17 位候选并与 `--expect` 比对。
 **只读**：不停服务、不卸驱动、不写硬件。原始响应落在 `logs/gpu_baseboard_probe/<时间戳>/`。
 
+### `redfish_system_get.sh` — 取主机 System JSON（v1.68.38，只读）
+
+```bash
+bash tools/redfish_system_get.sh <BMC_IP> <NETRC_FILE>
+```
+
+各厂 `/Systems` 成员名不同：Dell/AMI 是 `System.Embedded.1`、ASRockRack AMD OAM 是 `System_0` + `UBB`、NVIDIA DGX 是 `Self`。原 `12_bmc.sh` 写死 `/Systems/System.Embedded.1`，在 ASRockRack 与 DGX BMC 上返回 404（`redfish_system.log` 成错误体，报告 BMC 一致性校验拿不到 BIOS/内存/CPU）。本脚本枚举 `/Systems` 的 **Members 数组**（只取 Members，不把 `CollectionCapabilities` 的 `Capabilities`/`ResourceZones` 当成员），优先选有非空 `BiosVersion` 的成员（避开 `UBB`），枚举失败才退回旧路径 `/Systems/System.Embedded.1`。stdout 输出选中成员原始 JSON（供 `12_bmc.sh` 落 `redfish_system.log`）。
+
 ### `redfish_discover.sh` — 查 BMC 支持哪些 Redfish 资源（v1.67.19，只读）
 
 ```bash
@@ -316,8 +324,8 @@ bash tools/redfish_extra_list.sh <BMC_IP> <NETRC_FILE>
 | `[ComponentIntegrity]` | SPDM 组件完整性度量（逐 GPU / NVSwitch / HMC 的 ERoT），用于判断固件是否被篡改 **(v1.67.20)** |
 
 **限流**：只对"顶部 chassis"下钻；单集合封顶（`RFX_CAP_*`，PCIeDevices/NetworkAdapters 16、Memory 24）；
-整轮时间预算 `RFX_BUDGET`（默认 90s）；便宜的段（Fabrics / Systems 下钻）先跑，重的设备类集合最后跑，
-预算耗尽时只丢重的、不丢关键项。实测一台 HGX B200 上 88s / 103 行。
+整轮时间预算 `RFX_BUDGET`（默认 480s，详细优先）；便宜的段（Fabrics / Systems 下钻）先跑，重的设备类集合最后跑，
+预算耗尽时只丢重的、不丢关键项。实测一台 HGX B200 上 88s / 103 行。v1.68.38 修：`[Members]` 只解析 Members 数组（不再把 CollectionCapabilities 的 Capabilities/ResourceZones 当 Systems 成员）；`[Assembly]` 循环补尾换行（单条记录/最后一条不再被 read 丢掉）。
 
 报告端：BMC 段显示「带外清单（Redfish）」计数行，JSON 落 `bmc.redfish_extra_counts`。
 

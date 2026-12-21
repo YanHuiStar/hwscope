@@ -76,7 +76,13 @@ _jget() {
         | head -1 | sed 's/.*:[[:space:]]*//; s/"//g' \
         | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
 }
-_ids_of() { printf '%s' "$1" | grep -oE "/redfish/v1/[A-Za-z0-9_]+/[A-Za-z0-9_.-]+" | sed 's|.*/||' | sort -u; }
+_ids_of() {   # v1.68.38：只取 Members 数组——原全文正则会捡到 CollectionCapabilities 的
+              #   Capabilities/ResourceZones 等链接（实测 ASRockRack /Systems），当作成员产生假行
+    printf '%s' "$1" | tr -d '\r\n' \
+        | sed 's/.*"Members"[[:space:]]*:[[:space:]]*\[//; s/\].*//' \
+        | grep -oE '"@odata\.id"[[:space:]]*:[[:space:]]*"/redfish/v1/[A-Za-z0-9_]+/[A-Za-z0-9_.-]+"' \
+        | sed 's|.*/||; s|"||g' | sort -u
+}
 # v1.67.14：**嵌套集合**（/Chassis/Self/PCIeDevices、/Systems/Self/Memory…）必须按"集合 URL + /成员"
 #   来取 id —— 旧实现用上面那条正则，只认一级集合，对嵌套集合会取到父级 id（Self），
 #   于是 PCIeDevices/NetworkAdapters/Drives/Processors/Memory/Storage/EthernetInterfaces 全部采空（实测）。
@@ -180,7 +186,7 @@ for id in $CH_IDS; do
     _budget_left || break
     s=$(_g "https://${BMC_IP}/redfish/v1/Chassis/${id}/Assembly")
     case "$s" in ""|*'"error"'*) ;; *)
-        printf '%s' "$s" | tr -s ' ' | sed 's/},{/}\n{/g' | while IFS= read -r rec; do
+        printf '%s\n' "$s" | tr -s ' ' | sed 's/},{/}\n{/g' | while IFS= read -r rec; do   # v1.68.38：补尾换行，否则单条记录/最后一条被 read 丢掉
             mid=$(printf '%s' "$rec" | grep -oE '"MemberId"[[:space:]]*:[[:space:]]*"?[A-Za-z0-9_.-]+"?' | head -1 | sed 's/.*:[[:space:]]*//; s/"//g')
             md=$(printf '%s'  "$rec" | grep -oE '"Model"[[:space:]]*:[[:space:]]*"[^"]*"'      | head -1 | sed 's/.*:[[:space:]]*"//; s/"$//')
             pn=$(printf '%s'  "$rec" | grep -oE '"PartNumber"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/.*:[[:space:]]*"//; s/"$//')

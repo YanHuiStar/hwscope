@@ -95,6 +95,7 @@ bash test/report.sh logs/test/<SN>/       # 由压测日志生成报告
 |------|------|----------------|
 | `remote_collect.sh` | 远程采集：tar 推送 → 远端执行 → 结果回拉（`--bmc-pass` 明文密码 / 账户与地址可留空自动探测）| `-H user@host` · `--no-sudo` · `-o <目录>` · `--install <1,2,...>` · `--bmc-ip` / `--bmc-user` / `--hgx-bmc-ip` / `--hgx-bmc-user`；其余参数透传 `hwscope.sh` |
 | `remote_run.sh` | 多机命令执行 / 推送文件 / 推送执行脚本 / 日志回拉 | `-H`（可多台） · `-c` · `--push <本地> <远端>` · `--script <本地脚本>` · `--pull-logs <远端路径>` · `-o`；v1.43.0 由 `remote_batch.sh` 改名 |
+| `redfish_system_get.sh` | 取主机 System JSON（v1.68.38，只读）：枚举 `/Systems` Members，选有非空 `BiosVersion` 的成员（避开 `UBB`），旧路径 `System.Embedded.1` 仅作兜底 | `<BMC_IP> <NETRC_FILE>`；stdout 输出选中成员原始 JSON |
 | `redfish_fw_list.sh` | Redfish 固件版本收集（v1.54.22） | `<BMC_IP> <NETRC_FILE>`；逐行输出 `名字=版本` |
 | `ami_bmc_api.sh` | AMI MegaRAC BMC 私有 Web API（v1.68.25）：HGX 固件清单 + 模组底板 FRU Assembly | `<BMC_IP> <NETRC_FILE> <OUT_DIR>`；输出 `ami_fw_versions.log`（`NAME=Version`）/ `ami_gpubaseboard.log`（`Name\|ModelName`）+ 原始 JSON；`POST /api/session` 取 cookie+CSRFToken 后带 `X-CSRFTOKEN` 头 GET；非 AMI BMC 快速跳过 |
 | `redfish_chassis_list.sh` | Redfish Chassis 清单（v1.67.0；v1.67.34 起含 HMC 直查与 hmc-probe 记录） | `<BMC_IP> <NETRC_FILE>`；逐行输出 `Id\|类型\|型号\|P/N\|SN`。HGX 平台（B200/B300）的**模组底板**不在主机 PCIe 上、IPMI FRU（GPU_MB_FRU）可能为空 EEPROM，序列号只能从 HMC 的 Chassis 树取（底板 = ChassisType:Zone） |

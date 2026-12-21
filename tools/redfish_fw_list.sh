@@ -46,7 +46,7 @@ esac
 IP="${1:-}"; NETRC="${2:-}"
 [ -n "$IP" ] && [ -n "$NETRC" ] || { echo "用法: $0 <BMC_IP> <NETRC_FILE>" >&2; exit 1; }
 
-_g() { curl -sk --connect-timeout 5 --netrc-file "$NETRC" "https://$IP$1" 2>/dev/null; }
+_g() { curl -sk --connect-timeout 5 --max-time 30 --netrc-file "$NETRC" "https://$IP$1" 2>/dev/null; }
 _jget() { _g "$1" | grep -oE "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -1 | sed "s|.*:[[:space:]]*\"||; s|\"$||"; }
 
 # ① UpdateService/FirmwareInventory（Dell/AMI 有，DGX 无）
